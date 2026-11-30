@@ -70,10 +70,7 @@ async def ws_send_with_http(app):
                 )
 
                 # 找對應 websocket
-                websocket = next(
-                    (ws for ws in sockets.values() if str(ws.id) == result.socket_id),
-                    None,
-                )
+                websocket = sockets.get(result.socket_id)
 
                 if not websocket:
                     logger.warning(f"客戶端 {result.socket_id} 不存在，跳過發送結果，任務ID: {result.task_id}")

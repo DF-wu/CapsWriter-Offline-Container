@@ -9,6 +9,7 @@
 """
 
 from collections import OrderedDict, deque
+from dataclasses import replace
 from multiprocessing import Queue
 from multiprocessing.managers import ListProxy
 import queue
@@ -274,9 +275,17 @@ class TaskHandler:
             self.gpu_boost.record_activity()
             self._clear_inference_active()
 
-        self.queue_out.put(result)
         if result.is_final:
+            self.queue_out.put(result)
             self.state.sessions.pop((task.socket_id, task.task_id), None)
+        else:
+            # multiprocessing.Queue serializes in a feeder thread. Publish a
+            # stable partial before another segment mutates the session result.
+            self.queue_out.put(replace(
+                result,
+                tokens=list(result.tokens),
+                timestamps=list(result.timestamps),
+            ))
 
     def _mark_inference_active(self, task) -> None:
         """Publish an atomic parent-visible lease before native inference."""
