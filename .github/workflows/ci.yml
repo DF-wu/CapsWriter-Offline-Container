@@ -97,7 +97,7 @@ jobs:
           python -m pip install --require-hashes --only-binary=:all: -r requirements/lifecycle-test.lock
           sudo apt-get update
           sudo apt-get install -y xvfb xauth
-      - name: Verify shutdown races and native settings UI without skips
+      - name: Verify shutdown races, native settings UI and ASR adapter without skips
         env:
           CAPSWRITER_LOG_DIR: ${{ runner.temp }}/capswriter-lifecycle-logs
         run: |
@@ -107,6 +107,7 @@ jobs:
               "scripts.tests.test_startup_shutdown_races",
               "scripts.tests.test_lifecycle_review",
               "scripts.tests.test_client_settings_ui",
+              "scripts.tests.test_qwen_full_gguf",
           ])
           result = unittest.TextTestRunner(verbosity=2).run(suite)
           raise SystemExit(0 if result.wasSuccessful() and not result.skipped else 1)

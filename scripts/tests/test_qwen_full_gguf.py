@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import io
+import importlib.util
 from pathlib import Path
 import subprocess
 import tempfile
@@ -9,13 +10,12 @@ import unittest
 from unittest.mock import Mock, patch
 import wave
 
-import numpy as np
-
-from core.server.engines import qwen_full_gguf as adapter
-
-
+@unittest.skipUnless(importlib.util.find_spec("numpy"), "NumPy is required for audio tests")
 class FullGGUFEngineTest(unittest.TestCase):
     def setUp(self):
+        from core.server.engines import qwen_full_gguf as adapter
+
+        self.adapter = adapter
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         root = tmp.name
@@ -37,11 +37,13 @@ class FullGGUFEngineTest(unittest.TestCase):
         self.request.return_value = self.models
 
     def make_engine(self, **settings):
-        engine = adapter.QwenFullGGUFEngine(self.model, self.runtime, **settings)
+        engine = self.adapter.QwenFullGGUFEngine(self.model, self.runtime, **settings)
         self.addCleanup(engine.cleanup)
         return engine
 
     def test_authenticates_expected_model_before_using_one_persistent_process(self):
+        import numpy as np
+
         engine = self.make_engine(chunk_size=15, max_tokens=125)
         self.assertEqual(self.request.call_args.args[:2], ("GET", "/v1/models"))
         argv = self.popen.call_args.args[0]
@@ -73,6 +75,8 @@ class FullGGUFEngineTest(unittest.TestCase):
         self.assertEqual(self.popen.call_count, 1)
 
     def test_failed_request_terminates_runtime_then_next_request_restarts(self):
+        import numpy as np
+
         engine = self.make_engine()
         stream = engine.create_stream()
         stream.accept_waveform(16_000, np.array([0.0], dtype=np.float32))
@@ -92,6 +96,8 @@ class FullGGUFEngineTest(unittest.TestCase):
         self.request.assert_called_once()
 
     def test_stream_validates_audio_and_cleanup_is_idempotent(self):
+        import numpy as np
+
         engine = self.make_engine()
         stream = engine.create_stream()
         with self.assertRaisesRegex(ValueError, "16 kHz mono"):
