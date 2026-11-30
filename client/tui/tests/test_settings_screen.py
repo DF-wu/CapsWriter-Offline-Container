@@ -70,6 +70,9 @@ class ServerSettingsScreenTest(unittest.IsolatedAsyncioTestCase):
             screen = await self.open(app, pilot)
             self.assertTrue(screen.query_one("#settings-value-1", Select).disabled)
             self.assertEqual(screen.query_one("#settings-value-2", Select).value, None)
+            # Textual suppresses a second click during its 200 ms flash.
+            save = screen.query_one("#settings-save", Button)
+            save.active_effect_duration = 0
             field = screen.query_one("#settings-value-0", Input)
             field.value = "1025"
             await pilot.pause()
