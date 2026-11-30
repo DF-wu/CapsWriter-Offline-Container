@@ -342,6 +342,7 @@ Docker selects with `CAPSWRITER_MODEL_TYPE`; Windows uses `model_type` in
 | Server operators | [Deployment](docs/en/deployment.md) · [Support and security](docs/en/support-security.md) · [Troubleshooting](docs/en/troubleshooting.md) |
 | Clients | [Web Console](docs/en/web-console.md) · [CLI](docs/en/cli-client.md) · [TUI](docs/en/tui.md) · [OpenAI-compatible API](docs/en/openai-api.md) |
 | Releases | [Release notes](docs/en/release-notes.md) · [v1/v2 policy](docs/en/versioning.md) · [Verification](docs/verification.md) |
+| V3 reviewers | [V3 design and readiness](docs/en/v3-readiness.md) |
 | Developers | [Development](docs/development.md) · [Architecture](docs/architecture.md) · [Upstream sync](docs/upstream-sync-guide.md) · [Docs home](docs/en/README.md) |
 
 Upstream's own guides for hotwords, LLM roles and file transcription are in

@@ -331,6 +331,7 @@ GPU 相關問題見 [显卡加速的若干问题](docs/显卡加速的若干问�
 | Server 維運 | [部署](docs/zh-TW/deployment.md) · [支援與安全](docs/zh-TW/support-security.md) · [疑難排解](docs/zh-TW/troubleshooting.md) |
 | Client | [Web Console](docs/zh-TW/web-console.md) · [CLI](docs/zh-TW/cli-client.md) · [TUI](docs/zh-TW/tui.md) · [OpenAI 相容 API](docs/zh-TW/openai-api.md) |
 | 版本與發行 | [Release notes](docs/zh-TW/release-notes.md) · [v1／v2 維護政策](docs/zh-TW/versioning.md) · [驗證](docs/verification.md) |
+| V3 審閱者 | [V3 設計與驗收](docs/zh-TW/v3-readiness.md) |
 | 開發者 | [開發流程](docs/development.md) · [架構](docs/architecture.md) · [上游同步](docs/upstream-sync-guide.md) · [文件首頁](docs/zh-TW/README.md) |
 
 ## 常見問題

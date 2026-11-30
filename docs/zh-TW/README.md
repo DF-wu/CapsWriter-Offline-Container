@@ -56,6 +56,7 @@ Client 使用 WebSocket，一般不需要 HTTP。
 
 | 文件 | 適用對象與用途 |
 |---|---|
+| [V3 設計與驗收](v3-readiness.md) | 查閱產品需求、設計取捨與驗收證據 |
 | [Release notes](release-notes.md) | 檢視變更、migration、限制與 release evidence |
 | [發布流程](releasing.md) | Maintainer 發布用：附件 matrix、CI gate、draft workflow |
 | [升級不覆寫的設定](user-config.md) | Windows 使用者升級時保留設定、熱詞與 LLM 角色 |
