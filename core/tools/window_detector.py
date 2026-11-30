@@ -48,6 +48,25 @@ def get_active_window_info() -> dict:
         return {}
 
 
+def get_foreground_window_identity() -> tuple[int, int] | None:
+    """Read the foreground Windows handle and PID without querying titles or processes."""
+    if platform.system() != 'Windows':
+        return None
+
+    try:
+        import win32gui
+        import win32process
+
+        hwnd = win32gui.GetForegroundWindow()
+        if hwnd:
+            _, pid = win32process.GetWindowThreadProcessId(hwnd)
+            if pid:
+                return hwnd, pid
+    except Exception:
+        pass
+    return None
+
+
 def _get_windows_window_info() -> dict:
     """Windows 平台窗口检测"""
     try:

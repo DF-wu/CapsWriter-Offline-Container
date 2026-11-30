@@ -11,6 +11,7 @@ LLM 获取选中文字功能
 import time
 import pyclip
 import keyboard
+from core.client.output.text_output import allows_target_input
 from . import logger
 from .llm_clipboard import safe_paste
 
@@ -42,6 +43,8 @@ def get_selected_text(role_config, state) -> str:
         original_clipboard = safe_paste()
 
         # 模拟 Ctrl+C 复制选中的文字
+        if not allows_target_input():
+            return ""
         keyboard.press_and_release('ctrl+c')
 
         # 等待复制操作完成

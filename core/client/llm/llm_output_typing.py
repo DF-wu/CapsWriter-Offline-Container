@@ -10,7 +10,6 @@ import asyncio
 from config_client import ClientConfig as Config
 from core.tools.asyncio_to_thread import to_thread
 from core.client.output.text_output import TextOutput
-from core.client.clipboard import paste_text
 from . import logger
 
 
@@ -51,7 +50,7 @@ async def _process_paste(handler, role_config, content, matched_hotwords) -> tup
         return ("", 0, 0.0)
 
     final_text = TextOutput.strip_punc(polished_text or content)
-    await paste_text(final_text, restore_clipboard=Config.restore_clip)
+    await TextOutput().output(final_text, paste=True)
     return (final_text, token_count, gen_time)
 
 
@@ -83,7 +82,7 @@ async def _process_streaming(handler, role_config, content, matched_hotwords) ->
             trailing = full_current
 
         if content_to_write:
-            logger.debug(f"output_text: type_text '{content_to_write}'")
+            logger.debug(f"LLM 串流輸出字元數: {len(content_to_write)}")
             TextOutput._type_text(content_to_write)
             pending_buffer = trailing
         else:
@@ -102,7 +101,7 @@ async def _process_streaming(handler, role_config, content, matched_hotwords) ->
     # 如果模型没有任何输出，直接打出原文字
     if not chunks:
         final_text = TextOutput.strip_punc(content)
-        logger.debug(f"output_text: type_text '{final_text}' (降级)")
+        logger.debug(f"LLM fallback 輸出字元數: {len(final_text)}")
         TextOutput._type_text(final_text)
         return (final_text, 0, 0.0)
     
@@ -117,7 +116,7 @@ async def _process_streaming(handler, role_config, content, matched_hotwords) ->
 async def output_text(text: str, paste: bool = None):
     """输出文本（根据 paste 或 Config.paste 选择方式）"""
     if paste:
-        await paste_text(text, restore_clipboard=Config.restore_clip)
+        await TextOutput().output(text, paste=True)
     else:
-        logger.debug(f"output_text: type_text '{text}'")
+        logger.debug(f"LLM 輸出字元數: {len(text)}")
         TextOutput._type_text(text)

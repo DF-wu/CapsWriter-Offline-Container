@@ -354,10 +354,12 @@ def _load_client_lifecycle_types():
         ),
         "core.protocol": _module("core.protocol", RecognitionMessage=object),
         "core.client.output.text_output": _module(
-            "core.client.output.text_output", TextOutput=_Placeholder
+            "core.client.output.text_output", TextOutput=_Placeholder,
+            OutputTarget=_Placeholder, target_output=_Placeholder
         ),
         "core.tools.window_detector": _module(
-            "core.tools.window_detector", get_active_window_info=lambda: {}
+            "core.tools.window_detector", get_active_window_info=lambda: {},
+            get_foreground_window_identity=lambda: None
         ),
         "keyboard": _module("keyboard", press_and_release=lambda *_args: None),
         "core.client.udp": _module("core.client.udp"),

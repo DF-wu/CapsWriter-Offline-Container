@@ -7,16 +7,17 @@
 
 from __future__ import annotations
 
-import asyncio
+from contextlib import contextmanager
+from contextvars import ContextVar
 import platform
 from typing import Optional
 import re
 
 import keyboard
-import pyclip
 
 from config_client import ClientConfig as Config
-from core.tools.window_detector import get_active_window_info
+from core.client.clipboard import paste_text
+from core.tools.window_detector import get_active_window_info, get_foreground_window_identity
 from . import logger
 
 
@@ -41,6 +42,46 @@ def count_semantic_units(text: str) -> int:
     """计算语义字符数：中文字=1，英文单词=1，数字=1"""
     return len(_SEMANTIC_UNIT_RE.findall(text))
 
+
+
+class OutputTarget:
+    """Track injection into the window that had focus at the start of dictation."""
+
+    def __init__(self, window: tuple[int, int] | None):
+        self.window = window
+        self.active = True
+        self.emitted = False
+        self.blocked = False
+
+    def allows_input(self) -> bool:
+        if not self.active or self.blocked:
+            return False
+        if (
+            (self.window is None and platform.system() == "Windows")
+            or (self.window is not None and get_foreground_window_identity() != self.window)
+        ):
+            self.blocked = True
+            return False
+        return True
+
+
+_output_target: ContextVar[OutputTarget | None] = ContextVar("dictation_output_target", default=None)
+
+
+@contextmanager
+def target_output(target: OutputTarget):
+    """Pass the target through normal output and LLM output worker threads."""
+    token = _output_target.set(target)
+    try:
+        yield
+    finally:
+        target.active = False
+        _output_target.reset(token)
+
+
+def allows_target_input() -> bool:
+    target = _output_target.get()
+    return target is None or target.allows_input()
 
 
 class TextOutput:
@@ -110,37 +151,17 @@ class TextOutput:
         Args:
             text: 要粘贴的文本
         """
-        logger.debug(f"使用粘贴方式输出文本，长度: {len(text)}")
-        
-        # 保存剪贴板
-        try:
-            temp = pyclip.paste().decode('utf-8')
-        except Exception:
-            temp = ''
-        
-        # 复制结果
-        pyclip.copy(text)
-        
-        # 粘贴结果（使用 pynput 模拟 Ctrl+V）
-        pynput_keyboard = _get_pynput_keyboard()
-        controller = pynput_keyboard.Controller()
-        if platform.system() == 'Darwin':
-            # macOS: Command+V
-            with controller.pressed(pynput_keyboard.Key.cmd):
-                controller.tap('v')
+        target = _output_target.get()
+        pasted = await paste_text(
+            text, restore_clipboard=Config.restore_clip, allow_paste=allows_target_input
+        )
+        if pasted:
+            if target is not None:
+                target.emitted = True
         else:
-            # Windows/Linux: Ctrl+V
-            with controller.pressed(pynput_keyboard.Key.ctrl):
-                controller.tap('v')
-        
-        logger.debug("已发送粘贴命令 (Ctrl+V)")
-        
-        # 还原剪贴板
-        if Config.restore_clip:
-            await asyncio.sleep(0.1)
-            pyclip.copy(temp)
-            logger.debug("剪贴板已恢复")
-    
+            # A rich or unavailable clipboard can be left intact by typing.
+            self._type_text(text)
+
     @staticmethod
     def _type_text(text: str) -> None:
         """
@@ -153,9 +174,15 @@ class TextOutput:
         Args:
             text: 要输出的文本
         """
+        if not text or not allows_target_input():
+            return
+
         logger.debug(f"使用打字方式输出文本，长度: {len(text)}")
         if platform.system() == 'Linux':
             pynput_keyboard = _get_pynput_keyboard()
             pynput_keyboard.Controller().type(text)
         else:
             keyboard.write(text)
+        target = _output_target.get()
+        if target is not None:
+            target.emitted = True

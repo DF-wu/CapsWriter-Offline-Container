@@ -15,7 +15,7 @@ V3 work starts with everyday dictation. Hold CapsLock or a configured shortcut, 
 | Long recordings and large frames must keep server work predictable. | Append PCM to a mutable buffer. Drop the consumed prefix after each segment and retain the overlap. Copy immutable audio snapshots into the worker queue and publish detached result snapshots across the process boundary. |
 | A final marker must complete the transcript and report the audio duration. | Finalize once even when the tail is empty or too short for inference. Count received samples and overlap once. Reuse formatting for identical text variants and keep token timestamps paired with the finalized text. |
 
-The desktop guard identifies the top-level Windows window. A tab or input-field change inside that window can share the same identity. Treat simulated typing and paste as attempts to send input because the target application controls whether it accepts them. The clipboard helper handles content available through the text clipboard API.
+If Windows cannot identify the target window, the transcript remains available from the tray. The desktop guard identifies the top-level Windows window. A tab or input-field change inside that window can share the same identity. Treat simulated typing and paste as attempts to send input because the target application controls whether it accepts them. The clipboard helper handles content available through the text clipboard API.
 
 An active recording uses the WebSocket it first wrote to. After a disconnect, the client reconnects automatically and new recordings can use the new connection. Windows Server settings acquire the file lock before processing concurrent writes.
 
