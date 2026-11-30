@@ -235,10 +235,8 @@ class SettingsStore:
         with self.path.with_name(self.path.name + ".lock").open("a+b") as lock:
             if os.name == "nt":
                 import msvcrt
-                lock.seek(0)
-                if not lock.read(1):
-                    lock.write(b"0")
-                    lock.flush()
+                # Windows permits byte-range locks beyond EOF. Reading byte
+                # zero before acquiring the lock fails while a writer holds it.
                 lock.seek(0)
                 msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
             else:
