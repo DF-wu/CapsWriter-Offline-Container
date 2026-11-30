@@ -39,6 +39,8 @@ WebSocket Client 沿用 JSON/base64 PCM 及既有結果欄位。檔案和 HTTP C
 
 桌面端以同一個本機單調時鐘量測鬆鍵到輸出。依模型、裝置及輸出模式分別回報冷啟動與暖機後的中位數與 P95，並記錄結果到達及輸出時間，定位伺服器及傳輸等待與客戶端輸出延遲。比較延遲時也檢查中文字符錯誤率、英文詞錯誤率及中英混合錯誤率，並另查句首、句尾及切片邊界有無漏音節。[Common Voice 臺灣華語](https://mozilladatacollective.com/datasets/cmu5wkw5i00c6o107jnm3t51u) · [ASCEND 中英混說](https://github.com/HLTCHKUST/ASCEND)
 
+TUI 提供 F2 伺服器設定，可檢視執行值、重啟後的值及環境覆寫，並處理並行修改。比較模型候選時，以同一份臺灣華語與中英混說語料量測。[TUI 指南](tui.md) · [ASR 研究](v3-asr-research.md) · [ASR 評測](asr-benchmark.md)
+
 ## 設計參考與後續實驗
 
 | 參考 | CapsWriter 的取捨 |

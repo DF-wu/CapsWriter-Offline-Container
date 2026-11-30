@@ -39,6 +39,8 @@ A 64-second segment of 16 kHz mono float32 audio arrives as 1,280 blocks of 3,20
 
 Measure release-to-delivery on the desktop using one local monotonic clock. Report median and P95 for warm and cold runs by model, device and output mode. Record result-arrival and output intervals to distinguish server/transport delay from client delivery time. Pair any latency comparison with Chinese character error rate, English word error rate, mixed-script error rate, and a separate check for lost syllables at utterance and segment boundaries. [Common Voice zh-TW](https://mozilladatacollective.com/datasets/cmu5wkw5i00c6o107jnm3t51u) · [ASCEND Mandarin-English](https://github.com/HLTCHKUST/ASCEND)
 
+The TUI opens server settings with F2 and shows running and next-restart values. It handles environment overrides and concurrent edits. Compare model candidates on matched Taiwan Mandarin and Mandarin–English samples. [TUI guide](tui.md) · [ASR research](v3-asr-research.md) · [ASR benchmark](asr-benchmark.md)
+
 ## Design references and next experiments
 
 | Reference | Decision for CapsWriter |
