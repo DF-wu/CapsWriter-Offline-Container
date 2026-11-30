@@ -123,6 +123,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=DEFAULT_MAX_BUFFER_BYTES,
         help="microphone callback-memory limit in MiB (maximum 64)",
     )
+    parser.add_argument("--settings", action="store_true", help="open server settings on startup")
     return parser
 
 
@@ -137,6 +138,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         max_response_bytes=args.max_response_mb,
         max_recording_seconds=args.max_recording_seconds,
         recording_buffer_bytes=args.recording_buffer_mb,
+        open_settings=args.settings,
     )
     app.run()
     return 0

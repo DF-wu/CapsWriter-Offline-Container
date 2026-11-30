@@ -125,6 +125,22 @@ $env:CAPSWRITER_HTTP_API_KEY = "replace-with-a-long-random-token"
 程式刻意不提供 `--api-key` CLI option，避免 token 進入 shell history 與 process
 argument；也可在 app 啟動後貼進遮罩欄位。
 
+## 用 F2 設定伺服器
+
+在連線面板填入 API 根網址與 Bearer key，再按 **F2** 或選取 **伺服器設定**。
+表單可調整辨識模型、運算硬體、文字格式，以及 HTTP、WebSocket 限制。
+若要在啟動時開啟此頁，可在 TUI 指令加上 `--settings`。
+
+畫面顯示執行值和下次重啟的值。環境變數覆寫的欄位會鎖定並顯示變數名稱。
+選 **沿用** 或清空數字欄位可移除覆寫。儲存後重新啟動伺服器，再按 **F5**
+檢查就緒狀態。如果其他編輯器先儲存，請先檢查自己的草稿，再選 **捨棄並重載**
+取得新版設定。
+
+若管理功能尚未啟用，請在伺服器設 `CAPSWRITER_SETTINGS_ENABLE`、可寫入的
+`CAPSWRITER_SETTINGS_PATH` 與 HTTP API key，然後重新啟動。Windows 桌面的全域
+快捷鍵、麥克風及輸出方式可透過 `start_client.exe --settings` 設定。
+部署及優先順序見[設定指南](../settings.md)。
+
 ## 操作流程
 
 ![雙語 CapsWriter TUI 操作流程：從 hash lock、診斷、轉錄到原子儲存，以及失敗重試與取消清理](../assets/tui-workflow.svg)
@@ -151,6 +167,7 @@ argument；也可在 app 啟動後貼進遮罩欄位。
 
 | 按鍵 | 動作 |
 |---|---|
+| `F2` | 開啟伺服器設定 |
 | `F5` | 更新 health、readiness 與 model 診斷 |
 | `F8` | 開始錄音；錄音中再按一次會停止並選取 WAV |
 | `F9` | 取消麥克風錄音並刪除暫存 WAV |
