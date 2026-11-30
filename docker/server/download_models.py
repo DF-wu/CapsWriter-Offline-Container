@@ -57,12 +57,14 @@ LLAMA_READY_MARKER_SCHEMA = 2
 MAX_LLAMA_READY_MARKER_BYTES = 256 * 1024
 _MISSING_MARKER = object()
 
-CRISP_RUNTIME_LIBRARIES = {
+CRISP_RUNTIME_FILES = {
     "libgfortran.so.5": (3041224, "1f88b664f788e688d0999b6ef01a0e92afdf2bcfe9955ff0d34447ce86b54624"),
     "libquadmath.so.0": (293488, "aae16e635cf513d7cb1a809b26d7b544a05b44558da271ccc4def7240a295bd4"),
     "libgomp.so.1": (317376, "4427bcbbc6faac6eaa4e8906ea4668e1615c9cfdff442549a8f5b49c3639217f"),
     "libopenblas.so.0": (38433296, "a8bd40c188fa20362bc1d5728a21370211c5203ddb7d689ebffe8aae0c57eb0a"),
     "libc2pa_c.so": (22118968, "903a9d66ac448ef488e3129a5e41807fe849c9d0384623c8881bb7223b683ba8"),
+    "LICENSE": (1184, "aa918fb53ff1948e12cdae8136e045210fb6db222a1f6f0c14bad48e6de2100e"),
+    "THIRD_PARTY_NOTICES.txt": (53350, "57ce6c4c433489e76ed9e85b425a1f085a2e3d126d628dc60f9e4d4303b18ae0"),
 }
 QWEN_OVERRIDE_MARKER = ".capswriter-qwen-override.json"
 
@@ -398,7 +400,7 @@ class Asset:
 def _crisp_asset(variant: str):
     archive_root, archive_size, digest, executable_size, executable_digest = _CRISP_RELEASE[variant]
     runtime_path = crisp_runtime_path(variant)
-    required = {"crispasr": (executable_size, executable_digest), **CRISP_RUNTIME_LIBRARIES}
+    required = {"crispasr": (executable_size, executable_digest), **CRISP_RUNTIME_FILES}
     return archive_root, Asset(
         name=f"crispasr-{CRISP_VERSION}-{variant}.tar.gz",
         url=f"https://github.com/CrispStrobe/CrispASR/releases/download/v{CRISP_VERSION}/{archive_root}.tar.gz",

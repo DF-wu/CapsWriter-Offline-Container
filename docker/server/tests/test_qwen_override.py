@@ -28,6 +28,10 @@ class OverrideConfigTest(unittest.TestCase):
         _, legacy = download_models._crisp_asset("cpu-legacy")
         self.assertNotEqual(modern.target_dir, legacy.target_dir)
         self.assertNotEqual(modern.required_sha256[0], legacy.required_sha256[0])
+        for asset in (modern, legacy):
+            self.assertTrue(
+                {"LICENSE", "THIRD_PARTY_NOTICES.txt"}.issubset(file.name for file in asset.required_files)
+            )
 
     def test_default_and_pinned_musci(self):
         self.assertIsNone(configured_qwen_override({}))
