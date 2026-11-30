@@ -1,12 +1,11 @@
 # coding: utf-8
-from typing import Any, Dict, Type, Optional
 from .base import BaseASREngine, BasePuncEngine, BaseAlignEngine
 from config_server import (
-    ServerConfig as Config,
-    ParaformerArgs, SenseVoiceArgs, 
     FunASRNanoGGUFArgs, Qwen3ASRGGUFArgs,
     ModelPaths, ForceAlignerGGUFArgs
 )
+from fork_server.model_policy import require_supported_model
+from fork_server.qwen_override import crisp_runtime_path, configured_qwen_override, full_gguf_decode_options
 
 
 class EngineFactory:
@@ -20,16 +19,6 @@ class EngineFactory:
     # --- ASR 引擎加载器 ---
 
     @staticmethod
-    def _load_sensevoice():
-        from .sensevoice_onnx.asr_engine import SenseVoiceEngine, SenseVoiceConfig
-        return SenseVoiceEngine, SenseVoiceConfig, SenseVoiceArgs
-
-    @staticmethod
-    def _load_paraformer():
-        from .paraformer_onnx.asr_engine import ParaformerEngine, ParaformerConfig
-        return ParaformerEngine, ParaformerConfig, ParaformerArgs
-
-    @staticmethod
     def _load_fun_asr_nano():
         from .fun_asr_gguf.asr_engine import FunASREngine, ASREngineConfig as FunASRConfig
         return FunASREngine, FunASRConfig, FunASRNanoGGUFArgs
@@ -40,19 +29,20 @@ class EngineFactory:
         return QwenASREngine, QwenASRConfig, Qwen3ASRGGUFArgs
 
     _ASR_LOADERS = {
-        'sensevoice': _load_sensevoice,
-        'paraformer': _load_paraformer,
+        'qwen_asr': _load_qwen_asr,
         'fun_asr_nano': _load_fun_asr_nano,
-        'qwen_asr': _load_qwen_asr
     }
 
     @staticmethod
     def create_asr_engine(model_type: str) -> BaseASREngine:
         """创建 ASR 核心引擎"""
-        model_type = model_type.lower()
-        if model_type not in EngineFactory._ASR_LOADERS:
-            raise ValueError(f"EngineFactory: 不支持的 ASR 类型 '{model_type}'")
+        model_type = require_supported_model(model_type, "ServerConfig.model_type")
+        if model_type == "qwen_asr":
+            override = configured_qwen_override()
+            if override is not None:
+                from .qwen_full_gguf import QwenFullGGUFEngine
 
+                return QwenFullGGUFEngine(override.model_path, crisp_runtime_path(), **full_gguf_decode_options())
         loader = EngineFactory._ASR_LOADERS[model_type]
         EngineClass, ConfigClass, ArgsObj = loader()
         

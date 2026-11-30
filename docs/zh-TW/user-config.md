@@ -52,7 +52,7 @@ class ClientConfig:
 ```python
 # user/config_server.py
 class ServerConfig:
-    model_type = 'sensevoice'
+    model_type = 'qwen_asr'
 
 class Qwen3ASRGGUFArgs:
     llm_use_gpu = False
@@ -62,6 +62,10 @@ class Qwen3ASRGGUFArgs:
 無法啟動；但檔案若不是合法 Python，會顯示檔名與錯誤並停止啟動。只有你指定的
 屬性會改變：隨附檔裡由其他屬性推導出的值（例如由 `ModelPaths.model_dir` 組出的
 模型路徑）也要一併明確設定。
+
+V3 支援 `qwen_asr` 與 `fun_asr_nano`。如果 `user/config_server.py`、伺服器設定
+JSON 或 `CAPSWRITER_MODEL_TYPE` 仍選用 `sensevoice` 或 `paraformer`，請在重啟前
+換成支援的選項。也可以移除舊模型設定，使用預設的 Qwen3-ASR。
 
 ## 優先順序
 

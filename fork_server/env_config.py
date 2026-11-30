@@ -22,13 +22,13 @@ from fork_server.http_api.runtime_config import (
     parse_http_api_env,
     parse_int_range,
 )
+from fork_server.model_policy import require_supported_model
 from fork_server.runtime_limits import (
     parse_max_websocket_connections,
     parse_max_websocket_task_seconds,
 )
 
 
-SUPPORTED_MODEL_TYPES = {"qwen_asr", "fun_asr_nano", "sensevoice", "paraformer"}
 SUPPORTED_LOG_LEVELS = {"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"}
 SUPPORTED_QWEN_PRESETS = {"default", "low_vram_gpu", "cpu_only"}
 
@@ -114,15 +114,6 @@ def _set(cls: Type, attr: str, value) -> None:
     setattr(cls, attr, value)
 
 
-def _env_choice(name: str, default: str, choices: set[str]) -> str:
-    value = _env_str(name, default) or default
-    value = value.strip().lower()
-    if value not in choices:
-        choices_text = ", ".join(sorted(choices))
-        raise ConfigError(f"{name} must be one of: {choices_text}")
-    return value
-
-
 def _env_log_level(name: str, default: str) -> str:
     value = _env_str(name, default) or default
     value = value.strip().upper()
@@ -166,15 +157,11 @@ def _absolutize_model_paths() -> None:
     """
     from pathlib import Path
     from config_server import (
-        ModelPaths,
         Qwen3ASRGGUFArgs,
         FunASRNanoGGUFArgs,
-        ParaformerArgs,
-        SenseVoiceArgs,
     )
 
     base_dir = Path(__file__).resolve().parents[1]  # /app (or repo root in dev)
-    abs_model_root = base_dir / "models"
 
     def _abs(rel: str) -> str:
         return str((base_dir / rel).resolve())
@@ -187,20 +174,6 @@ def _absolutize_model_paths() -> None:
     FunASRNanoGGUFArgs.ctc_onnx_path = _abs(FunASRNanoGGUFArgs.ctc_onnx_path)
     FunASRNanoGGUFArgs.decoder_gguf_path = _abs(FunASRNanoGGUFArgs.decoder_gguf_path)
     FunASRNanoGGUFArgs.tokens_path = _abs(FunASRNanoGGUFArgs.tokens_path)
-
-    # Paraformer / SenseVoice (best effort, in case they get used)
-    try:
-        ParaformerArgs.paraformer = _abs(ParaformerArgs.paraformer)
-        ParaformerArgs.tokens = _abs(ParaformerArgs.tokens)
-    except Exception:
-        pass
-    try:
-        SenseVoiceArgs.encoder_path = _abs(SenseVoiceArgs.encoder_path)
-        SenseVoiceArgs.decoder_path = _abs(SenseVoiceArgs.decoder_path)
-        SenseVoiceArgs.tokenizer_path = _abs(SenseVoiceArgs.tokenizer_path)
-    except Exception:
-        pass
-
 
 def apply() -> None:
     from config_server import ServerConfig, FunASRNanoGGUFArgs
@@ -241,16 +214,8 @@ def _apply() -> None:
     _absolutize_model_paths()
 
     # ---- ServerConfig ----
-    if _env_str("CAPSWRITER_MODEL_TYPE") is not None:
-        _set(
-            ServerConfig,
-            "model_type",
-            _env_choice(
-                "CAPSWRITER_MODEL_TYPE",
-                ServerConfig.model_type,
-                SUPPORTED_MODEL_TYPES,
-            ),
-        )
+    if model_type := _env_str("CAPSWRITER_MODEL_TYPE"):
+        ServerConfig.model_type = require_supported_model(model_type, "CAPSWRITER_MODEL_TYPE")
     if (v := _env_str("CAPSWRITER_SERVER_ADDR")):
         _set(ServerConfig, "addr", v)
     if _env_str("CAPSWRITER_SERVER_PORT") is not None:

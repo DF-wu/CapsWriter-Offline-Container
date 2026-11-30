@@ -58,6 +58,7 @@ API; the desktop client uses WebSocket and normally does not.
 | Document | Audience and purpose |
 |---|---|
 | [V3 design and readiness](v3-readiness.md) | Reviewers checking product requirements, design decisions and acceptance evidence |
+| [Community Qwen3-ASR GGUF](qwen-gguf-override.md) | Operators using Musci or another compatible full-audio checkpoint |
 | [Release notes](release-notes.md) | Users reviewing changes, migration, limits, and release evidence |
 | [Releasing](releasing.md) | Maintainers cutting a release: asset matrix, CI gates, draft workflow |
 | [Upgrade-safe settings](user-config.md) | Windows users keeping settings, hotwords and LLM roles across upgrades |

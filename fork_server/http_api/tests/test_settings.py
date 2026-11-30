@@ -178,12 +178,14 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual(store.environment()["CAPSWRITER_HTTP_API_KEY"], "private-test-key")
 
     def test_native_preserves_config_defaults_and_only_offers_supported_controls(self):
-        store = SettingsStore(self.env, {"model_type": "sensevoice", "format_num": False}, profile="native")
-        self.assertEqual(store.effective["model_type"], "sensevoice")
+        store = SettingsStore(self.env, {"model_type": "fun_asr_nano", "format_num": False}, profile="native")
+        self.assertEqual(store.effective["model_type"], "fun_asr_nano")
+        self.assertEqual(self.fields(store.snapshot())["model_type"]["choices"],
+                         ["qwen_asr", "fun_asr_nano"])
         self.assertFalse(store.effective["format_num"])
         self.assertNotIn("qwen_preset", self.fields(store.snapshot()))
         self.assertNotIn("inference_hardware", self.fields(store.snapshot()))
-        store.update({"model_type": "paraformer"}, store.snapshot()["revision"])
+        store.update({"model_type": "qwen_asr"}, store.snapshot()["revision"])
         with self.assertRaises(ConfigError):
             store.update({"inference_hardware": "cpu"}, store.snapshot()["revision"])
 
@@ -192,7 +194,7 @@ class SettingsTest(unittest.TestCase):
         from start_server_universal import configure_http_api
 
         class NativeConfig:
-            model_type = "sensevoice"
+            model_type = "fun_asr_nano"
             format_num = False
             format_spell = False
 
@@ -202,22 +204,41 @@ class SettingsTest(unittest.TestCase):
                 patch.object(Qwen3ASRGGUFArgs, "n_threads_batch", None, create=True), \
                 patch.object(FunASRNanoGGUFArgs, "n_threads", 7):
             configure_http_api({}, NativeConfig)
-            self.assertEqual(NativeConfig.model_type, "sensevoice")
+            self.assertEqual(NativeConfig.model_type, "fun_asr_nano")
             self.assertFalse(NativeConfig.format_num)
             self.assertEqual(Qwen3ASRGGUFArgs.onnx_provider, "DML")
             self.assertTrue(Qwen3ASRGGUFArgs.llm_use_gpu)
             self.assertEqual(FunASRNanoGGUFArgs.n_threads, 7)
             self.assertIsNone(Qwen3ASRGGUFArgs.n_threads)
             self.assertIsNone(Qwen3ASRGGUFArgs.n_threads_batch)
-            self.save({"model_type": "paraformer", "format_num": True, "num_threads": 2})
+            self.save({"model_type": "qwen_asr", "format_num": True, "num_threads": 2})
             configure_http_api(self.env, NativeConfig)
-            self.assertEqual(NativeConfig.model_type, "paraformer")
+            self.assertEqual(NativeConfig.model_type, "qwen_asr")
             self.assertTrue(NativeConfig.format_num)
             self.assertFalse(NativeConfig.format_spell)
             self.assertEqual(FunASRNanoGGUFArgs.n_threads, 2)
             self.assertEqual(Qwen3ASRGGUFArgs.n_threads, 2)
             self.assertEqual(Qwen3ASRGGUFArgs.n_threads_batch, 2)
             self.assertEqual(Qwen3ASRGGUFArgs.onnx_provider, "DML")
+
+    def test_retired_models_report_migration_for_each_source(self):
+        for model in ("sensevoice", "paraformer"):
+            message = r"retired in CapsWriter V3.*qwen_asr.*fun_asr_nano"
+            with self.subTest(model=model):
+                self.path.unlink(missing_ok=True)
+                with self.assertRaisesRegex(ConfigError, "CAPSWRITER_MODEL_TYPE.*" + message):
+                    bootstrap_environment({**self.env, "CAPSWRITER_MODEL_TYPE": model})
+                with self.assertRaisesRegex(ConfigError, "ServerConfig.model_type.*" + message):
+                    SettingsStore(self.env, {"model_type": model}, profile="native")
+                store = SettingsStore(self.env, profile="native")
+                with self.assertRaisesRegex(ConfigError, "model_type.*" + message):
+                    store.update({"model_type": model}, store.snapshot()["revision"])
+                self.assertFalse(self.path.exists())
+                self.save({"model_type": model, "format_num": False})
+                original = self.path.read_bytes()
+                with self.assertRaisesRegex(ConfigError, "model_type.*" + message):
+                    SettingsStore(self.env, profile="native")
+                self.assertEqual(self.path.read_bytes(), original)
 
     @unittest.skipIf(os.name == "nt", "Docker shell entrypoint is POSIX only")
     def test_entrypoint_bootstraps_saved_settings_and_preserves_command_arguments(self):

@@ -196,7 +196,9 @@ archive 時，warm fast path 會在建立 lock 前返回；只有這個完全 re
 | qwen_asr | `Qwen3-ASR-1.7B-q5_k.zip` | ✅ |
 | fun_asr_nano | `Fun-ASR-Nano-GGUF.zip` | ✅ |
 
-上游裸機路徑仍保留 `sensevoice`、`paraformer` 等模型設定；本 fork 的 Docker 自動下載、GPU/CPU fallback 與驗證 gate 尚未覆蓋這些模型。若 `CAPSWRITER_MODEL_TYPE` 設為未支援值，container 會在啟動前退出並提示改用上游裸機部署或先補齊 Docker asset 支援。
+V3 預設使用 Qwen3-ASR，另支援 Fun-ASR-Nano。若舊 Docker 環境變數或伺服器設定 JSON
+仍選用 `sensevoice` 或 `paraformer`，容器會在下載模型前停止。更新
+`CAPSWRITER_MODEL_TYPE` 或 JSON 的 `values.model_type` 後重啟。
 
 ---
 

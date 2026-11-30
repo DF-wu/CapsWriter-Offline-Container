@@ -1,13 +1,13 @@
 # 對齊上游指南
 
-> 未來要拉上游更新時的標準操作流程。主要功能維持 sidecar，但 91 個已記錄的 upstream-tracked 接觸點仍須依群組 review；不要把 merge 成功等同於同步完成。
+> 未來要拉上游更新時的標準操作流程。主要功能維持 sidecar，96 個已記錄的 upstream-tracked 接觸點須依群組 review。
 
 ## 1. 心智模型
 
 ```
 upstream (HaujetZhao/CapsWriter-Offline)
         │
-        │  fork modifies 91 upstream-tracked files:
+        │  fork modifies 96 upstream-tracked files:
         │    repo/build/release + role/docs safety       (12)
         │    desktop portability, lifecycle and chords  (26)
         │    protocol, WebSocket and worker controls    (13)
@@ -15,6 +15,7 @@ upstream (HaujetZhao/CapsWriter-Offline)
         │    native ABI and development compatibility   (4)
         │    redirected console encoding               (1)
         │    upstream review regression fixes           (11)
+        │    V3 recognition engine policy              (5)
         │  fork adds:    fork_server/ docker/ client/{cli,web,tui}/
         │                docs/ scripts/ docker-compose*.yml .env.example
         │                .github/workflows/ requirements/server-docker.txt
@@ -23,8 +24,7 @@ upstream (HaujetZhao/CapsWriter-Offline)
 fork (DF-wu/CapsWriter-Offline-Container) master/feat/*
 ```
 
-關鍵：fork 修改 upstream-tracked 檔案數 = **91**。主要產品功能仍優先放在
-fork-owned 新路徑；這 91 檔是需要逐組 rebase/merge review 的明確邊界。
+主要產品功能優先放在 fork-owned 新路徑。下方 **96 檔**是需要逐組 rebase/merge review 的範圍。
 
 | 群組（數量） | Upstream-tracked 路徑 | Merge 時必須保留／重驗 |
 |---|---|---|
@@ -42,6 +42,7 @@ fork-owned 新路徑；這 91 檔是需要逐組 rebase/merge review 的明確�
 | Engine privacy logging（3） | `core/server/engines/{force_aligner_gguf,qwen_asr_gguf}/inference/aligner.py`、`core/server/engines/fun_asr_gguf/inference/prompt_builder.py` | 保留 token／prompt／context／audio-derived detected-hotword 的 task-local redaction，但逐段同步 upstream prompt/alignment 語意；跑 worker privacy regressions |
 | Native ABI 與開發環境相容性（7） | `core/server/engines/llama/llama.py`、`core/server/engines/llama/bin/llama.cpp二进制下载到这里.txt`、`core/server/engines/{force_aligner_gguf,fun_asr_gguf,qwen_asr_gguf}/inference/__init__.py`、`pyproject.toml`、`uv.lock` | 傳遞所選 CUDA runtime 的載入錯誤。llama binding 與已驗證 b7798 runtime 保持相同 struct layout／四參數 penalties；保留 upstream 模型載入失敗即拋錯。Python 3.10–3.12、Windows dependency markers、分角色開發環境與 lock 更新須一起驗證；詳見 [本次同步紀錄](reports/upstream-refresh-20260918.md) |
 | Upstream 文件正確性／a11y（2） | `docs/text_merge_algorithm.md`、`docs/显卡加速的若干问题.md` | 保留與現行 merger 一致的說明及有意義的 image alt text；同步 upstream 其他內容 |
+| V3 模型維護範圍（5） | `core/server/engines/factory.py`、`docs/文件转录功能如何使用.md`、`docs/模型下载的若干问题.md`、`docs/热词功能如何使用.md`、`docs/识别语言如何配置.md` | 保留 Qwen3-ASR 與 Fun-ASR-Nano 的引擎選擇與舊模型遷移診斷 |
 
 重套 V3 聽寫改動後，確認快捷鍵和 UDP 同時觸發時只有一個 recorder 取用佇列，取消清理期間新錄音不會插隊，並驗證選取文字前的 Windows 焦點檢查。Worker audio 或 pipeline 同步後，重跑空 final、短尾段與重疊 PCM 的測試。[V3 設計與驗收](zh-TW/v3-readiness.md)
 
@@ -59,8 +60,7 @@ Fork 有自己的提交，因此在獨立 feature branch 做 merge 並保留雙�
 測試完成後推至自己的 fork，開 PR 到 `master`；v1 的全面更新仍使用獨立
 分支與 PR 到 `maintenance/v1`，詳見 [版本政策](zh-TW/versioning.md)。
 
-預期結果：衝突應只落在上方 91 個已知 divergent files，並依群組處理；
-任何第 92 個 upstream-tracked 路徑都先視為未記錄 drift。
+依群組處理上方 96 個已知 divergent files 的衝突。其他 upstream-tracked 衝突須查明來源並記錄。
 
 跑驗證：
 

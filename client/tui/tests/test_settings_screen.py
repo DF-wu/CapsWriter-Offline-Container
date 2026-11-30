@@ -28,7 +28,7 @@ def snapshot(*, upload=None, revision="revision-1"):
             },
             {
                 "key": "model_type", "type": "string", "value": "qwen_asr",
-                "next_value": "qwen_asr", "choices": ["qwen_asr", "sensevoice"],
+                "next_value": "qwen_asr", "choices": ["qwen_asr", "fun_asr_nano"],
                 "saved_value": None, "source": "default",
             },
         ],

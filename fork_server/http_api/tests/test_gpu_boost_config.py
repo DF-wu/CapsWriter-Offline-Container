@@ -10,12 +10,13 @@ from fork_server.http_api.runtime_config import ConfigError
 
 class GpuBoostConfigTest(unittest.TestCase):
     def test_native_tensorrt_remains_eligible_for_nvidia_boost(self):
-        from config_server import SenseVoiceArgs
+        from config_server import Qwen3ASRGGUFArgs
         from fork_server.gpu_boost_config import configure_gpu_boost_backend
 
         for provider in ("TRT", "TENSORRT"):
-            with self.subTest(provider=provider), patch.object(SenseVoiceArgs, "onnx_provider", provider):
-                target = SimpleNamespace(model_type="sensevoice")
+            with self.subTest(provider=provider), patch.object(Qwen3ASRGGUFArgs, "onnx_provider", provider), \
+                    patch.object(Qwen3ASRGGUFArgs, "llm_use_gpu", False):
+                target = SimpleNamespace(model_type="qwen_asr")
                 configure_gpu_boost_backend(target, {})
                 self.assertTrue(target.gpu_boost_backend_active)
 

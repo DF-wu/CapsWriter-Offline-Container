@@ -34,7 +34,7 @@ flowchart LR
 Only the server loads the recognition model and runs ASR inference. On the
 server side, it also:
 
-- loads Qwen ASR, Fun-ASR, SenseVoice, or another configured recognition model;
+- loads Qwen3-ASR by default or the optional Fun-ASR-Nano engine;
 - downloads/prepares model and native runtime assets when configured to do so;
 - invokes FFmpeg to decode and normalize submitted audio for inference;
 - applies server hotwords and recognition settings;

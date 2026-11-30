@@ -27,6 +27,12 @@ ALLOWED_UPSTREAM_DIVERGENCE = frozenset(
         "core/client/app.py",
         "core/client/transcribe/result_handler.py",
         "core/logger.py",
+        # Issue #29: retire the legacy native recognition engines.
+        "core/server/engines/factory.py",
+        "docs/文件转录功能如何使用.md",
+        "docs/模型下载的若干问题.md",
+        "docs/热词功能如何使用.md",
+        "docs/识别语言如何配置.md",
         "core/server/engines/qwen_asr_gguf/inference/asr.py",
         "core/server/engines/qwen_asr_gguf/inference/schema.py",
         "core/server/worker/check_model.py",

@@ -41,7 +41,7 @@ class ProbeBackendTest(unittest.TestCase):
             @staticmethod
             def create_asr_engine(model_type: str) -> FakeEngine:
                 if fail_if_called:
-                    raise AssertionError("factory must not be imported for non-GGUF models")
+                    raise AssertionError("factory must not be called for retired models")
                 events.append(f"factory:{model_type}")
                 return FakeEngine()
 
@@ -82,7 +82,7 @@ class ProbeBackendTest(unittest.TestCase):
         self.assertIn("configured backend probe failed", stderr.getvalue())
         self.assertIn("invalid backend setting", stderr.getvalue())
 
-    def test_non_gguf_skip_uses_validated_model_type(self) -> None:
+    def test_retired_model_fails_before_loading_engine(self) -> None:
         events: list[str] = []
 
         def fake_apply() -> None:
@@ -90,19 +90,19 @@ class ProbeBackendTest(unittest.TestCase):
             probe_backend.ServerConfig.model_type = "sensevoice"
 
         factory_module = self._factory_module(events, fail_if_called=True)
-        stdout = io.StringIO()
+        stderr = io.StringIO()
         with (
             patch("fork_server.env_config.apply", side_effect=fake_apply),
             patch.dict(
                 sys.modules,
                 {"core.server.engines.factory": factory_module},
             ),
-            redirect_stdout(stdout),
+            redirect_stderr(stderr),
         ):
-            self.assertEqual(probe_backend.main(), 0)
+            self.assertEqual(probe_backend.main(), 1)
 
         self.assertEqual(events, ["apply"])
-        self.assertIn("probe skipped: sensevoice", stdout.getvalue())
+        self.assertIn("SenseVoice (sensevoice) is retired", stderr.getvalue())
 
     def test_probe_timeout_is_finite_positive_and_bounded(self) -> None:
         with patch.dict(os.environ, {}, clear=True):

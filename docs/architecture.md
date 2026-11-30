@@ -9,7 +9,7 @@
 
 | 目標 | 怎麼做到 |
 |---|---|
-| 未來 `git merge origin/master` 可審查 | 主要 fork 加值在獨立目錄 `fork_server/` / `docker/` / `client/{cli,web,tui}/`；91 個 upstream-tracked divergence 由 guard 與同步 SOP 管理 |
+| 未來 `git merge origin/master` 可審查 | 主要 fork 加值在獨立目錄 `fork_server/` / `docker/` / `client/{cli,web,tui}/`。96 個 upstream-tracked divergence 由 guard 與同步 SOP 管理 |
 | 上游更新識別引擎時可持續受惠 | 模型推論算法仍以 upstream 為基線；`core/server/engines/` 只保留已記錄的 bounded I/O 與 privacy logging 接觸點 |
 | 易理解、易維護 | Sidecar hook 使用子類化／module replacement；直接接觸 upstream 的部分則按責任分組並由 regression 固定契約 |
 | 容器啟動可預測 | env 驅動的設定 + 自動模型下載 + GPU 偵測 + CPU fallback |
@@ -79,7 +79,7 @@ requirements/server-docker.lock         ← Docker image runtime transitive depe
 start_server_docker.py                  ← Fork 入口 (與上游 start_server.py 並存)
 ```
 
-**刻意 diverge 的 upstream-tracked 檔案：91 個**。以下用 merge/review
+**刻意 diverge 的 upstream-tracked 檔案：96 個**。以下用 merge/review
 責任分組；括號數量合計即 guard 的完整 allowlist。
 
 | 群組（數量） | Upstream-tracked 路徑 | 保留原因 |
@@ -98,6 +98,7 @@ start_server_docker.py                  ← Fork 入口 (與上游 start_server.
 | Engine privacy logging（3） | `core/server/engines/{force_aligner_gguf,qwen_asr_gguf}/inference/aligner.py`、`core/server/engines/fun_asr_gguf/inference/prompt_builder.py` | Privacy-off HTTP task 不把 token、prompt、context 或 audio-derived detected hotword 寫入 log；模型數學與輸出語意不變 |
 | Native ABI 與開發環境相容性（7） | `core/server/engines/llama/llama.py`、`core/server/engines/llama/bin/llama.cpp二进制下载到这里.txt`、`core/server/engines/{force_aligner_gguf,fun_asr_gguf,qwen_asr_gguf}/inference/__init__.py`、`pyproject.toml`、`uv.lock` | 傳遞所選 CUDA runtime 的載入錯誤。維持共享 b7798 runtime 的結構與 sampler ABI；分角色、跨平台的 Python 3.10–3.12 lock 取代上游 Windows/Python 3.14 lock。理由與測試見 [同步紀錄](reports/upstream-refresh-20260918.md) |
 | Upstream 文件正確性／a11y（2） | `docs/text_merge_algorithm.md`、`docs/显卡加速的若干问题.md` | 對齊目前 text-merger 實作與補上有意義的圖像替代文字 |
+| V3 模型維護範圍（5） | `core/server/engines/factory.py`、`docs/文件转录功能如何使用.md`、`docs/模型下载的若干问题.md`、`docs/热词功能如何使用.md`、`docs/识别语言如何配置.md` | 保留 Qwen3-ASR 與 Fun-ASR-Nano 的引擎選擇，並讓文件反映舊模型退役 |
 
 Issue #8 新增 `shortcut_config.py` 為第 77 個接觸點：建構快捷鍵時轉交
 `fork_client/shortcut_keys.py` 共用正規化，並只對單一鎖鍵恢復狀態，避免組合
@@ -106,7 +107,7 @@ Issue #8 新增 `shortcut_config.py` 為第 77 個接觸點：建構快捷鍵時
 V3 聽寫保留單一錄音工作直到送完或取消清理，並在選取文字與送出前檢查 Windows 前景視窗。服務端會在空終止標記定稿並將短尾段計入音訊時長。詳見 [V3 設計與驗收](zh-TW/v3-readiness.md)。
 
 `scripts/check_upstream_divergence.py` 以 `origin/master` 直接對工作樹比較，
-因此已提交、staged 與 unstaged 的 tracked 修改都會進入這 91 檔檢查；fork-only
+因此已提交、staged 與 unstaged 的 tracked 修改都會進入這 96 檔檢查；fork-only
 新增路徑與 untracked work-in-progress 不會被誤算成 upstream divergence。
 
 ## 4. Hook 策略
@@ -240,4 +241,4 @@ ForkedCapsWriterServer().start()
 2. **第二選擇**：fork 內 monkey-patch（runtime 替換）
 3. **第三選擇**：直接修改上游檔。這時必須在本文件與 `upstream-sync-guide.md` 的 known divergent files 清單加一筆，說明原因與 merge 時的處理方式。
 
-目前：第三類只包含上方 91 個已知檔案；不要新增未記錄的 upstream divergence。
+第三類包含上方 96 個已知檔案。新增 upstream divergence 時同步維護 guard 與文件。

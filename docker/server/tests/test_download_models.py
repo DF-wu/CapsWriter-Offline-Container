@@ -78,7 +78,7 @@ class DownloadModelsTest(unittest.TestCase):
         ):
             self.assertEqual(download_models._resolve_model_type(), "fun_asr_nano")
 
-    def test_unsupported_model_error_reports_resolved_env_value(self) -> None:
+    def test_retired_model_reports_migration(self) -> None:
         stderr = io.StringIO()
         with patch.dict(os.environ, {"CAPSWRITER_MODEL_TYPE": "sensevoice"}):
             with redirect_stderr(stderr):
@@ -86,7 +86,7 @@ class DownloadModelsTest(unittest.TestCase):
 
         self.assertEqual(code, 1)
         message = stderr.getvalue()
-        self.assertIn("CAPSWRITER_MODEL_TYPE='sensevoice'", message)
+        self.assertIn("CAPSWRITER_MODEL_TYPE: SenseVoice (sensevoice) is retired", message)
         self.assertIn("qwen_asr", message)
         self.assertIn("fun_asr_nano", message)
 

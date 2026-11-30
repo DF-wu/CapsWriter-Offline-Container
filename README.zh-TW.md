@@ -312,14 +312,15 @@ diarization。完整範圍見 [OpenAI 相容 API](docs/zh-TW/openai-api.md)。
 
 | 模型（`model_type`） | 大小 | 特色 | Docker 自動下載 |
 |---|---:|---|:---:|
-| **Qwen3-ASR 1.7B**（`qwen_asr`，預設） | 1.3–1.8 GB | 準確率最高，中英混說佳；可用 Vulkan／CUDA 加速 | ✅ |
-| **Fun-ASR-Nano**（`fun_asr_nano`） | 約 0.8 GB | 延遲低、支援服務端熱詞；CPU 也順 | ✅ |
-| SenseVoice（`sensevoice`） | 約 0.4 GB | 輕量，多語（中英日韓粵） | 手動 |
-| Paraformer（`paraformer`） | 約 0.5 GB（含標點模型） | 輕量中文 | 手動 |
+| **Qwen3-ASR 1.7B**（`qwen_asr`，預設） | 1.3–1.8 GB | 優先維護，適用中英混合聽寫，可用 Vulkan／CUDA 加速 | ✅ |
+| **Fun-ASR-Nano**（`fun_asr_nano`） | 約 0.8 GB | 次要維護，適用資源較少的機器與服務端熱詞 | ✅ |
 
-Docker 以 `CAPSWRITER_MODEL_TYPE` 選模型；Windows 版改 `config_server.py` 的
-`model_type`。模型來自 [upstream model release](https://github.com/HaujetZhao/CapsWriter-Offline/releases/tag/models)；
-GPU 相關問題見 [显卡加速的若干问题](docs/显卡加速的若干问题.md)。
+Docker 以 `CAPSWRITER_MODEL_TYPE` 選模型。Windows 版在 `user/config_server.py` 設定
+`ServerConfig.model_type`。[模型下載](https://github.com/HaujetZhao/CapsWriter-Offline/releases/tag/models) ·
+[顯卡加速](docs/显卡加速的若干问题.md)
+
+SenseVoice 與 Paraformer 已在 V3 退役。原本使用這兩個模型的部署請在啟動前改選
+`qwen_asr` 或 `fun_asr_nano`。如需回退至舊版，可以保留原模型檔案。
 
 ## 文件導覽
 

@@ -324,14 +324,16 @@ Tray menu: **Settings**, copy result, diary, context, hotwords, clear memory, re
 
 | Model (`model_type`) | Size | Notes | Docker auto-download |
 |---|---:|---|:---:|
-| **Qwen3-ASR 1.7B** (`qwen_asr`, default) | 1.3–1.8 GB | Most accurate, good with mixed Chinese/English; Vulkan/CUDA acceleration | ✅ |
-| **Fun-ASR-Nano** (`fun_asr_nano`) | ~0.8 GB | Low latency, server hotwords, smooth on CPU | ✅ |
-| SenseVoice (`sensevoice`) | ~0.4 GB | Light, multilingual (zh/en/ja/ko/yue) | manual |
-| Paraformer (`paraformer`) | ~0.5 GB incl. punctuation | Light, Chinese | manual |
+| **Qwen3-ASR 1.7B** (`qwen_asr`, default) | 1.3–1.8 GB | Primary engine for mixed-language dictation, with Vulkan/CUDA acceleration | ✅ |
+| **Fun-ASR-Nano** (`fun_asr_nano`) | ~0.8 GB | Secondary engine for lower-resource systems and server hotwords | ✅ |
 
-Docker selects with `CAPSWRITER_MODEL_TYPE`; Windows uses `model_type` in
-`config_server.py`. Models come from the
+Docker selects with `CAPSWRITER_MODEL_TYPE`. Windows uses `ServerConfig.model_type` in
+`user/config_server.py`. Models come from the
 [upstream model release](https://github.com/HaujetZhao/CapsWriter-Offline/releases/tag/models).
+
+When upgrading a SenseVoice or Paraformer deployment, replace its model selection
+with `qwen_asr` or `fun_asr_nano` before starting V3. Keep any previous model files
+if you need them for a rollback.
 
 ## Documentation map
 

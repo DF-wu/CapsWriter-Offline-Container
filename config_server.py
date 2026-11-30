@@ -13,7 +13,7 @@ class ServerConfig:
     addr = '0.0.0.0'
     port = '6016'
 
-    # 语音模型选择：'qwen_asr', 'fun_asr_nano', 'sensevoice', 'paraformer'
+    # 语音模型选择：'qwen_asr'（推荐）、'fun_asr_nano'
     model_type = 'qwen_asr'
 
     format_num = True       # 输出时是否将中文数字转为阿拉伯数字
@@ -51,7 +51,7 @@ class ModelPaths:
     # 基础目录
     model_dir = Path() / 'models'
 
-    # Paraformer 模型路径
+    # 旧版 Paraformer 路径，仅供历史转换工具参考
     paraformer_dir = model_dir / 'Paraformer' / "speech_paraformer-large-vad-punc_asr_nat-zh-cn-16k-common-vocab8404-onnx"
     paraformer_model = paraformer_dir / 'model.onnx'
     paraformer_tokens = paraformer_dir / 'tokens.txt'
@@ -59,7 +59,7 @@ class ModelPaths:
     # 标点模型路径
     punc_model_dir = model_dir / 'Punct-CT-Transformer' / 'sherpa-onnx-punct-ct-transformer-zh-en-vocab272727-2024-04-12' / 'model.onnx'
 
-    # SenseVoice 模型路径，自带标点
+    # 旧版 SenseVoice 路径，仅供历史转换工具参考
     sensevoice_dir = model_dir / 'SenseVoice-Small' / 'Sensevoice-Small-ONNX'
     sensevoice_encoder = sensevoice_dir / 'SenseVoice-Encoder.fp16.onnx'
     sensevoice_decoder = sensevoice_dir / 'SenseVoice-CTC.fp16.onnx'

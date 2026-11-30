@@ -1,0 +1,137 @@
+"""Configuration and cache paths for optional full-audio Qwen3-ASR GGUF."""
+
+from __future__ import annotations
+
+import hashlib
+import math
+import os
+import sys
+from collections.abc import Mapping
+from dataclasses import dataclass
+from pathlib import Path
+import re
+from urllib.parse import unquote, urlsplit
+
+from fork_server.http_api.runtime_config import ConfigError
+
+SOURCE_ENV = "CAPSWRITER_QWEN_GGUF_SOURCE"
+SHA256_ENV = "CAPSWRITER_QWEN_GGUF_SHA256"
+TEMPERATURE_ENV = "CAPSWRITER_QWEN_GGUF_TEMPERATURE"
+MAX_TOKENS_ENV = "CAPSWRITER_QWEN_GGUF_MAX_TOKENS"
+CRISP_VERSION = "0.8.55"
+CACHE_ROOT = Path("models") / ".qwen-overrides"
+MODEL_FILENAME = "model.gguf"
+LOCAL_MODEL_PATH = Path("models") / "Qwen3-ASR" / "custom.gguf"
+MAX_MODEL_BYTES = 8 * 1024**3
+
+
+def crisp_runtime_variant() -> str:
+    """Use the optimised binary only if every visible Linux CPU supports it."""
+    if sys.platform == "linux":
+        try:
+            lines = Path("/proc/cpuinfo").read_text(encoding="ascii").splitlines()
+        except (OSError, UnicodeError):
+            return "cpu-legacy"
+        features = [set(line.partition(":")[2].split()) for line in lines
+                    if line.partition(":")[0].strip() == "flags"]
+        if features and all({"avx2", "fma", "f16c"} <= cpu for cpu in features):
+            return "cpu"
+    return "cpu-legacy"
+
+
+def crisp_runtime_path(variant: str | None = None) -> Path:
+    return CACHE_ROOT / f"crispasr-{CRISP_VERSION}-{variant or crisp_runtime_variant()}" / "crispasr"
+
+_MUSCI_REPO = "https://huggingface.co/cstr/musci-asr-qwen-1019-GGUF/resolve/b6b266e1b268b6ed1234eacd585f8ea4dc50508f"
+_MUSCI_MODELS = {
+    "musci-q4_k": (
+        f"{_MUSCI_REPO}/musci-asr-qwen-1019-q4_k.gguf",
+        "10582af1f78a26f1727ba62977191746ac89fb46d06a34f3b5b635d0fe9e0be6",
+        1490915200,
+    ),
+    "musci-q8_0": (
+        f"{_MUSCI_REPO}/musci-asr-qwen-1019-q8_0.gguf",
+        "9ae6398b9c84765ca7f0df34ade7aae3dfc8fb05ae6dcdd24e4e83b3fc075971",
+        2506723200,
+    ),
+}
+
+
+@dataclass(frozen=True)
+class QwenOverride:
+    url: str
+    sha256: str | None = None
+    size: int | None = None
+
+    @property
+    def cache_dir(self) -> Path:
+        identity = hashlib.sha256(f"{self.url}\n{self.sha256 or ''}".encode()).hexdigest()
+        return CACHE_ROOT / identity
+
+    @property
+    def model_path(self) -> Path:
+        if self.url == "local":
+            return LOCAL_MODEL_PATH
+        return self.cache_dir / MODEL_FILENAME
+
+
+def configured_qwen_override(environ: Mapping[str, str] | None = None) -> QwenOverride | None:
+    env = os.environ if environ is None else environ
+    source = env.get(SOURCE_ENV, "").strip()
+    digest = env.get(SHA256_ENV, "").strip().lower()
+    if digest and not re.fullmatch("[0-9a-f]{64}", digest):
+        raise ConfigError(f"{SHA256_ENV} requires a 64-digit SHA-256")
+    if not source:
+        if digest:
+            raise ConfigError(f"{SHA256_ENV} requires {SOURCE_ENV}")
+        return None
+    if source in _MUSCI_MODELS:
+        url, published_digest, size = _MUSCI_MODELS[source]
+        if digest and digest != published_digest:
+            raise ConfigError(f"{SHA256_ENV} disagrees with the pinned {source} digest")
+        return QwenOverride(url, published_digest, size)
+    if source == "local":
+        return QwenOverride(source, digest or None)
+
+    try:
+        url = urlsplit(source)
+        host = url.hostname
+    except ValueError as exc:
+        raise ConfigError(f"{SOURCE_ENV} requires a public HTTPS GGUF file URL") from exc
+    if (url.scheme != "https" or not host or "@" in url.netloc
+            or url.fragment or not url.path.lower().endswith(".gguf")
+            or any(character.isspace() or ord(character) < 32 for character in source)
+            or any(part in {"..", "."} for part in unquote(url.path).split("/"))):
+        raise ConfigError(f"{SOURCE_ENV} requires a public HTTPS .gguf file URL")
+    if host == "huggingface.co":
+        parts = url.path.split("/")
+        if (url.netloc != host or len(parts) < 6 or not all(parts[1:])
+                or parts[3] not in {"resolve", "blob"} or url.query not in {"", "download=true"}):
+            raise ConfigError(f"{SOURCE_ENV} requires a Hugging Face file link with a revision")
+        parts[3] = "resolve"
+        source = url._replace(path="/".join(parts), query="").geturl()
+    else:
+        if url.query:
+            raise ConfigError(f"{SOURCE_ENV} requires an HTTPS GGUF URL without query parameters")
+        if not digest:
+            raise ConfigError(f"{SHA256_ENV} is required for GGUF URLs outside Hugging Face")
+    return QwenOverride(source, digest or None)
+
+
+def full_gguf_decode_options(environ: Mapping[str, str] | None = None) -> dict[str, float | int | None]:
+    env = os.environ if environ is None else environ
+    raw_temperature = env.get(TEMPERATURE_ENV, "").strip()
+    raw_max_tokens = env.get(MAX_TOKENS_ENV, "").strip()
+    try:
+        temperature = float(raw_temperature) if raw_temperature else 0.0
+    except ValueError as exc:
+        raise ConfigError(f"{TEMPERATURE_ENV} must be between 0 and 1") from exc
+    if not math.isfinite(temperature) or not 0 <= temperature <= 1:
+        raise ConfigError(f"{TEMPERATURE_ENV} must be between 0 and 1")
+    try:
+        max_tokens = int(raw_max_tokens) if raw_max_tokens else None
+    except ValueError as exc:
+        raise ConfigError(f"{MAX_TOKENS_ENV} must be an integer between 1 and 4096") from exc
+    if max_tokens is not None and not 1 <= max_tokens <= 4096:
+        raise ConfigError(f"{MAX_TOKENS_ENV} must be an integer between 1 and 4096")
+    return {"temperature": temperature, "max_tokens": max_tokens}

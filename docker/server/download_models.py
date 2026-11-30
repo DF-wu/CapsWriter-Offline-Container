@@ -3,12 +3,15 @@ import hashlib
 import json
 import math
 import os
+import platform
+import re
 import shutil
 import stat
 import sys
 import tarfile
 import tempfile
 import time
+import urllib.error
 import urllib.request
 import zipfile
 from contextlib import contextmanager
@@ -21,6 +24,17 @@ if ROOT_DIR.as_posix() not in sys.path:
 
 from config_server import ModelPaths, ServerConfig
 from fork_server.llama_backend import tesla_p4_optimization_enabled
+from fork_server.model_policy import SUPPORTED_MODEL_TYPES, require_supported_model
+from fork_server.qwen_override import (
+    CRISP_VERSION,
+    MAX_MODEL_BYTES,
+    MODEL_FILENAME,
+    QwenOverride,
+    configured_qwen_override,
+    crisp_runtime_path,
+    crisp_runtime_variant,
+    full_gguf_decode_options,
+)
 
 DEFAULT_DOWNLOAD_TIMEOUT_SECONDS = 60.0
 MODEL_BOOTSTRAP_LOCK_TIMEOUT_ENV = "CAPSWRITER_MODEL_BOOTSTRAP_LOCK_TIMEOUT"
@@ -42,6 +56,30 @@ LLAMA_READY_MARKER = ".capswriter-llama-ready.json"
 LLAMA_READY_MARKER_SCHEMA = 2
 MAX_LLAMA_READY_MARKER_BYTES = 256 * 1024
 _MISSING_MARKER = object()
+
+CRISP_RUNTIME_LIBRARIES = {
+    "libgfortran.so.5": (3041224, "1f88b664f788e688d0999b6ef01a0e92afdf2bcfe9955ff0d34447ce86b54624"),
+    "libquadmath.so.0": (293488, "aae16e635cf513d7cb1a809b26d7b544a05b44558da271ccc4def7240a295bd4"),
+    "libgomp.so.1": (317376, "4427bcbbc6faac6eaa4e8906ea4668e1615c9cfdff442549a8f5b49c3639217f"),
+    "libopenblas.so.0": (38433296, "a8bd40c188fa20362bc1d5728a21370211c5203ddb7d689ebffe8aae0c57eb0a"),
+    "libc2pa_c.so": (22118968, "903a9d66ac448ef488e3129a5e41807fe849c9d0384623c8881bb7223b683ba8"),
+}
+QWEN_OVERRIDE_MARKER = ".capswriter-qwen-override.json"
+
+# Archive and executable manifests for CrispASR v0.8.55. Both builds use the
+# same bundled libraries and Ubuntu 22.04 base as the server image.
+_CRISP_RELEASE = {
+    "cpu": (
+        "crispasr-linux-x86_64",
+        45184598, "93fae68ebd8d22e705447ce01d4953003628ec6b42fddf446ea6892a9c6899ed",
+        33090400, "1c218ab76bf4687e286b2e7225eb653d7d82fc30cd46729c4ebeee8ba0a49f36",
+    ),
+    "cpu-legacy": (
+        "crispasr-linux-x86_64-cpu-legacy",
+        44860230, "2842be2d72131124b984ab2fbefaec0dca4c73f89b67bf5d55cd5e34d8a3d8e4",
+        32585200, "922d2ff6413e9f8e31ad4adb4bad1aa370eca24a776f1a44245c36fe85ef69b7",
+    ),
+}
 
 
 def _secure_open_flags(*, directory: bool = False) -> int:
@@ -357,10 +395,26 @@ class Asset:
         return self.is_ready_at(self.target_dir, allow_legacy=True)
 
 
+def _crisp_asset(variant: str):
+    archive_root, archive_size, digest, executable_size, executable_digest = _CRISP_RELEASE[variant]
+    runtime_path = crisp_runtime_path(variant)
+    required = {"crispasr": (executable_size, executable_digest), **CRISP_RUNTIME_LIBRARIES}
+    return archive_root, Asset(
+        name=f"crispasr-{CRISP_VERSION}-{variant}.tar.gz",
+        url=f"https://github.com/CrispStrobe/CrispASR/releases/download/v{CRISP_VERSION}/{archive_root}.tar.gz",
+        sha256=digest,
+        archive_size=archive_size,
+        target_dir=runtime_path.parent,
+        required_files=[runtime_path.parent / name for name in required],
+        required_sizes=[size for size, _ in required.values()],
+        required_sha256=[sha256 for _, sha256 in required.values()],
+    )
+
+
 # 本 fork 只支援兩個 ASR 模型: fun_asr_nano (低延遲) 與 qwen_asr (高精度)。
 # 兩者皆為 GGUF 後端, 自帶標點 (EngineCapabilities.PUNC), 因此不需額外的 punct 模型。
 # 上游 release page: https://github.com/HaujetZhao/CapsWriter-Offline/releases/tag/models
-SUPPORTED_MODELS = ("fun_asr_nano", "qwen_asr")
+SUPPORTED_MODELS = SUPPORTED_MODEL_TYPES
 
 ASSETS = {
     "fun_asr_nano": [
@@ -887,7 +941,7 @@ def _promote_model_directory(staging_dir: Path, target_dir: Path) -> None:
         _remove_path(backup_path)
 
 
-def _install_model_asset(asset: Asset, archive: Path | BinaryIO) -> None:
+def _install_model_asset(asset: Asset, archive: Path | BinaryIO, *, extract=None) -> None:
     target_parent = asset.target_dir.parent
     target_parent.mkdir(parents=True, exist_ok=True)
     staging_dir = Path(
@@ -897,7 +951,7 @@ def _install_model_asset(asset: Asset, archive: Path | BinaryIO) -> None:
         )
     )
     try:
-        _extract(archive, staging_dir)
+        (extract or _extract)(archive, staging_dir)
         manifest = asset.artifact_manifest(staging_dir)
         if manifest is None:
             raise FileNotFoundError(f"解压完成后仍缺少或损坏模型文件: {asset.name}")
@@ -1488,6 +1542,152 @@ def _resolve_model_type() -> str:
     )
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _hugging_face_digest(url: str) -> tuple[str, int]:
+    # Read the publisher checksum from Hub metadata before following the CDN
+    # redirect. The downloaded bytes must match this checksum before promotion.
+    request = urllib.request.Request(url, method="HEAD")
+    opener = urllib.request.build_opener(_NoRedirect())
+    try:
+        response = opener.open(request, timeout=_download_timeout_seconds())
+    except urllib.error.HTTPError as exc:
+        if exc.code not in {301, 302, 303, 307, 308}:
+            raise
+        response = exc
+    with response:
+        digest = response.headers.get("X-Linked-Etag", "").strip('"').lower()
+        size = response.headers.get("X-Linked-Size", "")
+    if not re.fullmatch("[0-9a-f]{64}", digest) or not size.isdecimal():
+        raise ValueError("Hugging Face did not publish a file checksum; set CAPSWRITER_QWEN_GGUF_SHA256")
+    return digest, int(size)
+
+
+def _override_ready(source: QwenOverride, cache_dir: Path | None = None) -> bool:
+    if source.url == "local":
+        try:
+            root = _open_directory_nofollow(source.model_path.parent)
+            try:
+                fd = _open_regular_file_at(root, Path(source.model_path.name))
+                try:
+                    _check_gguf_header(fd)
+                    if source.sha256:
+                        manifest = _regular_file_manifest_from_descriptor(fd)
+                        if not manifest or manifest["sha256"] != source.sha256:
+                            raise ValueError("Local Qwen GGUF SHA-256 does not match")
+                finally:
+                    os.close(fd)
+            finally:
+                os.close(root)
+        except OSError as exc:
+            raise ValueError(f"Place the full-audio Qwen GGUF at {source.model_path}") from exc
+        return True
+
+    try:
+        root = _open_directory_nofollow(source.cache_dir if cache_dir is None else cache_dir)
+    except (OSError, ValueError):
+        return False
+    try:
+        marker = _read_bounded_json_marker_at(root, QWEN_OVERRIDE_MARKER, 4096)
+        if not isinstance(marker, dict) or marker.get("url") != source.url:
+            return False
+        digest, size = marker.get("sha256"), marker.get("size")
+        if (not isinstance(digest, str) or not re.fullmatch("[0-9a-f]{64}", digest)
+                or type(size) is not int or not 24 <= size <= MAX_MODEL_BYTES
+                or (source.sha256 is not None and digest != source.sha256)
+                or (source.size is not None and size != source.size)):
+            return False
+        return _regular_file_manifest_at(root, Path(MODEL_FILENAME)) == {"sha256": digest, "size": size}
+    finally:
+        os.close(root)
+
+
+def _check_gguf_header(descriptor: int) -> None:
+    header = os.pread(descriptor, 8, 0)
+    if (header[:4] != b"GGUF" or int.from_bytes(header[4:8], "little") not in {2, 3}
+            or not 24 <= os.fstat(descriptor).st_size <= MAX_MODEL_BYTES):
+        raise ValueError("Expected a little-endian GGUF v2 or v3 model within the size limit")
+
+
+def _prepare_override_model(source: QwenOverride) -> None:
+    if source.sha256 is None:
+        digest, expected_size = _hugging_face_digest(source.url)
+    else:
+        digest, expected_size = source.sha256, source.size
+    if expected_size is not None and not 24 <= expected_size <= MAX_MODEL_BYTES:
+        raise ValueError("Qwen GGUF file size is outside the supported range")
+
+    cache_parent = source.cache_dir.parent
+    os.close(_open_directory_nofollow(cache_parent, create=True))
+    staging = Path(tempfile.mkdtemp(prefix=".model-", dir=cache_parent))
+    try:
+        model = staging / MODEL_FILENAME
+        _download(source.url, model, max_bytes=MAX_MODEL_BYTES, expected_bytes=expected_size)
+        root = _open_directory_nofollow(staging)
+        try:
+            fd = _open_regular_file_at(root, Path(MODEL_FILENAME))
+            try:
+                _check_gguf_header(fd)
+                manifest = _regular_file_manifest_from_descriptor(fd)
+                if not manifest or manifest["sha256"] != digest:
+                    raise ValueError("Qwen GGUF file SHA-256 mismatch")
+            finally:
+                os.close(fd)
+        finally:
+            os.close(root)
+        marker = {"url": source.url, **manifest}
+        (staging / QWEN_OVERRIDE_MARKER).write_text(json.dumps(marker), encoding="utf-8")
+        _promote_model_directory(staging, source.cache_dir)
+    finally:
+        if _path_lexists(staging):
+            _remove_path(staging)
+
+
+def _extract_crisp_runtime(archive: BinaryIO, staging: Path, *, root: str, asset: Asset) -> None:
+    with tarfile.open(fileobj=archive, mode="r:gz") as tar:
+        for file, size in zip(asset.required_files, asset.required_sizes, strict=True):
+            name = file.name
+            member = tar.getmember(f"{root}/{name}")
+            if not member.isfile() or member.size != size:
+                raise ValueError(f"Unexpected CrispASR runtime file: {name}")
+            with tar.extractfile(member) as infile, (staging / name).open("xb") as outfile:
+                shutil.copyfileobj(infile, outfile, length=DOWNLOAD_BLOCK_SIZE)
+    (staging / "crispasr").chmod(0o755)
+
+
+def _crisp_ready(asset: Asset) -> bool:
+    return asset.is_ready() and os.access(asset.target_dir / "crispasr", os.X_OK)
+
+
+def _prepare_qwen_override(source: QwenOverride, lock_timeout: float, remove_archives: bool) -> int:
+    if sys.platform != "linux" or platform.machine().lower() not in {"x86_64", "amd64"}:
+        raise ValueError("Qwen GGUF override currently requires a Linux x86-64 container")
+    archive_root, runtime_asset = _crisp_asset(crisp_runtime_variant())
+    if not remove_archives and _crisp_ready(runtime_asset) and _override_ready(source):
+        print("Qwen GGUF override and CrispASR runtime are ready")
+        return 0
+    with _model_bootstrap_lock(lock_timeout):
+        _recover_model_backup(runtime_asset)
+        if not _override_ready(source):
+            backup = _model_backup_path(source.cache_dir)
+            if not _path_lexists(source.cache_dir) and _override_ready(source, backup):
+                os.replace(backup, source.cache_dir)
+            else:
+                _prepare_override_model(source)
+        if not _crisp_ready(runtime_asset):
+            def extract(archive, staging):
+                _extract_crisp_runtime(archive, staging, root=archive_root, asset=runtime_asset)
+            with _ensure_verified_archive(runtime_asset) as (_, archive):
+                _install_model_asset(runtime_asset, archive, extract=extract)
+        if remove_archives:
+            _remove_model_archive_cache()
+    print("Qwen GGUF override and CrispASR runtime are ready")
+    return 0
+
+
 def _runtime_assets_ready(model_type: str, assets: List[Asset]) -> bool:
     if not all(asset.is_ready() for asset in assets):
         return False
@@ -1557,20 +1757,12 @@ def _prepare_runtime_assets_locked(model_type: str, assets: List[Asset]) -> int:
 
 
 def main() -> int:
-    model_type = _resolve_model_type()
-    assets = ASSETS.get(model_type)
-    if not assets:
-        print(
-            f"本 fork 只支援這幾個 ASR 模型: {SUPPORTED_MODELS}; 但 "
-            f"CAPSWRITER_MODEL_TYPE={model_type!r}",
-            file=sys.stderr,
-        )
-        print(
-            "上游 release 仍有其他模型 (sensevoice / paraformer / 等), 但本 "
-            "fork 容器化路徑不自動下載這些, 也未經測試; 如需使用請改用上游裸機部署。",
-            file=sys.stderr,
-        )
+    try:
+        model_type = require_supported_model(_resolve_model_type(), "CAPSWRITER_MODEL_TYPE")
+    except ValueError as error:
+        print(error, file=sys.stderr)
         return 1
+    assets = ASSETS[model_type]
 
     try:
         lock_timeout = _bootstrap_lock_timeout_seconds()
@@ -1579,6 +1771,16 @@ def main() -> int:
         return 1
 
     remove_archives = _remove_model_archives_requested()
+    if model_type == "qwen_asr":
+        try:
+            override = configured_qwen_override()
+            if override is not None:
+                full_gguf_decode_options()
+                return _prepare_qwen_override(override, lock_timeout, remove_archives)
+        except (OSError, RuntimeError, TimeoutError, ValueError, tarfile.TarError, KeyError) as error:
+            print(f"Qwen GGUF override preparation failed: {error}", file=sys.stderr)
+            return 1
+
     # A fully warm runtime performs no filesystem mutation and never creates a
     # lock file. This keeps repeated probes and read-only warm deployments viable.
     if not remove_archives and _runtime_assets_ready(model_type, assets):

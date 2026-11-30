@@ -1,0 +1,295 @@
+"""Run full-audio Qwen3-ASR GGUF checkpoints with CrispASR on loopback."""
+from __future__ import annotations
+
+import http.client
+import io
+import json
+import math
+import os
+from pathlib import Path
+import secrets
+import socket
+import subprocess
+import sys
+import time
+import wave
+
+import numpy as np
+
+from ..queue_limits import MAX_TASK_AUDIO_SECONDS
+from .base import BaseASREngine, EngineCapabilities, RecognitionStream
+from .language import ENGINE_QWEN_ASR, get_language
+
+
+LOOPBACK = "127.0.0.1"
+SAMPLE_RATE = 16000
+MAX_RESPONSE_BYTES = 1024 * 1024
+# A timed-out or force-stopped CapsWriter worker must also release the model
+# process. Set Linux's parent-death signal before exec, without preexec_fn in the
+# multiprocessing worker. The PID check covers a parent exit before prctl.
+_PARENT_DEATH_SHIM = """
+import ctypes
+import os
+import signal
+import sys
+
+parent_pid = int(sys.argv[1])
+if ctypes.CDLL(None).prctl(1, signal.SIGKILL, 0, 0, 0) != 0:
+    sys.exit("Could not set the CrispASR parent-death signal")
+if os.getppid() != parent_pid:
+    sys.exit("CapsWriter worker exited")
+os.execv(sys.argv[2], sys.argv[2:])
+"""
+
+
+class _CrispHTTPError(RuntimeError):
+    def __init__(self, status: int):
+        super().__init__(f"Qwen3-ASR runtime returned HTTP {status}")
+        self.status = status
+
+
+class _FullAudioStream(RecognitionStream):
+    def __init__(self):
+        super().__init__(SAMPLE_RATE)
+        self.audio = None
+
+    def accept_waveform(self, sample_rate: int, audio: np.ndarray):
+        if sample_rate != SAMPLE_RATE or audio.ndim != 1:
+            raise ValueError("Full-audio Qwen3-ASR requires 16 kHz mono PCM")
+        if audio.size > int(SAMPLE_RATE * MAX_TASK_AUDIO_SECONDS):
+            raise ValueError("Full-audio Qwen3-ASR received an oversized audio segment")
+        self.audio = audio
+
+
+def _wav_bytes(audio: np.ndarray) -> bytes:
+    finite = np.nan_to_num(audio, nan=0.0, posinf=1.0, neginf=-1.0)
+    pcm = (np.clip(finite, -1.0, 1.0) * 32767).astype("<i2")
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as audio_file:
+        audio_file.setparams((1, 2, SAMPLE_RATE, 0, "NONE", "not compressed"))
+        audio_file.writeframes(pcm.tobytes())
+    return buffer.getvalue()
+
+
+def _multipart(fields: dict[str, str], audio: bytes) -> tuple[str, bytes]:
+    boundary = secrets.token_hex(24)
+    parts = []
+    for name, value in fields.items():
+        parts.extend((
+            f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n'.encode(),
+            value.encode("utf-8"),
+            b"\r\n",
+        ))
+    parts.extend((
+        f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="audio.wav"\r\n'
+        "Content-Type: audio/wav\r\n\r\n".encode(),
+        audio,
+        f"\r\n--{boundary}--\r\n".encode(),
+    ))
+    return f"multipart/form-data; boundary={boundary}", b"".join(parts)
+
+
+class QwenFullGGUFEngine(BaseASREngine):
+    """Persistent CPU runtime for GGUFs that contain the complete audio model."""
+
+    def __init__(
+        self,
+        model_path: Path,
+        runtime_path: Path,
+        *,
+        chunk_size: float = 30.0,
+        startup_timeout: float = 180.0,
+        request_timeout: float = 300.0,
+        temperature: float = 0.0,
+        max_tokens: int | None = None,
+    ):
+        super().__init__(None)
+        self.model_path = Path(model_path).absolute()
+        self.runtime_path = Path(runtime_path).absolute()
+        if not self.model_path.is_file():
+            raise FileNotFoundError(f"Full-audio Qwen3-ASR GGUF missing: {self.model_path}")
+        if not self.runtime_path.is_file():
+            raise FileNotFoundError(f"CrispASR executable missing: {self.runtime_path}")
+        if not math.isfinite(chunk_size) or not 1 <= chunk_size <= MAX_TASK_AUDIO_SECONDS:
+            raise ValueError(f"CrispASR chunk size must be 1 to {MAX_TASK_AUDIO_SECONDS:g} seconds")
+        if not all(math.isfinite(value) and value > 0 for value in (startup_timeout, request_timeout)):
+            raise ValueError("CrispASR timeouts must be finite and positive")
+        if not math.isfinite(temperature) or not 0 <= temperature <= 2:
+            raise ValueError("CrispASR temperature must be between 0 and 2")
+        if max_tokens is not None and (
+            type(max_tokens) is not int or not 1 <= max_tokens <= 4096
+        ):
+            raise ValueError("CrispASR max tokens must be an integer between 1 and 4096")
+        self.chunk_size = int(chunk_size)
+        self.startup_timeout = startup_timeout
+        self.request_timeout = request_timeout
+        self.temperature = temperature
+        self.max_tokens = max_tokens
+        self._process: subprocess.Popen | None = None
+        self._port = 0
+        self._api_key = ""
+        self._closed = False
+        self._start()
+
+    @property
+    def capabilities(self) -> list[EngineCapabilities]:
+        return [EngineCapabilities.ASR, EngineCapabilities.PUNC]
+
+    def create_stream(self, hotwords: str | None = None) -> _FullAudioStream:
+        return _FullAudioStream()
+
+    def _request(
+        self,
+        method: str,
+        path: str,
+        timeout: float,
+        *,
+        body: bytes | None = None,
+        content_type: str | None = None,
+    ) -> dict:
+        connection = http.client.HTTPConnection(LOOPBACK, self._port, timeout=timeout)
+        try:
+            headers = {"Authorization": f"Bearer {self._api_key}"}
+            if content_type:
+                headers["Content-Type"] = content_type
+            connection.request(method, path, body, headers)
+            with connection.getresponse() as response:
+                if response.status != 200:
+                    raise _CrispHTTPError(response.status)
+                payload = response.read(MAX_RESPONSE_BYTES + 1)
+                if len(payload) > MAX_RESPONSE_BYTES:
+                    raise RuntimeError("Qwen3-ASR runtime response exceeded its size limit")
+                try:
+                    result = json.loads(payload)
+                except (UnicodeError, ValueError):
+                    raise RuntimeError("Qwen3-ASR runtime returned invalid JSON") from None
+                if not isinstance(result, dict):
+                    raise RuntimeError("Qwen3-ASR runtime returned an invalid response")
+                return result
+        finally:
+            connection.close()
+
+    def _start(self) -> None:
+        with socket.socket() as reservation:
+            reservation.bind((LOOPBACK, 0))
+            self._port = reservation.getsockname()[1]
+        self._api_key = secrets.token_hex(32)
+        argv = [
+            str(self.runtime_path),
+            "--server",
+            "--backend", "qwen3",
+            "-m", str(self.model_path),
+            "--host", LOOPBACK,
+            "--port", str(self._port),
+            "--no-gpu",
+            "--lid-backend", "off",
+            "--language", "auto",
+        ]
+        if sys.platform.startswith("linux"):
+            argv = [sys.executable, "-c", _PARENT_DEATH_SHIM, str(os.getpid()), *argv]
+        environment = {
+            name: value for name, value in os.environ.items()
+            if not name.startswith("CRISPASR_")
+        }
+        environment["CRISPASR_API_KEYS"] = self._api_key
+        if sys.platform.startswith("linux"):
+            # Avoid loading an ABI-incompatible ggml selected for split Qwen.
+            environment["LD_LIBRARY_PATH"] = str(self.runtime_path.parent)
+        self._process = subprocess.Popen(
+            argv,
+            env=environment,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        deadline = time.monotonic() + self.startup_timeout
+        try:
+            while (remaining := deadline - time.monotonic()) > 0:
+                status = self._process.poll()
+                if status is not None:
+                    raise RuntimeError(
+                        f"CrispASR exited while loading the Qwen3-ASR model (code {status}). "
+                        "Check the executable and full-audio GGUF compatibility."
+                    )
+                try:
+                    models = self._request("GET", "/v1/models", min(0.5, remaining))
+                except (OSError, http.client.HTTPException):
+                    time.sleep(min(0.1, remaining))
+                    continue
+                except _CrispHTTPError:
+                    raise RuntimeError("Could not authenticate the local CrispASR runtime") from None
+
+                if models.get("data") != [{
+                    "id": str(self.model_path),
+                    "object": "model",
+                    "owned_by": "crispasr",
+                    "backend": "qwen3",
+                }]:
+                    raise RuntimeError("CrispASR reported an unexpected Qwen3-ASR model")
+                return
+            raise TimeoutError(f"CrispASR did not load the Qwen3-ASR model within {self.startup_timeout:g}s")
+        except BaseException:
+            self._stop_process()
+            raise
+
+    def _stop_process(self) -> None:
+        process, self._process = self._process, None
+        if process is None:
+            return
+        if process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=0.5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=0.5)
+
+    def decode_stream(
+        self,
+        stream: _FullAudioStream,
+        context: str | None = None,
+        language: str | None = None,
+        **kwargs,
+    ):
+        if self._closed:
+            raise RuntimeError("Qwen3-ASR runtime is closed")
+        if stream.audio is None or stream.audio.size == 0:
+            return
+        if self._process is None or self._process.poll() is not None:
+            self._start()
+        # The pinned runtime accepts spelled-out language names for Qwen3 and
+        # passes them verbatim to the model. This covers names absent in its
+        # internal ISO lookup, such as Cantonese and Filipino.
+        requested_language = get_language(ENGINE_QWEN_ASR, language) if language else None
+        fields = {
+            "language": requested_language or "auto",
+            "response_format": "json",
+            "chunk_seconds": str(self.chunk_size),
+            "temperature": str(self.temperature),
+        }
+        if context:
+            fields["context"] = context
+        if self.max_tokens is not None:
+            fields["max_tokens"] = str(self.max_tokens)
+        content_type, body = _multipart(fields, _wav_bytes(stream.audio))
+        try:
+            result = self._request(
+                "POST", "/v1/audio/transcriptions", self.request_timeout,
+                body=body, content_type=content_type,
+            )
+        except (OSError, http.client.HTTPException) as exc:
+            # A timed-out decode can still be running in native code. Stop the
+            # runtime so it cannot block the next job and restart on demand.
+            self._stop_process()
+            error = "timed out" if isinstance(exc, TimeoutError) else "lost its local connection"
+            raise RuntimeError(f"Qwen3-ASR runtime {error} during transcription") from None
+        text = result.get("text")
+        if not isinstance(text, str):
+            raise RuntimeError("Qwen3-ASR runtime response did not contain transcription text")
+        stream.result.text = text
+        stream.result.duration = stream.audio.size / SAMPLE_RATE
+
+    def cleanup(self):
+        self._closed = True
+        self._stop_process()

@@ -18,6 +18,11 @@ configure_backend() {
   inference_hardware="${CAPSWRITER_INFERENCE_HARDWARE:-${CAPSWRITER_GPU_MODE:-auto}}"
   model_type="${CAPSWRITER_MODEL_TYPE:-qwen_asr}"
   qwen_preset="${CAPSWRITER_QWEN_PRESET:-default}"
+  if [ "$model_type" = "qwen_asr" ] && [ -n "${CAPSWRITER_QWEN_GGUF_SOURCE:-}" ]; then
+    configure_full_cpu_backend
+    echo "[capswriter] Qwen full GGUF override uses the CrispASR CPU backend"
+    return
+  fi
   requested_backend="${CAPSWRITER_LLAMA_BACKEND:-auto}"
   p4_optimization="$(python -m fork_server.llama_backend)"
   case "$requested_backend" in

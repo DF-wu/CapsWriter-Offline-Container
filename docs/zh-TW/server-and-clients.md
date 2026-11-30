@@ -32,7 +32,7 @@ flowchart LR
 
 只有 Server 會載入辨識模型並執行 ASR 推論。Server 端另外會：
 
-- 載入 Qwen ASR、Fun-ASR、SenseVoice 或其他 configured recognition model；
+- 預設載入 Qwen3-ASR，也可以選用 Fun-ASR-Nano；
 - 依設定下載／準備 model 與 native runtime asset；
 - 呼叫 FFmpeg，把收到的音訊解碼並轉成推論需要的格式；
 - 套用 server hotword 與 recognition setting；

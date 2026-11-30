@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 import hashlib
 import json
 import math
@@ -13,6 +13,7 @@ import threading
 from collections.abc import Mapping
 
 from fork_server.http_api.runtime_config import ConfigError, parse_api_key, parse_bool
+from fork_server.model_policy import SUPPORTED_MODEL_TYPES, require_supported_model
 
 MAX_SETTINGS_BYTES = 65_536
 
@@ -30,6 +31,8 @@ class Field:
     choices: tuple[str, ...] = ()
 
     def validate(self, value):
+        if self.key == "model_type":
+            return require_supported_model(value, "model_type")
         if self.type == "boolean":
             valid = isinstance(value, bool)
         elif self.type == "integer":
@@ -48,6 +51,8 @@ class Field:
         return value
 
     def from_env(self, raw):
+        if self.key == "model_type":
+            return require_supported_model(raw, self.env)
         try:
             if self.type == "boolean":
                 return parse_bool({self.env: raw}, self.env, False)
@@ -62,7 +67,7 @@ class Field:
 
 FIELDS = (
     Field("inference_hardware", "CAPSWRITER_INFERENCE_HARDWARE", "容器運算硬體", "僅適用 Docker：auto 自動偵測並允許 CPU 回退，cpu 使用 CPU，gpu 優先嘗試 GPU，失敗時回退 CPU。", "string", "auto", choices=("auto", "cpu", "gpu")),
-    Field("model_type", "CAPSWRITER_MODEL_TYPE", "辨識模型", "切換前請先準備該模型檔案。", "string", "qwen_asr", choices=("qwen_asr", "fun_asr_nano", "sensevoice", "paraformer")),
+    Field("model_type", "CAPSWRITER_MODEL_TYPE", "辨識模型", "建議使用 Qwen3-ASR。切換至 Fun-ASR-Nano 前請先準備該模型檔案。", "string", "qwen_asr", choices=SUPPORTED_MODEL_TYPES),
     Field("qwen_preset", "CAPSWRITER_QWEN_PRESET", "Qwen 運算模式", "僅適用 Qwen；進階 CUDA / Vulkan 環境變數仍優先。", "string", "default", choices=("default", "low_vram_gpu", "cpu_only")),
     Field("gpu_boost_enabled", "CAPSWRITER_GPU_BOOST_ENABLED", "NVIDIA 預加速", "辨識前鎖定選定 GPU 的顯存頻率；需裝置支援與執行權限，失敗仍繼續辨識。", "boolean", False),
     Field("gpu_boost_device", "CAPSWRITER_GPU_BOOST_DEVICE", "NVIDIA 裝置索引", "nvidia-smi 在目前執行環境中顯示的 GPU 索引。", "integer", 0, 0, 1023),
@@ -116,9 +121,7 @@ def _revision(values):
 class SettingsStore:
     def __init__(self, env: Mapping[str, str], defaults=None, *, profile="docker"):
         self.fields = tuple(
-            replace(field, choices=("qwen_asr", "fun_asr_nano"))
-            if field.key == "model_type" and profile == "docker" else field
-            for field in FIELDS if profile == "docker" or (
+            field for field in FIELDS if profile == "docker" or (
                 field.key not in {"inference_hardware", "qwen_preset"}
                 and not field.key.startswith("gpu_boost_")
             )
@@ -182,6 +185,10 @@ class SettingsStore:
             else saved.get(field.key, self.defaults[field.key])
             for field in self.fields
         }
+        if not self.env.get(FIELD_MAP["model_type"].env, "").strip() and "model_type" not in saved:
+            result["model_type"] = require_supported_model(
+                result["model_type"], "ServerConfig.model_type",
+            )
         if "gpu_boost_enabled" in result:
             from fork_server.gpu_boost_config import parse_gpu_boost_config
             parse_gpu_boost_config({

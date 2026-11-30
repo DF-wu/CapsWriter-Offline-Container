@@ -195,11 +195,13 @@ class StartupFailureTest(unittest.TestCase):
                 from core.server.worker.check_model import check_model
                 with tempfile.TemporaryDirectory() as temp:
                     Config.model_type = (
-                        "paraformer" if sys.argv[1] == "missing_model" else "invalid"
+                        "fun_asr_nano" if sys.argv[1] == "missing_model" else "invalid"
                     )
-                    ModelPaths.paraformer_dir = Path(temp)
-                    ModelPaths.paraformer_model = Path(temp) / "missing.onnx"
-                    ModelPaths.paraformer_tokens = Path(temp) / "missing.txt"
+                    ModelPaths.fun_asr_nano_gguf_dir = Path(temp)
+                    ModelPaths.fun_asr_nano_gguf_encoder_adaptor = Path(temp) / "encoder.onnx"
+                    ModelPaths.fun_asr_nano_gguf_ctc = Path(temp) / "ctc.onnx"
+                    ModelPaths.fun_asr_nano_gguf_llm_decode = Path(temp) / "decoder.gguf"
+                    ModelPaths.fun_asr_nano_gguf_token = Path(temp) / "tokens.txt"
                     check_model()
         """)
         env = dict(os.environ)

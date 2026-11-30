@@ -12,9 +12,7 @@ from unittest.mock import patch
 import fork_server.env_config as env_config
 from config_server import (
     FunASRNanoGGUFArgs,
-    ParaformerArgs,
     Qwen3ASRGGUFArgs,
-    SenseVoiceArgs,
     ServerConfig,
 )
 from fork_server.http_api.runtime_config import ConfigError
@@ -80,8 +78,6 @@ CLASS_ATTRS = {
         "similar_threshold",
         "n_threads",
     ),
-    ParaformerArgs: ("paraformer", "tokens"),
-    SenseVoiceArgs: ("encoder_path", "decoder_path", "tokenizer_path"),
 }
 
 
