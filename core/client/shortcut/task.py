@@ -8,7 +8,7 @@
 from __future__ import annotations
 import asyncio
 import time
-from threading import Event
+from threading import Event, Lock
 from typing import TYPE_CHECKING, Optional
 
 from . import logger
@@ -43,7 +43,9 @@ class ShortcutTask:
         self._recorder_class = recorder_class
 
         # 任务状态
-        self.task: Optional[asyncio.Future] = None
+        self.task: Optional[asyncio.Task] = None
+        self._lifecycle_lock = Lock()
+        self.busy_press_time: Optional[float] = None
         self.recording_start_time: float = 0.0
         self.is_recording: bool = False
 
@@ -70,65 +72,96 @@ class ShortcutTask:
             self._recorder_class = AudioRecorder
         return self._recorder_class(self.app)
 
-    def launch(self) -> None:
-        """启动录音任务"""
+    def launch(self) -> bool:
+        """Admit a trigger only when the microphone recorder is available."""
+        loop = self.app.loop
+        if loop is None or loop.is_closed():
+            return False
+
+        with self._lifecycle_lock:
+            owner = object()
+            if not self.state.claim_recording(owner):
+                logger.warning("上一段錄音仍在結束，請稍後再試")
+                return False
+
+            try:
+                from core.tools.window_detector import get_foreground_window_identity
+
+                recorder = self._get_recorder()
+                started = time.time()
+                begin = {
+                    'type': 'begin',
+                    'time': started,
+                    'output_target': get_foreground_window_identity(),
+                }
+                self.recording_start_time = started
+                self.is_recording = True
+                self._status.start()
+                loop.call_soon_threadsafe(self._launch_on_loop, owner, recorder, begin)
+                self.state.start_recording(started)
+            except Exception:
+                self.is_recording = False
+                self.state.release_recording(owner)
+                self._status.stop()
+                logger.exception("無法啟動錄音")
+                return False
+
         logger.info(f"[{self.shortcut.key}] 触发：开始录音")
+        return True
 
-        # 记录开始时间
-        self.recording_start_time = time.time()
-        self.is_recording = True
+    def _launch_on_loop(self, owner, recorder, begin) -> None:
+        self.state.queue_in.put_nowait(begin)
+        self.task = self.app.loop.create_task(recorder.record_and_send())
+        self.task.add_done_callback(lambda task: self._recording_done(owner, task))
 
-        # 将开始标志放入队列
-        asyncio.run_coroutine_threadsafe(
-            self.state.queue_in.put({'type': 'begin', 'time': self.recording_start_time, 'data': None}),
-            self.app.loop
-        )
+    def _recording_done(self, owner: object, task: asyncio.Task) -> None:
+        # An asyncio.Task completes only after its coroutine's cancellation
+        # cleanup. It can also be cancelled before ever starting the recorder.
+        with self._lifecycle_lock:
+            self.state.stop_recording()
+            while not self.state.queue_in.empty():
+                item = self.state.queue_in.get_nowait()
+                if item['type'] == 'data':
+                    self.state.release_audio_chunk()
+                self.state.queue_in.task_done()
+            self.task = None
+            self.is_recording = False
+            self.state.release_recording(owner)
+            self._status.stop()
 
-        # 更新录音状态
-        self.state.start_recording(self.recording_start_time)
-
-        # 打印动画：正在录音
-        self._status.start()
-
-        # 启动识别任务
-        recorder = self._get_recorder()
-        self.task = asyncio.run_coroutine_threadsafe(
-            recorder.record_and_send(),
-            self.app.loop,
-        )
+        if not task.cancelled() and (error := task.exception()) is not None:
+            logger.error("錄音工作失敗", exc_info=error)
 
     def cancel(self) -> None:
-        """取消录音任务（时间过短）"""
-        logger.debug(f"[{self.shortcut.key}] 取消录音任务（时间过短）")
+        """Stop capture and cancel the owning coroutine on its loop."""
+        with self._lifecycle_lock:
+            if not self.is_recording:
+                return
+            self.is_recording = False
+            self.state.stop_recording()
+            self._status.stop()
+            self.app.loop.call_soon_threadsafe(self._cancel_on_loop)
 
-        self.is_recording = False
-        self.state.stop_recording()
-        self._status.stop()
-
-        self.task.cancel()
-        self.task = None
+    def _cancel_on_loop(self) -> None:
+        if self.task is not None:
+            self.task.cancel()
 
     def finish(self) -> None:
-        """完成录音任务"""
-        logger.info(f"[{self.shortcut.key}] 释放：完成录音")
+        """Seal capture and enqueue the end marker after admitted audio."""
+        with self._lifecycle_lock:
+            if not self.is_recording:
+                return
+            self.is_recording = False
+            self.state.stop_recording()
+            self._status.stop()
+            self.app.loop.call_soon_threadsafe(self._finish_on_loop, time.time())
 
-        self.is_recording = False
-        self.state.stop_recording()
-        self._status.stop()
-
-        asyncio.run_coroutine_threadsafe(
-            self.state.queue_in.put({
-                'type': 'finish',
-                'time': time.time(),
-                'data': None
-            }),
-            self.app.loop
-        )
-
-        # 执行 restore（可恢复按键 + 非阻塞模式）
-        # 阻塞模式下按键不会发送到系统，状态不会改变，不需要恢复
         if self.shortcut.is_toggle_key() and not self.shortcut.suppress:
             self._restore_key()
+
+    def _finish_on_loop(self, finished: float) -> None:
+        if self.task is not None and not self.task.done():
+            self.state.queue_in.put_nowait({'type': 'finish', 'time': finished})
 
     def _restore_key(self) -> None:
         """恢复按键状态（防自捕获逻辑由 ShortcutManager 处理）"""

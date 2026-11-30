@@ -103,7 +103,7 @@ class WebSocketManager:
 
         # 清理旧连接
         if self.state.websocket is not None:
-            self.state.websocket = None
+            self._detach(self.state.websocket)
 
         url = f"{Config.addr}:{Config.port}"
 
@@ -164,17 +164,17 @@ class WebSocketManager:
             logger.warning("无法发送消息：WebSocket 未连接")
             return False
         
+        websocket = self.state.websocket
         try:
             timeout = client_websocket_send_timeout_seconds()
             await asyncio.wait_for(
-                self.state.websocket.send(message.to_json()),
+                websocket.send(message.to_json()),
                 timeout=timeout,
             )
             return True
 
         except asyncio.TimeoutError as error:
-            websocket = self.state.websocket
-            self.state.websocket = None
+            self._detach(websocket)
             if websocket is not None:
                 try:
                     await websocket.close()
@@ -185,7 +185,7 @@ class WebSocketManager:
             ) from error
             
         except (websockets.exceptions.ConnectionClosedError, websockets.exceptions.ConnectionClosedOK):
-            self.state.websocket = None
+            self._detach(websocket)
             raise CommunicationError("发送失败：连接已断开")
             
         except Exception as e:
@@ -202,13 +202,16 @@ class WebSocketManager:
             logger.warning("无法接收消息：WebSocket 未连接")
             return None
         
+        websocket = self.state.websocket
         try:
-            raw_message = await self.state.websocket.recv()
+            raw_message = await websocket.recv()
+            if self.state.websocket is not websocket:
+                return None
             data = json.loads(raw_message)
             return RecognitionMessage.from_dict(data)
             
         except (websockets.exceptions.ConnectionClosedError, websockets.exceptions.ConnectionClosedOK):
-            self.state.websocket = None
+            self._detach(websocket)
             raise CommunicationError("接收失败：连接已断开")
             
         except json.JSONDecodeError as e:
@@ -217,11 +220,20 @@ class WebSocketManager:
         except Exception as e:
             raise CommunicationError(f"接收消息时发生未知错误: {e}")
     
+    def _detach(self, websocket) -> None:
+        if self.state.websocket is websocket:
+            self.state.websocket = None
+            self.state.audio_files.clear()
+            self.state.clear_output_targets()
+
     async def close(self) -> None:
         """关闭 WebSocket 连接"""
-        if self.state.websocket is not None:
-            await self.state.websocket.close()
-            self.state.websocket = None
+        websocket = self.state.websocket
+        if websocket is not None:
+            try:
+                await websocket.close()
+            finally:
+                self._detach(websocket)
             logger.info("WebSocket 连接已关闭")
 
     def close_sync(self) -> None:
@@ -240,5 +252,5 @@ class WebSocketManager:
             logger.debug("已调度 WebSocket 关闭（threadsafe）")
         else:
             # 事件循环已停止，直接清空引用
-            self.state.websocket = None
+            self._detach(self.state.websocket)
             logger.debug("事件循环已停，直接置空 WebSocket 引用")

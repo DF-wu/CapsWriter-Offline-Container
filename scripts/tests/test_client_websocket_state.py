@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import asyncio
 import unittest
+from threading import Lock
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -37,7 +38,7 @@ def load_state_surface() -> dict:
         node
         for node in client_state.body
         if isinstance(node, ast.FunctionDef)
-        and node.name in {"reset", "is_connected"}
+        and node.name in {"reset", "is_connected", "stop_recording", "clear_output_targets"}
     ]
     body.append(
         ast.ClassDef(
@@ -127,6 +128,8 @@ class ClientWebSocketStateTest(unittest.TestCase):
         state.app = SimpleNamespace(loop=SimpleNamespace(is_running=lambda: True))
         state.stream = None
         state.recording = True
+        state._audio_ingress_lock = Lock()
+        state._output_targets = {"task": (1, 2)}
         state.recording_start_time = 1.0
         state.audio_files = {"task": Path("recording.wav")}
 
@@ -134,6 +137,7 @@ class ClientWebSocketStateTest(unittest.TestCase):
 
         self.assertIsNone(state.websocket)
         self.assertEqual(len(namespace["scheduled"]), 1)
+        self.assertEqual(state._output_targets, {})
         asyncio.run(namespace["scheduled"][0])
         self.assertEqual(websocket.close_calls, 1)
 

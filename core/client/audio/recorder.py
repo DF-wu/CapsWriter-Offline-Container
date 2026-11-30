@@ -56,6 +56,9 @@ class AudioRecorder:
         self._duration: float = 0.0
         self._cache: list = []
         self._stream_started = False
+        self._output_target: tuple[int, int] | None = None
+        self._output_registered = False
+        self._stream_connection = None
 
     @property
     def state(self) -> ClientState:
@@ -76,6 +79,16 @@ class AudioRecorder:
                 logger.warning("服务端未连接，无法发送音频数据")
             return False
         
+        connection = getattr(self.state, 'websocket', None)
+        if self._stream_connection is None:
+            self._stream_connection = connection
+        elif self._stream_connection is not connection:
+            return False
+
+        if self._output_target is not None and not self._output_registered:
+            self.state.register_output_target(message.task_id, self._output_target)
+            self._output_registered = True
+
         try:
             # Await every send in stream order. Backpressure is intentional:
             # callback ingress has its own hard cap and reports overflow rather
@@ -92,9 +105,8 @@ class AudioRecorder:
     async def _drain_until_finish(self) -> None:
         """Consume bounded ingress after a terminal recorder error.
 
-        ShortcutTask.finish enqueues the finish marker asynchronously. Keeping
-        one consumer alive for a bounded interval prevents that control put
-        from becoming an orphan when a strict server stream is aborted.
+        Hold microphone ownership while draining up to the finish marker.
+        This gives a failed capture a bounded interval to observe release.
         """
 
         loop = asyncio.get_running_loop()
@@ -147,6 +159,9 @@ class AudioRecorder:
 
         if self.task_id:
             self.state.pop_audio_file(self.task_id)
+            if self._output_registered:
+                self.state.pop_output_target(self.task_id)
+                self._output_registered = False
 
     async def _abort_transmission(self, reason: str) -> None:
         logger.error(reason)
@@ -155,7 +170,8 @@ class AudioRecorder:
         try:
             # Disconnecting is the protocol-level cancellation signal. It
             # ensures the server purges any partial stream before reconnecting.
-            await self._ws_manager.close()
+            if self._stream_connection is getattr(self.state, 'websocket', None):
+                await self._ws_manager.close()
         except Exception as error:
             logger.debug(f"关闭失败的录音连接时发生错误: {error}")
         finally:
@@ -209,6 +225,9 @@ class AudioRecorder:
             self._duration = 0.0
             self._cache = []
             self._stream_started = False
+            self._stream_connection = None
+            self._output_target = None
+            self._output_registered = False
             self._file_manager = None
             self._file_manager_finished = False
             
@@ -237,6 +256,7 @@ class AudioRecorder:
 
                     if task['type'] == 'begin':
                         self._start_time = task['time']
+                        self._output_target = task.get('output_target')
                         logger.debug(f"录音开始，时间戳: {self._start_time}")
 
                     elif task['type'] == 'data':

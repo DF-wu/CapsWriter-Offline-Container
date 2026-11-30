@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import asyncio
 import threading
-import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Optional, Dict, Any
@@ -141,6 +140,8 @@ class ClientState:
         init=False,
         repr=False,
     )
+    _audio_owner: object | None = field(default=None, init=False, repr=False)
+    _output_targets: dict[str, tuple[int, int]] = field(default_factory=dict, init=False, repr=False)
     _audio_reserved_chunks: int = field(default=0, init=False, repr=False)
     _audio_input_overflow: bool = field(default=False, init=False, repr=False)
     
@@ -179,21 +180,11 @@ class ClientState:
             self.stream = None
         
         # 重置其他状态
-        self.recording = False
-        self.recording_start_time = 0.0
+        self.stop_recording()
         self.audio_files.clear()
+        self.clear_output_targets()
         
         logger.debug("客户端状态重置完成")
-
-    def reserve_audio_chunk(self) -> bool:
-        """Reserve one callback-owned audio block without blocking PortAudio."""
-
-        with self._audio_ingress_lock:
-            if self._audio_reserved_chunks >= CLIENT_AUDIO_QUEUE_MAX_CHUNKS:
-                self._audio_input_overflow = True
-                return False
-            self._audio_reserved_chunks += 1
-            return True
 
     def release_audio_chunk(self) -> None:
         """Release a reservation after a data event leaves the queue."""
@@ -219,34 +210,71 @@ class ClientState:
         with self._audio_ingress_lock:
             return self._audio_reserved_chunks
     
+    def claim_recording(self, owner: object) -> bool:
+        """Keep one recorder in charge through its final send or cleanup."""
+        with self._audio_ingress_lock:
+            if self._audio_owner is not None:
+                return False
+            self._audio_owner = owner
+            self._audio_input_overflow = False
+            return True
+
     def start_recording(self, start_time: float) -> None:
-        """
-        开始录音
-        
-        Args:
-            start_time: 录音开始的时间戳
-        """
-        self.recording = True
-        self.recording_start_time = start_time
-        self.consume_audio_input_overflow()
-        logger.debug(f"录音状态已更新: recording=True, start_time={start_time:.2f}")
-    
-    def stop_recording(self) -> float:
-        """
-        停止录音
-        
-        Returns:
-            录音持续时间（秒）
-        """
-        duration = 0.0
-        if self.recording_start_time > 0:
-            duration = time.time() - self.recording_start_time
-        
-        self.recording = False
-        self.recording_start_time = 0.0
-        logger.debug(f"录音状态已更新: recording=False, duration={duration:.2f}s")
-        return duration
-    
+        """Enable capture after the begin marker has been scheduled."""
+        with self._audio_ingress_lock:
+            self.recording_start_time = start_time
+            self.recording = True
+
+    def stop_recording(self) -> None:
+        """Seal capture while retaining ownership for the queued audio."""
+        with self._audio_ingress_lock:
+            self.recording = False
+            self.recording_start_time = 0.0
+
+    def release_recording(self, owner: object) -> None:
+        with self._audio_ingress_lock:
+            if self._audio_owner is owner:
+                self.recording = False
+                self.recording_start_time = 0.0
+                self._audio_owner = None
+
+    def owns_recording(self, owner: object) -> bool:
+        with self._audio_ingress_lock:
+            return self._audio_owner is owner
+
+    def reserve_recording_chunk(self, *, input_overflow: bool) -> object | None:
+        """Reserve space against the capture active at callback entry."""
+        with self._audio_ingress_lock:
+            owner = self._audio_owner
+            if not self.recording or owner is None:
+                return None
+            if input_overflow or self._audio_reserved_chunks >= CLIENT_AUDIO_QUEUE_MAX_CHUNKS:
+                self._audio_input_overflow = True
+                return None
+            self._audio_reserved_chunks += 1
+            return owner
+
+    def schedule_recording_chunk(self, owner: object, loop, enqueue) -> bool:
+        """Order all admitted callbacks before the finish marker."""
+        with self._audio_ingress_lock:
+            if not self.recording or self._audio_owner is not owner:
+                return False
+            try:
+                loop.call_soon_threadsafe(enqueue)
+            except RuntimeError:
+                self._audio_input_overflow = True
+                return False
+            return True
+
+    def register_output_target(self, task_id: str, target: tuple[int, int]) -> None:
+        self._output_targets[task_id] = target
+
+    def pop_output_target(self, task_id: str) -> tuple[int, int] | None:
+        return self._output_targets.pop(task_id, None)
+
+    def clear_output_targets(self) -> None:
+        self._output_targets.clear()
+
     @property
     def is_connected(self) -> bool:
         """检查 WebSocket 是否已连接"""

@@ -34,8 +34,9 @@ class ShortcutEventHandler:
         """处理按键按下事件"""
         # 长按模式
         if task.shortcut.hold_mode:
-            if not task.is_recording:
-                task.launch()
+            if not task.is_recording and getattr(task, 'busy_press_time', None) is None:
+                if task.launch() is False:
+                    task.busy_press_time = time.monotonic()
             return
 
         # 单击模式
@@ -58,6 +59,8 @@ class ShortcutEventHandler:
             return
 
         # 长按模式
+        if self.handle_busy_release(key_name, task, self.emulator.emulate_key):
+            return
         if not task.is_recording:
             return
 
@@ -68,6 +71,16 @@ class ShortcutEventHandler:
             self._handle_short_press(key_name, task)
         else:
             task.finish()
+
+    def handle_busy_release(self, key_name, task, replay) -> bool:
+        """Pass suppressed short taps through while the old recorder drains."""
+        pressed = getattr(task, 'busy_press_time', None)
+        if pressed is None:
+            return False
+        task.busy_press_time = None
+        if task.shortcut.suppress and time.monotonic() - pressed < task.threshold:
+            self.pool.submit(replay, key_name)
+        return True
 
     def _handle_short_press(self, key_name, task) -> None:
         """处理短按情况"""
@@ -89,8 +102,8 @@ class ShortcutEventHandler:
         """管理录音任务（单击模式）"""
         was_recording = task.is_recording
 
-        if not was_recording:
-            task.launch()
+        if not was_recording and task.launch() is False:
+            return
 
         if task.event.wait(timeout=task.threshold * 0.8):
             if task.is_recording and was_recording:
