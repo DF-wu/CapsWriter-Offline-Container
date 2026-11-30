@@ -219,7 +219,7 @@ class TrayManager:
 
     def _copy_last_result(self):
         """复制最后一次识别结果到剪贴板回调"""
-        text = self.state.last_output_text
+        text = self.state.recoverable_transcript or self.state.last_output_text
         if text:
             from ..llm.llm_clipboard import copy_to_clipboard
             copy_to_clipboard(text)

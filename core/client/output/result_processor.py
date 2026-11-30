@@ -254,7 +254,7 @@ class ResultProcessor:
         self._cancel_auto_enter()
         capture_window = self.state.pop_output_target(message.task_id)
         if original_text.strip():
-            self.state.set_output_text(original_text)
+            self.state.set_recoverable_transcript(original_text)
 
         # 繁体转换
         if Config.traditional_convert:
@@ -329,7 +329,7 @@ class ResultProcessor:
                     )
                 elif text.strip():
                     await self.output.output(text, paste=paste)
-                    if text != original_text:
+                    if output_target.emitted:
                         self.state.set_output_text(text)
                     broadcast_output_udp(text)
         except Exception:
@@ -340,8 +340,7 @@ class ResultProcessor:
             recovery = "目標視窗已切換"
         if recovery:
             result = llm_result.result if llm_result and llm_result.result else text
-            if result != original_text:
-                self.state.set_output_text(result)
+            self.state.set_recoverable_transcript(result or original_text)
             message_text = f"{recovery}，已保留結果，可從系統匣選擇「复制结果」。"
             console.print(message_text)
             logger.info(message_text)

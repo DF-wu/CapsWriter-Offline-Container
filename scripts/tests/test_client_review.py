@@ -116,9 +116,12 @@ class ClientReviewTests(unittest.TestCase):
             text_output._type_text(value)
 
         async def llm_output(value, *, paste, matched_hotwords):
+            self.assertEqual(state.last_output_text, "previous output")
+            self.assertEqual(state.recoverable_transcript, value)
             output_started.set()
             await allow_output.wait()
             await asyncio.to_thread(text_output._type_text, value.upper())
+            state.set_output_text(value.upper())
             return SimpleNamespace(result=value.upper(), processed=False)
 
         def print_console(value, *, markup=True, **_kwargs):
@@ -126,8 +129,20 @@ class ClientReviewTests(unittest.TestCase):
                 self.assertFalse(markup)
 
         console = SimpleNamespace(print=print_console, line=lambda: None)
+        def retain(value):
+            state.recoverable_transcript = value
+            events.append(("recover", value))
+
+        def save(value):
+            state.last_output_text = value
+            state.recoverable_transcript = None
+            events.append(("save", value))
+
         state = SimpleNamespace(
-            set_output_text=lambda value: events.append(("save", value)),
+            last_output_text="previous output",
+            recoverable_transcript=None,
+            set_output_text=save,
+            set_recoverable_transcript=retain,
             pop_output_target=lambda _task_id: capture_window,
         )
         correction = SimpleNamespace(text=text, matches=[], similars=[])
@@ -189,10 +204,10 @@ class ClientReviewTests(unittest.TestCase):
 
     def test_auto_enter_occurs_after_matching_app_output(self):
         self.assertEqual(asyncio.run(self._run_result_case()), [
-            ("save", "hello"), ("paste-mode", True), ("type", "hello"), ("key", "enter"),
+            ("recover", "hello"), ("paste-mode", True), ("type", "hello"), ("save", "hello"), ("key", "enter"),
         ])
         self.assertEqual(asyncio.run(self._run_result_case(process_name="other.exe")), [
-            ("save", "hello"), ("paste-mode", False), ("type", "hello"),
+            ("recover", "hello"), ("paste-mode", False), ("type", "hello"), ("save", "hello"),
         ])
 
     def test_auto_enter_tracks_focus_and_can_be_cancelled(self):
@@ -204,33 +219,33 @@ class ClientReviewTests(unittest.TestCase):
 
     def test_focus_change_preserves_result_without_injection(self):
         events = asyncio.run(self._run_result_case(focus_before=True))
-        self.assertIn(("save", "hello"), events)
+        self.assertIn(("recover", "hello"), events)
         self.assertNotIn(("type", "hello"), events)
         self.assertNotIn(("key", "enter"), events)
 
     def test_async_llm_waits_for_output_and_checks_focus_in_worker(self):
         self.assertEqual(asyncio.run(self._run_result_case(llm=True)), [
-            ("save", "hello"), ("type", "HELLO"), ("key", "enter"),
+            ("recover", "hello"), ("type", "HELLO"), ("save", "HELLO"), ("key", "enter"),
         ])
         self.assertEqual(asyncio.run(self._run_result_case(llm=True, focus_after=True)), [
-            ("save", "hello"), ("save", "HELLO"),
+            ("recover", "hello"), ("save", "HELLO"), ("recover", "HELLO"),
         ])
 
     def test_delivery_failure_keeps_result_and_skips_enter(self):
         with self.assertLogs(level="WARNING"):
             self.assertEqual(asyncio.run(self._run_result_case(delivery_fails=True)), [
-                ("save", "hello"), ("paste-mode", True),
+                ("recover", "hello"), ("paste-mode", True), ("recover", "hello"),
             ])
 
     def test_unknown_windows_target_keeps_result_without_injection(self):
         events = asyncio.run(self._run_result_case(capture_window=None))
-        self.assertEqual(events, [("save", "hello"), ("paste-mode", True)])
+        self.assertEqual(events, [("recover", "hello"), ("paste-mode", True), ("recover", "hello")])
         events = asyncio.run(self._run_result_case(capture_window=None, operating_system="Linux"))
         self.assertIn(("key", "enter"), events)
 
     def test_result_recovery_precedes_correction_and_markup_is_literal(self):
         events = asyncio.run(self._run_result_case(correction_fails=True))
-        self.assertEqual(events, [("save", "hello")])
+        self.assertEqual(events, [("recover", "hello")])
         events = asyncio.run(self._run_result_case(text="hello [/malformed]"))
         self.assertIn(("type", "hello [/malformed]"), events)
         self.assertIn(("key", "enter"), events)
