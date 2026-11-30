@@ -43,6 +43,14 @@ The TUI opens server settings with F2 and shows running and next-restart values.
 
 ## Design references and next experiments
 
+The Windows setup uses one practice sentence as the first milestone. The same
+page lets returning users isolate microphone problems or try an unsaved server
+setting. A local microphone test can run before the server is available. Use
+the tray to reopen settings after setup. A successful test shows the result in
+the window. External-app focus and paste still need a separate desktop
+exercise. [Getting started](getting-started.md#path-a-windows-desktop) ·
+[Superwhisper Windows microphone check](https://superwhisper.com/changelog?platform=windows)
+
 | Reference | Decision for CapsWriter |
 |---|---|
 | [Handy](https://github.com/cjpais/Handy) · [OpenWhispr transcript recovery](https://github.com/OpenWhispr/openwhispr/issues/2676) | Preserve a recoverable result through downstream delivery failure. Keep the existing CapsLock short-press meaning when testing any future toggle mode. |

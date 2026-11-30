@@ -7,11 +7,13 @@ import json
 import os
 from pathlib import Path
 import tempfile
+import threading
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
 from config_client import ClientConfig
+from fork_client.practice import DiagnosticError, microphone_sample, transcribe_sample
 from fork_client.shortcut_keys import normalize_shortcut
 from fork_client.settings import (
     SettingsError, apply_overrides, effective_settings, load_overrides,
@@ -137,7 +139,7 @@ class ClientSettingsTest(unittest.TestCase):
             # The upgrade-safe user/ folder is seeded before first-run setup.
             self.assertTrue((user_dir / "config_client.py").is_file())
             self.assertTrue((user_dir / "hot.txt").is_file())
-        ui.run_settings.assert_called_once_with()
+        ui.run_settings.assert_called_once_with(first_run=True)
 
 
 class ConnectionProbeTest(unittest.IsolatedAsyncioTestCase):
@@ -161,6 +163,98 @@ class ConnectionProbeTest(unittest.IsolatedAsyncioTestCase):
             await probe_connection("127.0.0.1", port)
             await asyncio.wait_for(closed.wait(), timeout=2)
         self.assertEqual(received, [])
+
+    async def test_practice_sends_one_bounded_audio_message_and_accepts_final_result(self):
+        try:
+            import websockets
+            from core.protocol import AudioMessage, RecognitionMessage
+        except ImportError as exc:
+            self.skipTest(str(exc))
+
+        from base64 import b64decode
+
+        messages = []
+
+        async def handler(socket):
+            audio = AudioMessage.from_dict(json.loads(await socket.recv()))
+            messages.append(audio)
+            result = RecognitionMessage(audio.task_id, False, 4, 1, 2, 3, "暫定文字")
+            await socket.send(result.to_json())
+            result.is_final = True
+            result.task_id = "other-task"
+            await socket.send(result.to_json())
+            result.task_id = audio.task_id
+            result.text = "CapsWriter 試講成功"
+            await socket.send(result.to_json())
+
+        async with websockets.serve(handler, "127.0.0.1", 0, subprotocols=["binary"]) as server:
+            port = server.sockets[0].getsockname()[1]
+            draft = {"addr": "127.0.0.1", "port": port, "language": "chinese", "context": "CapsWriter"}
+            result = await transcribe_sample(draft, b"\0" * (4 * 16_000 * 4), 1, threading.Event())
+
+        self.assertEqual(result, "CapsWriter 試講成功")
+        audio, = messages
+        self.assertEqual((audio.source, audio.is_final, audio.language, audio.context), ("mic", True, "chinese", "CapsWriter"))
+        self.assertEqual(len(b64decode(audio.data)), 4 * 16_000 * 4)
+
+    async def test_cancel_in_flight_practice_closes_connection(self):
+        try:
+            import websockets
+            from core.protocol import AudioMessage  # noqa: F401
+        except ImportError as exc:
+            self.skipTest(str(exc))
+
+        cancelled = threading.Event()
+        closed = asyncio.Event()
+
+        async def handler(socket):
+            await socket.recv()
+            cancelled.set()
+            await socket.wait_closed()
+            closed.set()
+
+        async with websockets.serve(handler, "127.0.0.1", 0, subprotocols=["binary"]) as server:
+            port = server.sockets[0].getsockname()[1]
+            draft = {"addr": "127.0.0.1", "port": port, "language": "auto", "context": ""}
+            result = await transcribe_sample(draft, b"\0" * 4, 1, cancelled)
+            await asyncio.wait_for(closed.wait(), timeout=3)
+        self.assertEqual(result, "")
+
+
+class MicrophonePracticeTest(unittest.TestCase):
+    def test_closed_capture_sends_exactly_four_seconds_of_mono_pcm(self):
+        try:
+            import numpy as np
+        except ImportError as exc:
+            self.skipTest(str(exc))
+
+        for level in (0, 0.125):
+            with self.subTest(level=level):
+                def stream(**kwargs):
+                    self.assertEqual(kwargs["device"], "USB Mic")
+                    self.assertEqual(kwargs["samplerate"], 48_000)
+                    data = np.full((48_000 * 5, 2), level, dtype=np.float32)
+                    kwargs["callback"](data, len(data), None, None)
+                    return input_stream
+
+                from contextlib import nullcontext
+
+                input_stream = nullcontext()
+                sounddevice = SimpleNamespace(
+                    query_devices=Mock(return_value={"max_input_channels": 2}),
+                    InputStream=stream,
+                )
+                report = Mock()
+                with patch.dict("sys.modules", {"sounddevice": sounddevice}):
+                    if level:
+                        sample = microphone_sample("USB Mic", threading.Event(), report)
+                        samples = np.frombuffer(sample, dtype="<f4")
+                        self.assertEqual(len(samples), 4 * 16_000)
+                        self.assertTrue((samples == level).all())
+                    else:
+                        with self.assertRaisesRegex(DiagnosticError, "沒有收到聲音"):
+                            microphone_sample("USB Mic", threading.Event(), report)
+                report.assert_called_once_with(level)
 
 
 if __name__ == "__main__":

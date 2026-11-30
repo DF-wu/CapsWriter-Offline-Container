@@ -53,6 +53,11 @@ directory。
 
 ## 路徑 A：Windows desktop
 
+首次開啟 `start_client.exe` 時，設定伺服器位址與麥克風，再進入
+**試講與檢查**。**只測麥克風** 會在本機顯示音量。四秒試講會將音訊送到設定畫面
+指定的伺服器，結果可在視窗內編輯或複製。按 **儲存並啟動** 後即可使用畫面顯示的
+快捷鍵聽寫。日後也能從托盤的 **設定** 回到同一頁。
+
 Windows desktop path 保留上游 tray、shortcut、recorder 與 file transcription
 surface。Fork `build.spec` 會 package universal server entrypoint，因此可加入選用
 HTTP API，又不會取代一般 desktop default。
@@ -95,6 +100,8 @@ listener。
 修改 shortcut behavior 前，請讀 [Linux X11 快捷鍵](desktop-portability.md#linux-x11-快捷鍵)。
 
 ## 路徑 C： Linux container server
+
+若要使用 Musci 或其他相容的 Qwen3-ASR GGUF，請看[選用模型覆寫](qwen-gguf-override.md)。
 
 準備本機 configuration 與 hotword mount：
 

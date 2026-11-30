@@ -55,6 +55,13 @@ release directories.
 
 ## Path A: Windows desktop
 
+Open `start_client.exe` for first-run setup, or use the tray **Settings** menu
+to revisit it. Set your server address and microphone, then open **試講與檢查**
+(Practice and check). **只測麥克風** (Test microphone only) shows input levels
+locally. A four-second practice recording is sent to the server shown in the
+settings. Edit or copy the result in the window. Use **儲存並啟動** (Save and
+launch) to start dictating with the shortcut shown in the window.
+
 The Windows desktop path keeps the upstream tray, shortcut, recorder, and file
 transcription surfaces. The fork's `build.spec` packages the universal server
 entrypoint so the optional HTTP API can be enabled without replacing normal
@@ -111,6 +118,7 @@ docker compose logs -f capswriter-server
 ```
 
 The first bootstrap downloads models; named volumes persist models and logs.
+For Musci or another compatible Qwen3-ASR GGUF, see the [optional model override](qwen-gguf-override.md).
 Deployment now uses only `docker-compose.yml`. Defaults run on CPU without GPU
 admission requirements. To use NVIDIA, uncomment its NVIDIA block; for Intel/AMD,
 uncomment DRI and set the host render/video GIDs. Leave hardware blocks commented

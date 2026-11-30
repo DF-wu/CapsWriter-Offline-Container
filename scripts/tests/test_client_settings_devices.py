@@ -77,6 +77,8 @@ class ClientSettingsDevicesTest(unittest.TestCase):
             window.mic = Mock()
             window.closed = False
             window.poll_after_id = None
+            window.practice_level = Variable()
+            window.practice_peak = 0.0
             sounddevice = AudioDevices()
             with patch.dict("sys.modules", {"sounddevice": sounddevice}):
                 window.refresh_devices()

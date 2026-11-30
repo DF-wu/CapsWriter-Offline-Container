@@ -115,7 +115,7 @@ def _run_client(selected_args: list[str]) -> int | None:
             and ClientConfig.addr in ("127.0.0.1", "localhost", "::1")):
         from fork_client.settings_ui import run_settings
 
-        if not run_settings():
+        if not run_settings(first_run=True):
             return 0
     try:
         apply_overrides(ClientConfig)

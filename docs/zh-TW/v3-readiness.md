@@ -43,6 +43,11 @@ TUI 提供 F2 伺服器設定，可檢視執行值、重啟後的值及環境覆
 
 ## 設計參考與後續實驗
 
+Windows 首次設定以完成一段試講為目標。日後可從托盤回到同一頁，先單獨測麥克風，
+或用尚未儲存的連線設定試講。辨識結果顯示在視窗內。外部應用程式的焦點與貼上仍需
+另外在桌面驗收。[開始使用](getting-started.md#路徑-awindows-desktop) ·
+[Superwhisper 的 Windows 麥克風檢查](https://superwhisper.com/changelog?platform=windows)
+
 | 參考 | CapsWriter 的取捨 |
 |---|---|
 | [Handy](https://github.com/cjpais/Handy) · [OpenWhispr 逐字稿復原案例](https://github.com/OpenWhispr/openwhispr/issues/2676) | 後續輸出失敗時保有可取回的逐字稿。未來若試作切換錄音模式，保留現有 CapsLock 短按行為。 |
