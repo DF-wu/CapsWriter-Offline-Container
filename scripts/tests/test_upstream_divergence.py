@@ -67,7 +67,7 @@ class UpstreamDivergenceGuardTest(unittest.TestCase):
                 guard.changed_paths("origin/master")
 
     def test_allowlist_covers_all_documented_unicode_paths(self) -> None:
-        self.assertEqual(len(guard.ALLOWED_UPSTREAM_DIVERGENCE), 87)
+        self.assertEqual(len(guard.ALLOWED_UPSTREAM_DIVERGENCE), 91)
         self.assertTrue(
             {
                 "LLM/大助理.py",
@@ -83,6 +83,11 @@ class UpstreamDivergenceGuardTest(unittest.TestCase):
                 "docs/显卡加速的若干问题.md",
                 "docs/角色功能如何使用.md",
                 "start_client.py",
+                # V3 ownership, guarded selection, and final audio duration.
+                "core/client/llm/llm_get_selection.py",
+                "core/client/shortcut/event_handler.py",
+                "core/client/shortcut/task.py",
+                "core/server/worker/audio.py",
                 # Upgrade-safe user/ settings hooks.
                 "config_client.py",
                 "config_server.py",

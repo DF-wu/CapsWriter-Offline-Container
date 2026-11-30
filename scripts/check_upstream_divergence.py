@@ -45,6 +45,8 @@ ALLOWED_UPSTREAM_DIVERGENCE = frozenset(
         "core/client/global_hotkey/global_hotkey.py",
         "core/client/hotword/hotword_standalone.ipynb",
         "core/client/hotword/hotword_standalone.py",
+        # Issue #29: guard selection and retain recording ownership through cleanup.
+        "core/client/llm/llm_get_selection.py",
         "core/client/llm/llm_output_typing.py",
         "core/client/manager/file_runner.py",
         "core/client/manager/mic_runner.py",
@@ -52,10 +54,12 @@ ALLOWED_UPSTREAM_DIVERGENCE = frozenset(
         "core/client/output/result_processor.py",
         "core/client/output/text_output.py",
         "core/client/shortcut/emulator.py",
+        "core/client/shortcut/event_handler.py",
         "core/client/shortcut/key_mapper.py",
         # Issue #8: share canonical chord syntax and restore only singleton locks.
         "core/client/shortcut/shortcut_config.py",
         "core/client/shortcut/shortcut_manager.py",
+        "core/client/shortcut/task.py",
         "core/client/state.py",
         "core/client/transcribe/file_transcriber.py",
         "core/client/transcribe/media_tool.py",
@@ -94,6 +98,8 @@ ALLOWED_UPSTREAM_DIVERGENCE = frozenset(
         "core/client/llm/llm_watcher.py",
         "core/ui/hotword_menu_handler.py",
         "core/server/worker/__init__.py",
+        # Issue #29: include short terminal audio in the reported duration.
+        "core/server/worker/audio.py",
         "core/server/worker/gpu_boost.py",
         "core/server/worker/pipeline.py",
         "core/server/worker/process_manager.py",

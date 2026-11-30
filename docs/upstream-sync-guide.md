@@ -1,13 +1,13 @@
 # 對齊上游指南
 
-> 未來要拉上游更新時的標準操作流程。主要功能維持 sidecar，但 77 個已記錄的 upstream-tracked 接觸點仍須依群組 review；不要把 merge 成功等同於同步完成。
+> 未來要拉上游更新時的標準操作流程。主要功能維持 sidecar，但 91 個已記錄的 upstream-tracked 接觸點仍須依群組 review；不要把 merge 成功等同於同步完成。
 
 ## 1. 心智模型
 
 ```
 upstream (HaujetZhao/CapsWriter-Offline)
         │
-        │  fork modifies 77 upstream-tracked files:
+        │  fork modifies 91 upstream-tracked files:
         │    repo/build/release + role/docs safety       (12)
         │    desktop portability, lifecycle and chords  (26)
         │    protocol, WebSocket and worker controls    (13)
@@ -23,8 +23,8 @@ upstream (HaujetZhao/CapsWriter-Offline)
 fork (DF-wu/CapsWriter-Offline-Container) master/feat/*
 ```
 
-關鍵：fork 修改 upstream-tracked 檔案數 = **77**。主要產品功能仍優先放在
-fork-owned 新路徑；這 77 檔是需要逐組 rebase/merge review 的明確邊界。
+關鍵：fork 修改 upstream-tracked 檔案數 = **91**。主要產品功能仍優先放在
+fork-owned 新路徑；這 91 檔是需要逐組 rebase/merge review 的明確邊界。
 
 | 群組（數量） | Upstream-tracked 路徑 | Merge 時必須保留／重驗 |
 |---|---|---|
@@ -32,16 +32,18 @@ fork-owned 新路徑；這 77 檔是需要逐組 rebase/merge review 的明確�
 | 重導向主控台編碼（1） | `core/__init__.py` | 在 colorama 包裝前保留 stdout/stderr 編碼並設定 backslashreplace；重跑 cp1252 plain/Rich 輸出與無標準串流的 GUI 啟動測試，避免中文狀態訊息中斷辨識 |
 | Repository、build、release（7） | `.gitignore`、`CLAUDE.md`、`assets/BUILD_GUIDE.md`、`build.spec`、`readme.md`、`requirements-server.txt`、`zip_release.py` | 合併 upstream metadata/dependencies；保留 universal server packaging、fork README、安全 ignore 與 bounded release cleanup |
 | LLM role 安全預設（3） | `LLM/default.py`、`LLM/大助理.py`、`docs/角色功能如何使用.md` | 保留空 key、disabled network role 與相符文件；同步其他 upstream prompt/template 欄位 |
-| User hotword persistence | `core/ui/hotword_menu_handler.py`, `core/client/hotword/manager.py`, `core/client/manager/tray_manager.py` | Keep editor and dialog writes in `user/hot.txt`, seed missing files from shipped defaults, and re-resolve read fallback on reload. On upstream sync, preserve the existing debounce mechanism and rerun `test_hotword_user_save`. |
-| Desktop portability、bounded audio、lifecycle 與組合快捷鍵（26） | `core/client/audio/{file_manager.py,recorder.py,stream.py}`、`core/client/clipboard/clipboard.py`、`core/client/connection/websocket_manager.py`、`core/client/global_hotkey/{__init__.py,global_hotkey.py}`、`core/client/hotword/{hotword_standalone.py,hotword_standalone.ipynb}`、`core/client/llm/llm_output_typing.py`、`core/client/manager/{file_runner.py,mic_runner.py,tray_manager.py}`、`core/client/output/{result_processor.py,text_output.py}`、`core/client/shortcut/{emulator.py,key_mapper.py,shortcut_config.py,shortcut_manager.py}`、`core/client/state.py`、`core/client/transcribe/{file_transcriber.py,media_tool.py,srt_adjuster.py}`、`core/tools/window_detector.py`、`core/ui/tray.py`、`start_client.py` | 先同步 upstream Windows 行為，再重套 artifact self-check、headless／pure Wayland lazy input imports、X11/unsupported-session、Windows `keyboard.write`／Linux non-root `pynput` text injection、bounded callback/queue/WebSocket、ordered stream、UUID4 與 concurrent file deadline contract；跑 desktop portability/backpressure regressions |
+| 使用者設定與熱詞持久化（7） | `config_client.py`、`config_server.py`、`LLM/__init__.py`、`core/client/hotword/manager.py`、`core/client/llm/{llm_role_loader.py,llm_watcher.py}`、`core/ui/hotword_menu_handler.py` | 保留 `user/` 覆寫載入、熱詞 fallback 與角色熱重載，並檢查托盤寫入及 debounce 流程。 |
+| Desktop portability、bounded audio、lifecycle 與組合快捷鍵（29） | `core/client/audio/{file_manager.py,recorder.py,stream.py}`、`core/client/clipboard/clipboard.py`、`core/client/connection/websocket_manager.py`、`core/client/global_hotkey/{__init__.py,global_hotkey.py}`、`core/client/hotword/{hotword_standalone.py,hotword_standalone.ipynb}`、`core/client/llm/{llm_get_selection.py,llm_output_typing.py}`、`core/client/manager/{file_runner.py,mic_runner.py,tray_manager.py}`、`core/client/output/{result_processor.py,text_output.py}`、`core/client/shortcut/{emulator.py,event_handler.py,key_mapper.py,shortcut_config.py,shortcut_manager.py,task.py}`、`core/client/state.py`、`core/client/transcribe/{file_transcriber.py,media_tool.py,srt_adjuster.py}`、`core/tools/window_detector.py`、`core/ui/tray.py`、`start_client.py` | 先同步 upstream Windows 行為，再重套 artifact self-check、headless／pure Wayland lazy input imports、X11/unsupported-session、Windows `keyboard.write`／Linux non-root `pynput` text injection、bounded callback/queue/WebSocket、ordered stream、UUID4 與 concurrent file deadline contract；跑 desktop portability/backpressure regressions |
 | Protocol 與安全錯誤傳遞（3） | `core/protocol.py`、`core/server/connection/ws_send.py`、`core/server/schema.py` | 保留 optional error fields 與尾端 HTTP task metadata；重跑 protocol 和 `ws_send_with_http` drift tests |
 | WebSocket ingress 與 transport controls（2） | `core/server/connection/{server_manager.py,ws_recv.py}` | 保留 IPv4/IPv6 bind preflight、bounded frame/prefetch、off-loop queue backpressure、嚴格 metadata/PCM/active-stream policy close；跑 server queue/protocol regressions |
-| Worker/service resource controls（8） | `core/server/app.py`、`core/server/state.py`、`core/server/worker/{__init__.py,gpu_boost.py,pipeline.py,process_manager.py,task_handler.py,worker.py}` | 保留 privacy、deadline、bounded result dispatch／shutdown、公平排程、安全錯誤、GPU command 及 inference watchdog；同步 upstream service/worker lifecycle 後跑 regressions |
+| Worker/service resource controls（9） | `core/server/app.py`、`core/server/state.py`、`core/server/worker/{__init__.py,audio.py,gpu_boost.py,pipeline.py,process_manager.py,task_handler.py,worker.py}` | 保留 privacy、deadline、bounded result dispatch／shutdown、公平排程、安全錯誤、GPU command 及 inference watchdog；同步 upstream service/worker lifecycle 後跑 regressions |
 | Engine export I/O（3） | `core/server/engines/{force_aligner_gguf,fun_asr_gguf,qwen_asr_gguf}/export/gguf/utility.py` | 保留 `CAPSWRITER_GGUF_EXPORT_HTTP_TIMEOUT`；同步 upstream export logic |
 | Engine audio decode I/O（4） | `core/server/engines/{force_aligner_gguf,fun_asr_gguf,qwen_asr_gguf,sensevoice_onnx}/inference/audio.py` | 保留 `CAPSWRITER_ENGINE_FFMPEG_TIMEOUT`、kill cleanup、bounded stderr；同步 upstream decode logic |
 | Engine privacy logging（3） | `core/server/engines/{force_aligner_gguf,qwen_asr_gguf}/inference/aligner.py`、`core/server/engines/fun_asr_gguf/inference/prompt_builder.py` | 保留 token／prompt／context／audio-derived detected-hotword 的 task-local redaction，但逐段同步 upstream prompt/alignment 語意；跑 worker privacy regressions |
-| Native ABI 與開發環境相容性（4） | `core/server/engines/llama/llama.py`、`core/server/engines/llama/bin/llama.cpp二进制下载到这里.txt`、`pyproject.toml`、`uv.lock` | llama binding 與已驗證 b7798 runtime 保持相同 struct layout／四參數 penalties；保留 upstream 模型載入失敗即拋錯。Python 3.10–3.12、Windows dependency markers、分角色開發環境與 lock 更新須一起驗證；詳見 [本次同步紀錄](reports/upstream-refresh-20260918.md) |
+| Native ABI 與開發環境相容性（7） | `core/server/engines/llama/llama.py`、`core/server/engines/llama/bin/llama.cpp二进制下载到这里.txt`、`core/server/engines/{force_aligner_gguf,fun_asr_gguf,qwen_asr_gguf}/inference/__init__.py`、`pyproject.toml`、`uv.lock` | 傳遞所選 CUDA runtime 的載入錯誤。llama binding 與已驗證 b7798 runtime 保持相同 struct layout／四參數 penalties；保留 upstream 模型載入失敗即拋錯。Python 3.10–3.12、Windows dependency markers、分角色開發環境與 lock 更新須一起驗證；詳見 [本次同步紀錄](reports/upstream-refresh-20260918.md) |
 | Upstream 文件正確性／a11y（2） | `docs/text_merge_algorithm.md`、`docs/显卡加速的若干问题.md` | 保留與現行 merger 一致的說明及有意義的 image alt text；同步 upstream 其他內容 |
+
+重套 V3 聽寫改動後，確認快捷鍵和 UDP 同時觸發時只有一個 recorder 取用佇列，取消清理期間新錄音不會插隊，並驗證選取文字前的 Windows 焦點檢查。Worker audio 或 pipeline 同步後，重跑空 final、短尾段與重疊 PCM 的測試。[V3 設計與驗收](zh-TW/v3-readiness.md)
 
 ## 2. 標準同步流程
 
@@ -57,8 +59,8 @@ Fork 有自己的提交，因此在獨立 feature branch 做 merge 並保留雙�
 測試完成後推至自己的 fork，開 PR 到 `master`；v1 的全面更新仍使用獨立
 分支與 PR 到 `maintenance/v1`，詳見 [版本政策](zh-TW/versioning.md)。
 
-預期結果：衝突應只落在上方 77 個已知 divergent files，並依群組處理；
-任何第 78 個 upstream-tracked 路徑都先視為未記錄 drift。
+預期結果：衝突應只落在上方 91 個已知 divergent files，並依群組處理；
+任何第 92 個 upstream-tracked 路徑都先視為未記錄 drift。
 
 跑驗證：
 
@@ -128,7 +130,7 @@ dependency；parser stack 升級前必須重跑 partial-spool cancellation contr
 #### 衝突在刻意維護的 `core/server/` 接觸點
 
 `schema.py`、`state.py`、`connection/{server_manager,ws_recv,ws_send}.py`、
-`worker/{__init__,gpu_boost,pipeline,process_manager,task_handler,worker}.py`、
+`worker/{__init__,audio,gpu_boost,pipeline,process_manager,task_handler,worker}.py`、
 FunASR prompt builder 與兩份 aligner，都是明確記錄的 fork
 接觸點。逐段保留 upstream 行為，再重新套用 protocol error、privacy、deadline、
 fairness、WebSocket ingress/backpressure、IPv6 bind、watchdog 與 bounded
@@ -160,10 +162,10 @@ python -m unittest fork_server.http_api.tests.test_ws_send_with_http -v
 unstaged 的 tracked edit 都不能繞過檢查。預期首行為：
 
 ```text
-Upstream divergence guard passed: 77 upstream-tracked file(s) changed
+Upstream divergence guard passed: 91 upstream-tracked file(s) changed
 ```
 
-後續 77 條路徑必須與本文件第 1 節的十三個群組完全一致；若出現第 78 條，先查
+後續 91 條路徑必須與本文件第 1 節的十四個群組完全一致；若出現第 92 條，先查
 來源與能否移入 fork-owned path，不可只為了讓 CI 綠燈就擴大 allowlist。
 
 ## 4. 隔離 smoke test (建議流程)
