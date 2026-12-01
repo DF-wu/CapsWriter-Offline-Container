@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import difflib
 import importlib.util
+import logging
 import re
 import sys
 import unittest
@@ -74,6 +75,26 @@ class SubtitleReviewTest(unittest.TestCase):
             with self.subTest(source=source):
                 self.assertEqual(self.handler.count_units(source), expected)
 
+    def test_saving_results_only_changes_sibling_txt_when_enabled(self):
+        config = SimpleNamespace(file_save_txt=False, file_save_srt=False,
+                                 file_save_merge=False, file_save_json=False)
+        handler = load_definitions(
+            "core/client/transcribe/result_handler.py", {"ResultHandler"},
+            re=re, Config=config, logger=logging.getLogger(__name__),
+        )["ResultHandler"]
+        message = SimpleNamespace(text="Next meeting.", text_accu="", tokens=[], timestamps=[])
+        with TemporaryDirectory() as directory:
+            audio = Path(directory) / "meeting.wav"
+            note = audio.with_suffix(".txt")
+            original = "我的會議筆記\r\n".encode("utf-8-sig")
+            note.write_bytes(original)
+            handler.save_results(audio, message)
+            self.assertEqual(note.read_bytes(), original)
+
+            config.file_save_txt = True
+            handler.save_results(audio, message)
+            self.assertEqual(note.read_text(encoding="utf-8"), message.text)
+
     def assert_subtitles(self, lines, words, expected):
         subtitles = self.match_words(lines, words)
         self.assertEqual(
@@ -142,19 +163,25 @@ class SubtitleReviewTest(unittest.TestCase):
 )
 class SubtitleFileReviewTest(unittest.TestCase):
     def test_chinese_split_generates_complete_srt_file(self):
-        from core.tools.srt_from_txt import generate_srt_file
+        from core.tools import srt_from_txt
 
+        config = SimpleNamespace(file_save_txt=False, file_save_srt=True,
+                                 file_save_merge=False, file_save_json=False)
         handler = load_definitions(
-            "core/client/transcribe/result_handler.py", {"ResultHandler"}, re=re,
+            "core/client/transcribe/result_handler.py", {"ResultHandler"}, re=re, Config=config,
+            logger=logging.getLogger(__name__), srt_from_txt=srt_from_txt,
         )["ResultHandler"]
-        lines = handler.smart_split("甲乙丙丁，戊己庚辛。").splitlines()
-        words = [{"word": char, "start": index * 0.2}
-                 for index, char in enumerate("甲乙丙丁戊己庚辛")]
+        tokens = list("甲乙丙丁戊己庚辛")
+        message = SimpleNamespace(text="甲乙丙丁，戊己庚辛。", text_accu="", tokens=tokens,
+                                  timestamps=[i * 0.2 for i in range(len(tokens))])
         with TemporaryDirectory() as directory:
-            output = Path(directory) / "transcript.srt"
-            generate_srt_file(words, lines, output)
+            audio = Path(directory) / "transcript.wav"
+            note = audio.with_suffix(".txt")
+            note.write_bytes(b"existing notes\r\n")
+            handler.save_results(audio, message)
+            self.assertEqual(note.read_bytes(), b"existing notes\r\n")
             self.assertEqual(
-                output.read_text(encoding="utf-8"),
+                audio.with_suffix(".srt").read_text(encoding="utf-8"),
                 "1\n00:00:00,000 --> 00:00:00,700\n甲乙丙丁\n\n"
                 "2\n00:00:00,800 --> 00:00:01,600\n戊己庚辛\n\n",
             )

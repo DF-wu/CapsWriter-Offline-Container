@@ -75,6 +75,7 @@ class ClientReviewTests(unittest.TestCase):
         self, *, process_name="Code.exe", text="hello", focus_before=False,
         focus_after=False, cancel_enter=False, llm=False, delivery_fails=False,
         capture_window=(1, 10), operating_system="Windows", correction_fails=False,
+        hot=False, hot_rule=True, phoneme_text=None, rule_substitute=str,
     ):
         events = []
         focus = (1, 10)
@@ -103,7 +104,7 @@ class ClientReviewTests(unittest.TestCase):
             logger=logging.getLogger(__name__),
         )
         config = SimpleNamespace(
-            traditional_convert=False, hot=False, paste=False,
+            traditional_convert=False, hot=hot, hot_rule=hot_rule, paste=False,
             paste_apps=["CODE.EXE"], enter_apps=[("code.exe", 0)],
             llm_enabled=llm, save_audio=False, trash_punc=False,
         )
@@ -140,7 +141,7 @@ class ClientReviewTests(unittest.TestCase):
             set_output_text=save,
             pop_output_target=lambda _task_id: capture_window,
         )
-        correction = SimpleNamespace(text=text, matches=[], similars=[])
+        correction = SimpleNamespace(text=phoneme_text or text, matches=[], similars=[])
         def correct(*_args, **_kwargs):
             if correction_fails:
                 raise RuntimeError("phoneme correction failed")
@@ -148,7 +149,7 @@ class ClientReviewTests(unittest.TestCase):
 
         hotword = SimpleNamespace(
             get_phoneme_corrector=lambda: SimpleNamespace(correct=correct),
-            get_rule_corrector=lambda: SimpleNamespace(substitute=lambda value: value),
+            get_rule_corrector=lambda: SimpleNamespace(substitute=rule_substitute),
         )
         processor_type = load_definitions(
             "core/client/output/result_processor.py", {"ResultProcessor"},
@@ -259,6 +260,22 @@ class ClientReviewTests(unittest.TestCase):
     def test_empty_result_does_not_type_or_send_enter(self):
         self.assertEqual(asyncio.run(self._run_result_case(text=" ")), [])
         self.assertFalse(self.entries)
+
+    def test_microphone_hotwords_and_rules_can_be_toggled_independently(self):
+        for hot, hot_rule, expected in (
+            (False, False, "派森版本一"),
+            (False, True, "派森v1"),
+            (True, False, "Python版本一"),
+            (True, True, "Pythonv1"),
+        ):
+            with self.subTest(hot=hot, hot_rule=hot_rule):
+                events = asyncio.run(self._run_result_case(
+                    text="派森版本一", phoneme_text="Python版本一", hot=hot, hot_rule=hot_rule,
+                    rule_substitute=lambda value: value.replace("版本一", "v1"),
+                ))
+                self.assertIn(("type", expected), events)
+                self.assertEqual(self.entries[0].original, "派森版本一")
+                self.assertEqual(self.entries[0].result, expected)
 
 
 class ClientClipboardTest(unittest.IsolatedAsyncioTestCase):
