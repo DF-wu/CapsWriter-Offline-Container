@@ -56,6 +56,8 @@ curl http://127.0.0.1:8080/health
 開啟 `http://127.0.0.1:8080`，確認 API root 是
 `http://127.0.0.1:6017`，再把 Server token 輸入遮罩 key 欄位。
 
+在「轉錄」校對文字後，按 **TXT** 即可下載編輯框目前的內容，編碼為 UTF-8。清空後也可下載空檔。需要原始 JSON 或字幕時間碼時，按 **原始檔**。這些操作也適用於從歷史開啟的逐字稿。編輯只保留在當前畫面，切換紀錄前請先下載。
+
 `CAPSWRITER_WEB_API_KEY` 會寫入公開 `/config.js`，建議保持空白。若 deployment
 刻意發布 default key，還必須設定 `CAPSWRITER_WEB_ALLOW_PUBLIC_API_KEY=true`，並
 接受所有能載入頁面的 browser 都可讀取該 key。

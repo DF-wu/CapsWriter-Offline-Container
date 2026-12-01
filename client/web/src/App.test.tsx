@@ -3,6 +3,8 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
+import * as downloads from "./lib/export";
+import type { TranscriptRecord } from "./types";
 import {
   WEB_SETTING_LIMITS,
   loadHistory,
@@ -253,19 +255,23 @@ describe("App", () => {
     expect(click).toHaveBeenCalledOnce();
   });
 
-  it("loads an audio file selected through the upload input", async () => {
+  it("loads a new audio file and clears the previous draft and its TXT download", async () => {
     const createObjectURL = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:meeting");
     vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
     const { container } = render(<App />);
     const input = container.querySelector(".file-input");
     expect(input).toBeInstanceOf(HTMLInputElement);
     const file = new File(["RIFF"], "meeting.wav", { type: "audio/wav" });
+    const editor = screen.getByRole("textbox", { name: "轉錄內容" }) as HTMLTextAreaElement;
+    fireEvent.change(editor, { target: { value: "上一份校稿" } });
 
     await userEvent.upload(input as HTMLInputElement, file);
 
     expect(await screen.findByText("已載入 meeting.wav")).toBeTruthy();
     expect(screen.getByRole("button", { name: "meeting.wav" })).toBeTruthy();
     expect(createObjectURL).toHaveBeenCalledWith(file);
+    expect(editor.value).toBe("");
+    expect((screen.getByRole("button", { name: "下載編輯框文字（TXT）" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("rejects selected files above the readiness upload limit before preview creation", async () => {
@@ -969,6 +975,46 @@ describe("App", () => {
 
     expect(await screen.findByText("recorder unavailable")).toBeTruthy();
     expect(track.stop).toHaveBeenCalledTimes(1);
+  });
+
+  it.each<[TranscriptRecord["format"], TranscriptRecord["raw"], string]>([
+    ["verbose_json", { text: "先開 API get way", segments: [{ id: 0, start: 1, end: 2, text: "先開 API get way" }] }, "json"],
+    ["json", { text: "先開 API get way" }, "json"],
+    ["srt", "1\r\n00:00:01,000 --> 00:00:02,000\r\n先開 API get way\r\n", "srt"],
+    ["vtt", "WEBVTT\n\n00:01.000 --> 00:02.000\n先開 API get way\n", "vtt"],
+    ["text", "先開 API get way", "txt"],
+  ])("exports editor text and the original %s result after reopening history", async (format, raw, extension) => {
+    const record: TranscriptRecord = {
+      id: "take", createdAt: "2026-07-17T00:00:00Z", sourceName: "take.wav",
+      durationSeconds: 3, format, raw, text: typeof raw === "string" ? raw : raw.text!,
+    };
+    saveHistory([record]);
+    const download = vi.spyOn(downloads, "downloadText").mockImplementation(() => {});
+    render(<App />);
+    await userEvent.click(screen.getByRole("button", { name: /^take\.wav/ }));
+    const editor = screen.getByRole("textbox", { name: "轉錄內容" });
+    const original = { name: /下載原始/ };
+    if (format === "text") expect(screen.queryByRole("button", original)).toBeNull();
+    const edited = "先開 API Gateway\n再繼續";
+    fireEvent.change(editor, { target: { value: edited } });
+    await userEvent.click(screen.getByRole("button", { name: "下載編輯框文字（TXT）" }));
+    expect(download).toHaveBeenLastCalledWith(expect.stringMatching(/\.txt$/), edited);
+    await userEvent.click(screen.getByRole("button", original));
+    expect(download).toHaveBeenLastCalledWith(expect.stringContaining(`.${extension}`),
+      typeof raw === "string" ? raw : JSON.stringify(raw, null, 2));
+    fireEvent.change(editor, { target: { value: "" } });
+    await userEvent.click(screen.getByRole("button", { name: "下載編輯框文字（TXT）" }));
+    expect(download).toHaveBeenLastCalledWith(expect.stringMatching(/\.txt$/), "");
+    expect(loadHistory()[0]).toEqual(record);
+  });
+
+  it("downloads the full manually typed draft with no original file action", async () => {
+    const download = vi.spyOn(downloads, "downloadText").mockImplementation(() => {});
+    render(<App />);
+    await userEvent.type(screen.getByRole("textbox", { name: "轉錄內容" }), "hello 世界");
+    await userEvent.click(screen.getByRole("button", { name: "下載編輯框文字（TXT）" }));
+    expect(download).toHaveBeenLastCalledWith(expect.stringMatching(/\.txt$/), "hello 世界");
+    expect(screen.queryByRole("button", { name: /下載原始/ })).toBeNull();
   });
 
   it("shows an error when transcript copy is denied", async () => {

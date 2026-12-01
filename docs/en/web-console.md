@@ -54,6 +54,8 @@ curl http://127.0.0.1:8080/health
 Open `http://127.0.0.1:8080`, confirm the API root is
 `http://127.0.0.1:6017`, and enter the server token in the masked key field.
 
+After proofreading a transcript, choose **TXT** to download the editor contents as UTF-8. Clearing the editor produces an empty file. Choose **原始檔** for the original JSON or subtitle timestamps. These controls also work on a transcript opened from history. Download edits before switching records, since edits are local to the current view.
+
 `CAPSWRITER_WEB_API_KEY` is written to public `/config.js`. Prefer leaving it
 empty. A deployment that deliberately publishes a default key must also set
 `CAPSWRITER_WEB_ALLOW_PUBLIC_API_KEY=true` and accept that every browser able to
