@@ -55,7 +55,7 @@ test -e hot-server.txt || cp hot-server.example.txt hot-server.txt
 | Recognition setup | Build and configuration |
 |---|---|
 | Official Qwen3-ASR | Use the published server image selected above. Default Compose runs on a CPU host. For an accelerated setup, follow the [device guide](deployment.md). |
-| Musci Q8_0 on NVIDIA | Build the CUDA variant from the published base image, enable NVIDIA device access, and select the `cuda` backend. `CAPSWRITER_MODEL_IDLE_UNLOAD_SECONDS=300` frees model memory after five idle minutes. The default `0` keeps it resident. [Musci CUDA setup](qwen-gguf-override.md#run-musci-on-nvidia) |
+| Musci Q8_0 on NVIDIA | Set `CAPSWRITER_SERVER_IMAGE=ghcr.io/df-wu/capswriter-offline-server:latest` in `.env` to get the bundled CUDA 12 libraries. Enable NVIDIA device access and select the Q8_0 source and `cuda` backend. [Musci CUDA setup](qwen-gguf-override.md#run-musci-on-nvidia) |
 
 For a browser or CLI client, configure HTTP in the next section before starting the service:
 

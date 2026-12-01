@@ -267,8 +267,8 @@ class QwenFullGGUFEngine(BaseASREngine):
                     raise RuntimeError("CrispASR reported an unexpected Qwen3-ASR model")
                 if cuda_init and not cuda_init.wait(min(1.0, max(0.0, deadline - time.monotonic()))):
                     raise RuntimeError(
-                        "CrispASR did not initialize CUDA0. Check the Musci CUDA image, "
-                        "NVIDIA driver and container GPU access."
+                        "CrispASR did not initialize CUDA0. Check the NVIDIA driver "
+                        "and container GPU access."
                     )
                 return
             raise TimeoutError(f"CrispASR did not load the Qwen3-ASR model within {self.startup_timeout:g}s")

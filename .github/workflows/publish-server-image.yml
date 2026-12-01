@@ -157,6 +157,12 @@ jobs:
             'import os; raise SystemExit("server image must run as non-root" if os.getuid() == 0 else 0)'
           docker run --rm --network none --read-only \
             --entrypoint sh "$candidate" -n /app/docker/server/entrypoint.sh
+          # Load the same CUDA 12 libraries as the CrispASR subprocess. This
+          # packaging check also runs on release runners without an NVIDIA GPU.
+          docker run --rm --network none --read-only \
+            -e LD_LIBRARY_PATH=/opt/capswriter/crisp-cuda/nvidia/cuda_runtime/lib:/opt/capswriter/crisp-cuda/nvidia/cublas/lib \
+            --entrypoint python "$candidate" -c \
+            'import ctypes; ctypes.CDLL("libcudart.so.12"); ctypes.CDLL("libcublas.so.12")'
 
   promote:
     if: github.ref == 'refs/heads/master'

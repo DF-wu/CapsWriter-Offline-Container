@@ -25,8 +25,12 @@ configure_backend() {
     case "${CAPSWRITER_QWEN_GGUF_BACKEND:-cpu}" in
       cpu) echo "[capswriter] Qwen full GGUF override uses the CrispASR CPU backend" ;;
       cuda)
-        if [ ! -e /dev/nvidiactl ] || [ ! -f /opt/capswriter/crisp-cuda/nvidia/cublas/lib/libcublas.so.12 ]; then
-          echo "[capswriter] CrispASR CUDA requires GPU access and the Musci CUDA server image" >&2
+        if [ ! -e /dev/nvidiactl ]; then
+          echo "[capswriter] CrispASR CUDA requires an NVIDIA GPU exposed to the container" >&2
+          exit 1
+        fi
+        if [ ! -f /opt/capswriter/crisp-cuda/nvidia/cublas/lib/libcublas.so.12 ]; then
+          echo "[capswriter] Missing CrispASR CUDA 12 libraries. Pull the current CapsWriter server image and recreate the container." >&2
           exit 1
         fi
         echo "[capswriter] Qwen full GGUF override requests the CrispASR CUDA backend"

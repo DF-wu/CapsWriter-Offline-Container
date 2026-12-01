@@ -28,26 +28,27 @@ docker compose logs capswriter-server
 
 ## 在 NVIDIA 執行 Musci
 
-從 `fork-v3.0.0` 標籤的 Git 目錄建置 CUDA 12 版本，以下指令選用相同提交的正式伺服器映像為基底。
-
-```sh
-release_commit=$(git rev-parse HEAD)
-docker build -f docker/server/Dockerfile.musci-cuda \
-  --build-arg "BASE_IMAGE=ghcr.io/df-wu/capswriter-offline-server:sha-$release_commit" \
-  -t capswriter-server:musci-cuda .
-```
-
-在 `docker-compose.yml` 啟用 NVIDIA 裝置區塊，並在 `.env` 設定下列值。此範例使用 Q8_0，閒置五分鐘後釋放模型顯存。
+Linux amd64 的標準伺服器映像內含 CrispASR 所需的 CUDA 12 函式庫，同一個映像可用 CPU 或 CUDA 執行相容的完整 Qwen3-ASR GGUF。要用 NVIDIA 執行 Musci Q8_0，請在 Compose 的 `.env` 設定下列值。若依快速上手將映像固定在 `fork-v3.0.0`，請一併更新原有的伺服器映像設定。
 
 ```dotenv
-CAPSWRITER_SERVER_IMAGE=capswriter-server:musci-cuda
+CAPSWRITER_SERVER_IMAGE=ghcr.io/df-wu/capswriter-offline-server:latest
 CAPSWRITER_MODEL_TYPE=qwen_asr
 CAPSWRITER_QWEN_GGUF_SOURCE=musci-q8_0
 CAPSWRITER_QWEN_GGUF_BACKEND=cuda
-CAPSWRITER_MODEL_IDLE_UNLOAD_SECONDS=300
 ```
 
-執行 `docker compose up -d --force-recreate capswriter-server` 套用。中英混說時，客戶端語言選「自動偵測」。若希望模型一直常駐，把 `CAPSWRITER_MODEL_IDLE_UNLOAD_SECONDS` 設為 `0`。[伺服器部署指南](deployment.md#閒置時釋放模型顯存)
+在已設定 NVIDIA Container Toolkit 的主機上，打開 `docker-compose.yml`，將 `capswriter-server` 下方 `BEGIN NVIDIA` 與 `END NVIDIA` 之間的設定取消註解，讓容器取得 GPU。接著拉取映像並重建服務。
+
+```sh
+docker compose pull capswriter-server
+docker compose up -d --force-recreate capswriter-server
+```
+
+若使用 Portainer 的 Docker Standalone Stack，請在 Stack 的 Compose 檔啟用相同的 NVIDIA 區塊，在 **Environment variables** 填入上述四個變數，並在重新部署時啟用拉取映像。第一次啟動會把選定的 GGUF 和 CrispASR 執行檔下載到模型卷。
+
+WebSocket 聽寫和選用的 HTTP 轉錄 API 都使用啟動時選定的權重。中英混說時，客戶端語言選「自動偵測」。要換權重，修改來源並重建伺服器容器即可。要用 CPU 跑同一套權重，把後端改為 `cpu`，並在純 CPU 主機上註解掉 NVIDIA 裝置區塊。
+
+若希望閒置五分鐘後釋放顯存，設定 `CAPSWRITER_MODEL_IDLE_UNLOAD_SECONDS=300`。預設值 `0` 會讓模型常駐。[伺服器部署指南](deployment.md#閒置時釋放模型顯存)
 
 ### 驗證閒置卸載與喚醒
 

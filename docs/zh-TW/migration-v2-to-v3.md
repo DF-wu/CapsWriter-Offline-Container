@@ -128,7 +128,7 @@ CAPSWRITER_QWEN_GGUF_SHA256=
 ```
 
 - **V2.0／2.1 的附加檔。** 把原本的設定搬到 V3 的單一 Compose 檔。依實際裝置啟用 NVIDIA 或 DRI 區塊，Web UI 改用 `web` profile，並套回原有的存取限制。V2.2 已是單一 Compose，直接比對新舊兩份即可。[Compose 與 Portainer 對照](../compose.md)
-- **NVIDIA。** 官方 Qwen 與完整 Musci GGUF 使用不同執行庫。Musci 用 NVIDIA 推論時，建置對應的 CUDA 映像，開放 GPU 裝置，填入選定的 Musci 來源並設 `CAPSWRITER_QWEN_GGUF_BACKEND=cuda`。Tesla P4 的 SM61 選項屬於分檔模型路徑。[Musci CUDA 設定](qwen-gguf-override.md) · [裝置設定](deployment.md)
+- **NVIDIA。** 使用完整 Musci GGUF 時，把新 `.env` 中固定在 V3.0.0 的伺服器映像改成 `ghcr.io/df-wu/capswriter-offline-server:latest`，開放 GPU 裝置，填入選定的 Musci 來源並設 `CAPSWRITER_QWEN_GGUF_BACKEND=cuda`。Tesla P4 的 SM61 選項屬於分檔模型路徑。[Musci CUDA 設定](qwen-gguf-override.md) · [裝置設定](deployment.md)
 - **既有用戶端。** 搬回監聽位址、對外發布位址及連接埠。HTTP 預設關閉；原本有啟用時，請同步恢復 API 金鑰或其檔案掛載、CORS 及 Web 使用的 API 位址，並確認從瀏覽器所在裝置可連上。設定管理必須使用金鑰，請妥善保存。Web 主控台可使用上方指定的正式映像啟動。[Web 設定與連線](getting-started.md)
 - **Portainer。** 保留 V2 Stack 定義及其變數，以新的 Stack 名稱部署 V3。為 V3 配置獨立的資料卷及熱詞檔，以私密方式提供需要的憑證。V3 Stack 只載入新 Compose，移除舊的 additional Compose paths；共用原本的連接埠前先停止 V2 服務。此流程適用 Docker Standalone。[Portainer 操作細節](../compose.md)
 

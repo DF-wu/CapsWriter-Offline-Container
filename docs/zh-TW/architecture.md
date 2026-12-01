@@ -66,7 +66,7 @@ sequenceDiagram
 |---|---|
 | 官方 Qwen3-ASR，預設 | 設定 `CAPSWRITER_MODEL_TYPE=qwen_asr`，GGUF 來源與雜湊留空。一套權重包含兩個 ONNX 編碼器檔與一個 GGUF 解碼器。Qwen preset 控制各階段使用的硬體。 |
 | Fun-ASR-Nano | 設定 `CAPSWRITER_MODEL_TYPE=fun_asr_nano`。低延遲辨識路徑使用 ONNX 編碼器／轉接器、CTC 階段、GGUF 解碼器與詞表。 |
-| 完整 Qwen GGUF，含 Musci Q4_K 與 Q8_0 | 以 `CAPSWRITER_QWEN_GGUF_SOURCE` 指定來源。辨識子程序透過轉接器管理私有的 CrispASR 程序。Docker 可使用 CPU，或搭配 CUDA 映像與裝置在 NVIDIA GPU 推論。[GGUF 部署](qwen-gguf-override.md) |
+| 完整 Qwen GGUF，含 Musci Q4_K 與 Q8_0 | 以 `CAPSWRITER_QWEN_GGUF_SOURCE` 指定來源。辨識子程序透過轉接器管理私有的 CrispASR 程序。標準伺服器映像預設使用 CPU。開放 NVIDIA 裝置並設定 `CAPSWRITER_QWEN_GGUF_BACKEND=cuda` 即可在 GPU 推論。[GGUF 部署](qwen-gguf-override.md) |
 
 **磁碟。** Docker 在 `/app/models` 只保留選定的一套受管 ASR 權重。切換時先清除上一套，再下載新模型。若選定的檔案驗證相符且本機已有相應執行庫，即可離線啟動。下載中斷後，須等同一選擇重試成功才可提供服務。使用者自備的 GGUF 保存在獨立的匯入卷。若要同時提供不同模型，每個伺服器應使用自己的活動模型卷。[模型儲存](deployment.md) · [權重準備](../../docker/server/download_models.py)
 

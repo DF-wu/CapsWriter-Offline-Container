@@ -66,7 +66,7 @@ The parent starts the recognizer child and waits for model initialization, then 
 |---|---|
 | Official Qwen3-ASR, the default | `CAPSWRITER_MODEL_TYPE=qwen_asr` with empty GGUF source and digest. Two ONNX encoder files and a GGUF decoder form one checkpoint. The Qwen preset controls placement of the split stages. |
 | Fun-ASR-Nano | `CAPSWRITER_MODEL_TYPE=fun_asr_nano`. An ONNX encoder/adaptor and CTC stage, a GGUF decoder and a token file form the low-latency option. |
-| Full-audio Qwen GGUF, including Musci Q4_K and Q8_0 | Select a source with `CAPSWRITER_QWEN_GGUF_SOURCE`. The worker adapter manages a private CrispASR process. Docker supports CPU and, with the CUDA image and device, NVIDIA inference. [GGUF deployment](qwen-gguf-override.md) |
+| Full-audio Qwen GGUF, including Musci Q4_K and Q8_0 | Select a source with `CAPSWRITER_QWEN_GGUF_SOURCE`. The worker adapter manages a private CrispASR process. The standard server image runs it on CPU by default or on an exposed NVIDIA GPU when `CAPSWRITER_QWEN_GGUF_BACKEND=cuda`. [GGUF deployment](qwen-gguf-override.md) |
 
 **Disk.** The Docker bootstrap keeps one active set of managed ASR weights in `/app/models`. A switch removes superseded weights before downloading the selected set. Matching verified files can be reused offline when the runtime is also available. A failed download leaves the new selection pending until a successful retry. The independent imports volume preserves user-supplied GGUFs. Concurrent servers using different models need separate active model volumes. [Model storage](deployment.md) · [Asset preparation](../../docker/server/download_models.py)
 

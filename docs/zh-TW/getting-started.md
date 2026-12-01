@@ -55,7 +55,7 @@ test -e hot-server.txt || cp hot-server.example.txt hot-server.txt
 | 辨識方式 | 建置與設定 |
 |---|---|
 | 官方 Qwen3-ASR | 使用上方指定的正式伺服器映像即可。預設 Compose 可在 CPU 上執行。GPU 加速請依[裝置部署指南](deployment.md)設定。 |
-| Musci Q8_0，使用 NVIDIA GPU | 以正式伺服器映像為基底建置 CUDA 版本，啟用 NVIDIA 裝置並指定 `cuda` 後端。可設 `CAPSWRITER_MODEL_IDLE_UNLOAD_SECONDS=300` 在閒置五分鐘後釋放模型記憶體，預設 `0` 讓模型常駐。[Musci CUDA 完整設定](qwen-gguf-override.md#在-nvidia-執行-musci) |
+| Musci Q8_0，使用 NVIDIA GPU | 在 `.env` 設定 `CAPSWRITER_SERVER_IMAGE=ghcr.io/df-wu/capswriter-offline-server:latest`，以取得內含 CUDA 12 函式庫的映像。啟用 NVIDIA 裝置，選用 Q8_0 權重及 `cuda` 後端。[Musci CUDA 完整設定](qwen-gguf-override.md#在-nvidia-執行-musci) |
 
 若要使用瀏覽器或 CLI，先完成下一節的 HTTP 設定，再啟動服務：
 
