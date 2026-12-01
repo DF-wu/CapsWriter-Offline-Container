@@ -29,3 +29,21 @@ python -m scripts.benchmark_asr corpus.jsonl --endpoint baseline=http://127.0.0.
 - **涵蓋率。** 工具循序測試，每段和每輪輪替第一個端點。暖機依清單順序循環，暖機資料不計入統計。若任何請求失敗，程式仍輸出含案例 ID、分數及失敗代碼的 JSON，並回傳結束碼 1。分享前請確認案例 ID 和端點名稱適合公開。
 
 連同報告記下硬體、模型修訂、解碼參數、音訊清單、語言提示與暖機條件。要檢查冷啟動和暖機差異，請分兩次執行。鬆鍵到上屏的延遲與即時預覽穩定性須獨立量測。 [V3 驗收項目](v3-readiness.md)
+
+## axolotl 實測
+
+2026-12-01 在同一台 Linux x86-64 主機，用八段共 25.43 秒的公開人聲比較兩條 CPU 路徑。兩個容器都限制為 6 vCPU，`CAPSWRITER_NUM_THREADS=4`。使用提交 `496099c`、預設解碼參數、自動語言偵測。每個端點先用第一段暖機一次，每段正式測一次，輪替端點先後順序。[逐筆 JSON](../reports/axolotl-musci-q4k-20261201.json)
+
+| 模型與執行方式 | 臺灣華語 CER | 中英混說 MER | HTTP 中位數 | HTTP P95 | 成功 |
+|---|---:|---:|---:|---:|---:|
+| 官方 Qwen3-ASR-1.7B，ONNX + Q5_K | 1/30（3.33%） | 10/34（29.41%） | 5.66 秒 | 7.45 秒 | 8/8 |
+| Musci，CrispASR 完整 Q4_K | 1/30（3.33%） | 11/34（32.35%） | 3.42 秒 | 5.23 秒 | 8/8 |
+
+在這八段裡，Musci 回應較快，混說多一個編輯錯誤。模型、量化和執行引擎同時改變。八筆的 P95 是最慢一筆，主機也有其他工作負載。這組結果適合檢查兩條路徑是否可用；泛化到日常聽寫的準確度與延遲，仍需更多語者、長句和實體桌面量測。
+
+重現時使用下列固定修訂、從零起算的列號，依表列順序建立清單。保留來源音檔和參考文字，`duration_seconds` 取自 `ffprobe`，略過 `language`。執行上方命令時指定 `--warmup 1 --repeat 1`。
+
+| 來源與授權 | 設定 / split / 列號 | 參考欄位與計分 |
+|---|---|---|
+| [Common Voice 25 zh-TW，CC0](https://huggingface.co/datasets/OpenFormosa/common_voice_25_zh-TW/tree/9e969df60ad63f812b68a755581c961bc967673d) | `default/test`，0、1、2、3 | `sentence`，CER |
+| [ASCEND，CC BY-SA 4.0](https://huggingface.co/datasets/CAiRE/ASCEND/tree/737e9800ae31be9932ba8464c80366559bd28424) | `main/test`，4、9、28、55 | `transcription`，MER；前四筆同時含漢字與至少兩個連續英文字母的錄音 |

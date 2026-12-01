@@ -62,6 +62,10 @@ locally. A four-second practice recording is sent to the server shown in the
 settings. Edit or copy the result in the window. Use **儲存並啟動** (Save and
 launch) to start dictating with the shortcut shown in the window.
 
+To identify the active microphone by ear, enable **只測麥克風時在本機回放** (play back locally during a microphone check), then select **只測麥克風**. Listen to the four-second sample or press **停止** (Stop). Playback is off by default. If a USB microphone disappears, refresh the list in **錄音與快捷鍵** (Recording and shortcuts) and select it again. Connection checks display the tested WebSocket address. You can retest as soon as you edit the host or port.
+
+If you switch windows during dictation, open **最近逐字稿** (Recent transcripts) from the tray. Choose the take, inspect the original and delivery status, edit the copy text and select **複製內容** (Copy) before pasting into the intended field. The list holds the ten most recent dictations in this client session. **清空清單** (Clear list) also clears the tray's quick-copy result. Diary and audio retention have separate settings.
+
 The Windows desktop path keeps the upstream tray, shortcut, recorder, and file
 transcription surfaces. The fork's `build.spec` packages the universal server
 entrypoint so the optional HTTP API can be enabled without replacing normal

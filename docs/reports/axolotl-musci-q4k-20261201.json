@@ -1,0 +1,243 @@
+{
+  "schema_version": 1,
+  "cases": 8,
+  "repeat": 1,
+  "warmup_per_endpoint": 1,
+  "matched_trials": 8,
+  "endpoints": [
+    {
+      "endpoint": "official",
+      "warmup_failures": [],
+      "trials": [
+        {
+          "id": "tw-000",
+          "round": 1,
+          "metric": "cer",
+          "reference_tokens": 11,
+          "errors": 0,
+          "comparable": true,
+          "latency_seconds": 7.049592884985032,
+          "rtf": 1.494824615136775,
+          "failure": null
+        },
+        {
+          "id": "tw-001",
+          "round": 1,
+          "metric": "cer",
+          "reference_tokens": 3,
+          "errors": 0,
+          "comparable": true,
+          "latency_seconds": 5.661057435994735,
+          "rtf": 1.7472399493810908,
+          "failure": null
+        },
+        {
+          "id": "tw-002",
+          "round": 1,
+          "metric": "cer",
+          "reference_tokens": 12,
+          "errors": 1,
+          "comparable": true,
+          "latency_seconds": 7.448823400016408,
+          "rtf": 1.4674592986635953,
+          "failure": null
+        },
+        {
+          "id": "tw-003",
+          "round": 1,
+          "metric": "cer",
+          "reference_tokens": 4,
+          "errors": 0,
+          "comparable": true,
+          "latency_seconds": 5.683183517976431,
+          "rtf": 1.9020025160563692,
+          "failure": null
+        },
+        {
+          "id": "mix-004",
+          "round": 1,
+          "metric": "mer",
+          "reference_tokens": 4,
+          "errors": 3,
+          "comparable": true,
+          "latency_seconds": 3.7848870680027176,
+          "rtf": 2.7830051970608216,
+          "failure": null
+        },
+        {
+          "id": "mix-009",
+          "round": 1,
+          "metric": "mer",
+          "reference_tokens": 13,
+          "errors": 4,
+          "comparable": true,
+          "latency_seconds": 6.957172188995173,
+          "rtf": 1.7263454563263456,
+          "failure": null
+        },
+        {
+          "id": "mix-028",
+          "round": 1,
+          "metric": "mer",
+          "reference_tokens": 3,
+          "errors": 2,
+          "comparable": true,
+          "latency_seconds": 4.518132491008146,
+          "rtf": 4.429541657851123,
+          "failure": null
+        },
+        {
+          "id": "mix-055",
+          "round": 1,
+          "metric": "mer",
+          "reference_tokens": 14,
+          "errors": 1,
+          "comparable": true,
+          "latency_seconds": 4.84429905199795,
+          "rtf": 1.6147663506659835,
+          "failure": null
+        }
+      ],
+      "failed": 0,
+      "latency_seconds": {
+        "samples": 8,
+        "p50": 5.661057,
+        "p95": 7.448823
+      },
+      "rtf": {
+        "samples": 8,
+        "p50": 1.726345,
+        "p95": 4.429542
+      },
+      "quality": {
+        "cer": {
+          "errors": 1,
+          "reference_tokens": 30,
+          "rate": 0.03333333333333333
+        },
+        "mer": {
+          "errors": 10,
+          "reference_tokens": 34,
+          "rate": 0.29411764705882354
+        }
+      }
+    },
+    {
+      "endpoint": "musci",
+      "warmup_failures": [],
+      "trials": [
+        {
+          "id": "tw-000",
+          "round": 1,
+          "metric": "cer",
+          "reference_tokens": 11,
+          "errors": 0,
+          "comparable": true,
+          "latency_seconds": 4.315398770995671,
+          "rtf": 0.915054870864222,
+          "failure": null
+        },
+        {
+          "id": "tw-001",
+          "round": 1,
+          "metric": "cer",
+          "reference_tokens": 3,
+          "errors": 0,
+          "comparable": true,
+          "latency_seconds": 3.1763227229821496,
+          "rtf": 0.980346519438935,
+          "failure": null
+        },
+        {
+          "id": "tw-002",
+          "round": 1,
+          "metric": "cer",
+          "reference_tokens": 12,
+          "errors": 1,
+          "comparable": true,
+          "latency_seconds": 5.2310657530033495,
+          "rtf": 1.0305488087083037,
+          "failure": null
+        },
+        {
+          "id": "tw-003",
+          "round": 1,
+          "metric": "cer",
+          "reference_tokens": 4,
+          "errors": 0,
+          "comparable": true,
+          "latency_seconds": 3.4200199409970082,
+          "rtf": 1.14458498694679,
+          "failure": null
+        },
+        {
+          "id": "mix-004",
+          "round": 1,
+          "metric": "mer",
+          "reference_tokens": 4,
+          "errors": 4,
+          "comparable": true,
+          "latency_seconds": 2.3650483129895292,
+          "rtf": 1.7390061124923009,
+          "failure": null
+        },
+        {
+          "id": "mix-009",
+          "round": 1,
+          "metric": "mer",
+          "reference_tokens": 13,
+          "errors": 4,
+          "comparable": true,
+          "latency_seconds": 4.061279053014005,
+          "rtf": 1.0077615516163783,
+          "failure": null
+        },
+        {
+          "id": "mix-028",
+          "round": 1,
+          "metric": "mer",
+          "reference_tokens": 3,
+          "errors": 2,
+          "comparable": true,
+          "latency_seconds": 1.9450719919987023,
+          "rtf": 1.9069333254889238,
+          "failure": null
+        },
+        {
+          "id": "mix-055",
+          "round": 1,
+          "metric": "mer",
+          "reference_tokens": 14,
+          "errors": 1,
+          "comparable": true,
+          "latency_seconds": 3.5094048570026644,
+          "rtf": 1.1698016190008882,
+          "failure": null
+        }
+      ],
+      "failed": 0,
+      "latency_seconds": {
+        "samples": 8,
+        "p50": 3.42002,
+        "p95": 5.231066
+      },
+      "rtf": {
+        "samples": 8,
+        "p50": 1.030549,
+        "p95": 1.906933
+      },
+      "quality": {
+        "cer": {
+          "errors": 1,
+          "reference_tokens": 30,
+          "rate": 0.03333333333333333
+        },
+        "mer": {
+          "errors": 11,
+          "reference_tokens": 34,
+          "rate": 0.3235294117647059
+        }
+      }
+    }
+  ]
+}

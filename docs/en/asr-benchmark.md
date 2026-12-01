@@ -29,3 +29,21 @@ The request defaults to the wire model ID `whisper-1`. Use `--model candidate=MO
 - **Coverage.** Runs are serial and rotate the first endpoint for each clip and round. Warmup cycles through clips in manifest order and stays outside the distributions. Any failure returns exit code 1 and still emits a JSON report with case IDs, scores and safe failure codes. Use nonsensitive case IDs and endpoint names when sharing results.
 
 Keep hardware, model revision, decoding parameters, manifest, hints and runtime state with the report. Use separate runs for cold and warm behavior. Measure release-to-insertion latency and preview stability separately. [V3 readiness criteria](v3-readiness.md)
+
+## axolotl results
+
+On 2026-12-01 two CPU containers on the same Linux x86-64 host transcribed eight public recordings totalling 25.43 seconds. Each container had a 6-vCPU quota and `CAPSWRITER_NUM_THREADS=4` on a shared Xeon E5-2680 v4 host. Both ran commit `496099c` with default decoding and automatic language detection. Each endpoint received the first clip once for warmup and each clip once for scoring, alternating the first endpoint. [Per-request measurements](../reports/axolotl-musci-q4k-20261201.json)
+
+| Model and runtime | Taiwan Mandarin CER | Mandarin–English MER | HTTP median | HTTP P95 | Successes |
+|---|---:|---:|---:|---:|---:|
+| Official Qwen3-ASR-1.7B, split ONNX + Q5_K | 1/30 (3.33%) | 10/34 (29.41%) | 5.66 s | 7.45 s | 8/8 |
+| Musci, full Q4_K with CrispASR | 1/30 (3.33%) | 11/34 (32.35%) | 3.42 s | 5.23 s | 8/8 |
+
+On these clips Musci responded faster and made one more mixed-language edit. The weights, quantization and runtime all differ. With eight observations the P95 is the slowest request. Measuring everyday dictation also requires more speakers, longer utterances and desktop timing.
+
+To repeat the run, use the pinned dataset revisions and zero-based row indices below, in order. Keep the original audio bytes and reference text, use `ffprobe` for `duration_seconds`, omit `language` and pass `--warmup 1 --repeat 1` to the benchmark above.
+
+| Source and licence | Config / split / rows | Reference and metric |
+|---|---|---|
+| [Common Voice 25 zh-TW, CC0](https://huggingface.co/datasets/OpenFormosa/common_voice_25_zh-TW/tree/9e969df60ad63f812b68a755581c961bc967673d) | `default/test`, 0, 1, 2, 3 | `sentence`, CER |
+| [ASCEND, CC BY-SA 4.0](https://huggingface.co/datasets/CAiRE/ASCEND/tree/737e9800ae31be9932ba8464c80366559bd28424) | `main/test`, 4, 9, 28, 55 | `transcription`, MER. First four rows containing both Han characters and two consecutive English letters. |

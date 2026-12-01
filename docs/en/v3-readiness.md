@@ -33,6 +33,22 @@ The WebSocket client sends JSON/base64 PCM and receives the established result f
 
 Run the automated checks from the repository root using the development profiles. For a readiness sign-off, attach the commit, commands, workloads and results to the discussion. Record Windows hardware, microphone and application results separately from automated tests. [Development workflow](../development.md) · [V3 feature discussion #29](https://github.com/DF-wu/CapsWriter-Offline-Container/issues/29)
 
+### Desktop and container acceptance scenarios
+
+| Scenario and setup | Action | Expected result and coverage |
+|---|---|---|
+| First-run settings with two endpoints whose handshakes finish out of order | Test A, edit the host to B, test B, then let A respond | The screen shows B and its result. A Tk test controls the completion order. |
+| A saved USB microphone has been unplugged | Run the microphone check, refresh devices, select the available microphone and retry with local playback enabled | The dialog identifies the missing device. After selection the user can record, listen and stop. A Linux virtual output covers playback. Repeat on Windows for physical microphone and speaker acceptance. |
+| Desktop client and two editable windows | Dictate in A, switch to B before completion, then dictate a second time. Reopen the first take from the tray, edit and copy it | B should receive no unexpected input. The first take remains selectable, manual paste matches the edits and the cleared list stays empty when reopened. Tests simulate focus and clipboard and exercise the panel on a virtual display. Repeat across actual Windows applications. |
+| Empty Linux model volume and a local V3 image | Run `smoke_musci.sh` with a known phrase. The second container reuses the volume with networking disabled | Both runs pass readiness and return the phrase in all three HTTP formats. [Container test command](qwen-gguf-override.md#repeat-the-container-acceptance-test) |
+| Model volume contains `Qwen3-ASR/custom.gguf` | Install or repair official Qwen, then switch back to `local`. Separately interrupt an old installation or retry a bad model download | The custom checkpoint remains selectable. The bootstrap rejects a digest mismatch and can start offline after a successful retry. Tests use small model archives. |
+
+Run `python -B -m unittest docker.server.tests.test_qwen_override` from the repository root. For the desktop cases, use a Linux environment with Tk, Xvfb and the lifecycle test dependencies. When repeating on Windows, record the shortcut, microphone, target applications and a short nonsensitive test phrase.
+
+```sh
+xvfb-run -a python -B -m unittest scripts.tests.test_client_settings scripts.tests.test_client_settings_ui scripts.tests.test_client_review scripts.tests.test_transcript_history
+```
+
 ### Performance
 
 A 64-second segment of 16 kHz mono float32 audio arrives as 1,280 blocks of 3,200 bytes at 50 ms cadence. Repeated immutable concatenation copies about 2.62 GB in total if every append copies the accumulated data. The segment itself is 4.096 MB. From the repository root, run `python -B -m scripts.benchmark_ws_buffer`. In the initial Windows run, the median of seven repetitions went from 651.20 ms to 8.28 ms for buffering 4,096,000 bytes with four seconds of overlap. This measures buffer operations in isolation. For additional tests, record elapsed time and peak memory for regular microphone frames and a large file frame that emits multiple segments. [Benchmark source](../../scripts/benchmark_ws_buffer.py)

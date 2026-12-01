@@ -33,6 +33,22 @@ WebSocket Client 沿用 JSON/base64 PCM 及既有結果欄位。檔案和 HTTP C
 
 從專案根目錄依開發流程執行自動化測試。完成驗收後，在討論 issue 記錄 commit、指令、工作負載與結果，另列 Windows 硬體、麥克風和應用程式的實機結果。[開發流程](../development.md) · [V3 功能討論 #29](https://github.com/DF-wu/CapsWriter-Offline-Container/issues/29)
 
+### 本輪桌面與容器測試情境
+
+| 情境與前置條件 | 操作 | 預期結果與覆蓋 |
+|---|---|---|
+| 首次設定，兩個位址的連線測試會在不同時間完成 | 測位址 A，改填 B，再測 B，最後才讓 A 回應 | 畫面顯示 B 的位址及結果。Tk 自動化測試模擬晚到的回應。 |
+| 已儲存 USB 麥克風，拔除後再打開設定 | 按「只測麥克風」，重新整理裝置、選取目前麥克風，再勾選本機回放重測 | 設定頁指出找不到的裝置，選好後可錄音、回放或停止。Linux 測過虛擬音訊輸出，Windows 實體收音和喇叭仍需人工確認。 |
+| 桌面 Client 已啟動，打開兩個可輸入文字的視窗 | 在 A 開始聽寫，放鍵後切到 B，再完成另一筆。從托盤「最近逐字稿」選回第一筆、編輯並複製 | B 不應收到意外輸入。第一筆仍可取回，手動貼上應與編輯文字相符。清空後重新開啟清單應為空。焦點與剪貼簿用模擬物件測試，Tk 面板用虛擬顯示器操作，跨應用上屏須在 Windows 實機重跑。 |
+| 空白 Linux 模型卷，本機已建置 V3 映像 | 用已知短句執行 `smoke_musci.sh`，腳本第二次在停用網路的新容器重用模型卷 | 兩次啟動都通過 readiness，三種 HTTP 格式都包含指定字句。詳見[容器測試指令](qwen-gguf-override.md#重跑容器驗收)。 |
+| 模型卷已有 `Qwen3-ASR/custom.gguf` | 切回官方 Qwen、安裝或修復官方檔案，再切回 `local`；另模擬舊版安裝中斷、下載雜湊錯誤後重試 | 自備權重可再次選用。錯誤下載被拒，重試成功後可用快取離線啟動。以小型模型封裝執行 bootstrap 測試。 |
+
+從根目錄執行 `python -B -m unittest docker.server.tests.test_qwen_override`。桌面測試可在具備 Tk、Xvfb 與 lifecycle 測試依賴的 Linux 環境執行下列指令。Windows 實機請用自行建立的無敏感內容短句，記下快捷鍵、麥克風和兩個目標程式，以便重現。
+
+```sh
+xvfb-run -a python -B -m unittest scripts.tests.test_client_settings scripts.tests.test_client_settings_ui scripts.tests.test_client_review scripts.tests.test_transcript_history
+```
+
 ### 效能
 
 一段 64 秒、16 kHz、單聲道 float32 音訊，以每 50 毫秒一幀傳送時，會收到 1,280 個 3,200 位元組的區塊。如果每次串接不可變 `bytes` 都複製累積內容，總複製量約 2.62 GB，而原始片段只有 4.096 MB。從專案根目錄執行 `python -B -m scripts.benchmark_ws_buffer`。首次 Windows 實測以七輪取中位數，處理 4,096,000 位元組、保留四秒重疊的緩衝操作從 651.20 毫秒降至 8.28 毫秒。此數值涵蓋緩衝操作。後續可記錄例行麥克風幀與能一次產出多個切片的大型檔案訊息的耗時及記憶體峰值。[基準程式](../../scripts/benchmark_ws_buffer.py)
