@@ -27,8 +27,11 @@ def microphone_sample(selection, cancelled: threading.Event, report_level) -> by
     import numpy as np
     import sounddevice
 
-    device = resolve_input_device(selection, sounddevice)
-    channels = min(2, sounddevice.query_devices(device=device, kind="input")["max_input_channels"])
+    try:
+        device = resolve_input_device(selection, sounddevice)
+        channels = min(2, sounddevice.query_devices(device=device, kind="input")["max_input_channels"])
+    except ValueError as exc:
+        raise DiagnosticError(f"{exc}。請開啟「錄音與快捷鍵」，重新整理麥克風。") from exc
     frame_limit = SAMPLE_SECONDS * INPUT_RATE
     recorded = np.empty((frame_limit, channels), dtype=np.float32)
     frame_count = 0
@@ -61,6 +64,40 @@ def microphone_sample(selection, cancelled: threading.Event, report_level) -> by
     if peak == 0.0:
         raise DiagnosticError("沒有收到聲音。請確認麥克風已解除靜音，說話時音量條會移動。")
     return np.mean(recorded[::3], axis=1).astype("<f4", copy=False).tobytes()
+
+
+def replay_sample(sample: bytes, cancelled: threading.Event) -> None:
+    """Play the local mic check on the default output, releasing it on stop or timeout."""
+    import numpy as np
+    import sounddevice
+
+    if cancelled.is_set():
+        return
+    samples = np.frombuffer(sample, dtype="<f4")
+    position = 0
+    finished = threading.Event()
+
+    def play_block(output, frames, _timing, _status):
+        nonlocal position
+        block = samples[position:position + frames]
+        output[:len(block), 0] = block
+        position += len(block)
+        if position == len(samples):
+            output[len(block):, 0] = 0
+            raise sounddevice.CallbackStop
+
+    with sounddevice.OutputStream(
+        samplerate=16_000, channels=1, dtype="float32",
+        callback=play_block, finished_callback=finished.set,
+    ) as stream:
+        deadline = time.monotonic() + CAPTURE_TIMEOUT
+        while not finished.wait(0.05):
+            if cancelled.is_set():
+                stream.abort()
+                return
+            if time.monotonic() >= deadline:
+                stream.abort()
+                raise DiagnosticError("回放逾時。請確認系統預設喇叭或耳機仍已連接，再重試。")
 
 
 async def transcribe_sample(values: dict, sample: bytes, time_start: float, cancelled: threading.Event) -> str:

@@ -16,12 +16,12 @@ from tkinter import messagebox, ttk
 
 from .autostart import Autostart, UNSUPPORTED
 from .devices import device_label, input_device_choices
-from .practice import DiagnosticError, SAMPLE_SECONDS, microphone_sample, transcribe_sample
+from .practice import DiagnosticError, SAMPLE_SECONDS, microphone_sample, replay_sample, transcribe_sample
 from .shortcut_capture import ShortcutCapture
 from user_config import applied_overrides, user_dir
 from .settings import (
     SettingsError, effective_settings, load_overrides, probe_connection,
-    save_overrides, settings_path, update_overrides, validate,
+    save_overrides, settings_path, update_overrides, validate, websocket_url,
 )
 
 
@@ -41,6 +41,7 @@ class SettingsWindow:
         self.pending = queue.Queue()
         self.practice_cancel = None
         self.practice_peak = 0.0
+        self.connection_probe = None
         self.closed = False
         self.widgets = {}
         self.variables = {}
@@ -87,6 +88,8 @@ class SettingsWindow:
         self.notebook.bind("<<NotebookTabChanged>>", self.update_practice_summary)
         for key in ("addr", "port", "input_device", "language", "context"):
             self.variables[key].trace_add("write", self.invalidate_practice)
+        for key in ("addr", "port"):
+            self.variables[key].trace_add("write", self.invalidate_connection)
         ttk.Label(outer, textvariable=self.status, wraplength=740).pack(fill="x", pady=(4, 12))
         actions = ttk.Frame(outer)
         actions.pack(fill="x")
@@ -135,6 +138,11 @@ class SettingsWindow:
         self.microphone_button.pack(side="left", padx=(0, 8))
         self.practice_stop = ttk.Button(actions, text="停止", command=self.stop_practice, state="disabled")
         self.practice_stop.pack(side="left")
+        self.replay_microphone = tk.BooleanVar(value=False)
+        self.replay_check = ttk.Checkbutton(
+            actions, text="只測麥克風時在本機回放", variable=self.replay_microphone,
+        )
+        self.replay_check.pack(side="left", padx=8)
         ttk.Label(page, text="麥克風音量").grid(row=4, column=0, sticky="w")
         self.practice_level = tk.DoubleVar()
         ttk.Progressbar(page, variable=self.practice_level, maximum=100).grid(
@@ -204,8 +212,10 @@ class SettingsWindow:
 
         cancelled = self.practice_cancel = threading.Event()
         self.practice_peak = 0.0
+        replay = microphone_only and self.replay_microphone.get()
         self.practice_button.configure(state="disabled")
         self.microphone_button.configure(state="disabled")
+        self.replay_check.state(["disabled"])
         self.practice_stop.configure(state="normal")
         self.practice_status.set(f"正在開啟麥克風，請說一句話。將錄製 {SAMPLE_SECONDS} 秒。")
 
@@ -222,7 +232,16 @@ class SettingsWindow:
                 result = ("failure", "無法錄音。請檢查麥克風權限、裝置連線及是否被其他程式獨占。")
             else:
                 result = ("cancelled", "")
-                if sample and microphone_only:
+                if sample and replay and not cancelled.is_set():
+                    self.pending.put(("practice", (cancelled, "replaying", "")))
+                    try:
+                        replay_sample(sample, cancelled)
+                        result = ("replayed", "")
+                    except DiagnosticError as exc:
+                        result = ("failure", str(exc))
+                    except Exception:
+                        result = ("failure", "已收到麥克風聲音，回放失敗。請檢查系統預設喇叭或耳機，再按「只測麥克風」。")
+                elif sample and microphone_only:
                     result = ("microphone", "")
                 elif sample and not cancelled.is_set():
                     self.pending.put(("practice", (cancelled, "recognizing", "")))
@@ -246,14 +265,16 @@ class SettingsWindow:
     def handle_practice_event(self, cancelled, stage, value):
         if cancelled is not self.practice_cancel:
             return
-        if stage == "recognizing":
+        if stage in ("recognizing", "replaying"):
             if not cancelled.is_set():
-                self.practice_status.set("錄音完成，正在等候伺服器辨識。")
+                self.practice_status.set("錄音完成，正在等候伺服器辨識。" if stage == "recognizing"
+                                         else "正在用系統預設喇叭回放剛才的錄音。")
             return
         self.practice_cancel = None
         self.practice_peak = 0.0
         self.practice_button.configure(state="normal")
         self.microphone_button.configure(state="normal")
+        self.replay_check.state(["!disabled"])
         self.practice_stop.configure(state="disabled")
         if cancelled.is_set() or stage == "cancelled":
             self.practice_status.set("已停止試講。")
@@ -261,6 +282,8 @@ class SettingsWindow:
             self.practice_status.set(value)
         elif stage == "microphone":
             self.practice_status.set("麥克風測試成功。錄音在這台電腦完成，已釋放測試音訊。")
+        elif stage == "replayed":
+            self.practice_status.set("本機回放完成。若聲音來自其他麥克風，請到「錄音與快捷鍵」重新選擇。")
         else:
             self.practice_text.delete("1.0", "end")
             self.practice_text.insert("1.0", value)
@@ -671,6 +694,11 @@ class SettingsWindow:
         self.shortcuts = copy.deepcopy(self.effective["shortcuts"])
         self.render_shortcuts()
 
+    def invalidate_connection(self, *_args):
+        self.connection_probe = None
+        self.test_button.state(["!disabled"])
+        self.connection_status.set("連線設定已變更，請重新測試目前的主機與連接埠。")
+
     def test_connection(self):
         try:
             values = validate({key: self.variables[key].get() for key in ("addr", "port")})
@@ -678,16 +706,18 @@ class SettingsWindow:
             for key, message in exc.errors.items():
                 self.errors[key][0].set("錯誤：" + message)
             return
+        probe = self.connection_probe = object()
+        endpoint = websocket_url(values["addr"], values["port"])
         self.test_button.configure(state="disabled")
-        self.connection_status.set("正在連線，最多約 6 秒……")
+        self.connection_status.set(f"正在測試 {endpoint}，最多約 6 秒……")
 
         def worker():
             try:
                 asyncio.run(probe_connection(values["addr"], values["port"]))
-                result = "連線成功：Server 接受 WebSocket 握手。辨識模型與麥克風仍需實際錄音驗證。"
+                result = f"連線成功，{endpoint} 已接受握手。可到「試講與檢查」測試麥克風與辨識。"
             except Exception as exc:
-                result = f"無法連線：{type(exc).__name__}: {exc}。請確認 Server 已啟動、主機／連接埠與防火牆。"
-            self.pending.put(("connection", result))
+                result = f"無法連線到 {endpoint}。請確認 Server 已啟動、主機／連接埠與防火牆。\n{type(exc).__name__}: {exc}"
+            self.pending.put(("connection", (probe, result)))
 
         threading.Thread(target=worker, daemon=True, name="settings-connection-test").start()
 
@@ -715,8 +745,10 @@ class SettingsWindow:
             while True:
                 kind, result = self.pending.get_nowait()
                 if kind == "connection":
-                    self.connection_status.set(result)
-                    self.test_button.configure(state="normal")
+                    probe, message = result
+                    if probe is self.connection_probe:
+                        self.connection_status.set(message)
+                        self.test_button.configure(state="normal")
                 elif kind == "devices":
                     choices, message = result
                     self.device_choices.update({item["label"]: item["value"] for item in choices})

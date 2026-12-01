@@ -6,7 +6,7 @@ from pathlib import Path
 import tempfile
 import threading
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from config_client import ClientConfig
 from fork_client.settings import load_overrides
@@ -167,6 +167,56 @@ class ClientSettingsUITest(unittest.TestCase):
         transcribe.assert_not_called()
         self.assertIn("麥克風測試成功", self.window.practice_status.get())
         self.assertEqual(self.window.practice_text.get("1.0", "end-1c"), "上次結果")
+
+    def test_local_replay_failure_can_be_retried_without_contacting_server(self):
+        self.window.variables["addr"].set("")
+        self.window.practice_text.insert("1.0", "上次結果")
+        self.window.replay_microphone.set(True)
+        # Run each button's worker synchronously, then process its queued Tk events.
+        def inline_worker(*, target, **_kwargs):
+            return Mock(start=target)
+
+        with patch("fork_client.settings_ui.threading.Thread", side_effect=inline_worker), \
+                patch("fork_client.settings_ui.microphone_sample", return_value=b"captured"), \
+                patch("fork_client.settings_ui.replay_sample", side_effect=[OSError(), None]) as replay, \
+                patch("fork_client.settings_ui.transcribe_sample") as transcribe:
+            self.window.microphone_button.invoke()
+            self.window.poll()
+            self.assertIn("喇叭", self.window.practice_status.get())
+            self.assertTrue(self.window.microphone_button.instate(["!disabled"]))
+            self.window.microphone_button.invoke()
+            self.window.poll()
+
+        self.assertEqual([c.args[0] for c in replay.call_args_list], [b"captured", b"captured"])
+        transcribe.assert_not_called()
+        self.assertIn("回放完成", self.window.practice_status.get())
+        self.assertEqual(self.window.practice_text.get("1.0", "end-1c"), "上次結果")
+        self.assertFalse(self.path.exists())
+
+    def test_connection_result_tracks_edited_endpoint_and_ignores_late_probe(self):
+        workers = []
+        def queued_worker(*, target, **_kwargs):
+            return Mock(start=lambda: workers.append(target))
+
+        async def probe(host, _port):
+            if host == "new-host":
+                raise OSError("offline")
+
+        with patch("fork_client.settings_ui.threading.Thread", side_effect=queued_worker), \
+                patch("fork_client.settings_ui.probe_connection", side_effect=probe):
+            self.window.test_button.invoke()
+            self.window.variables["addr"].set("new-host")
+            self.assertTrue(self.window.test_button.instate(["!disabled"]))
+            self.window.test_button.invoke()
+            self.assertEqual(len(workers), 2)
+            workers[1]()
+            workers[0]()
+            self.window.poll()
+
+        self.assertIn("無法連線", self.window.connection_status.get())
+        self.assertIn("new-host", self.window.connection_status.get())
+        self.window.variables["port"].set("6018")
+        self.assertIn("重新測試", self.window.connection_status.get())
 
     def test_first_run_save_and_launch_requires_no_practice(self):
         import tkinter as tk

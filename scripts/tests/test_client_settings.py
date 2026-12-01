@@ -13,7 +13,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from config_client import ClientConfig
-from fork_client.practice import DiagnosticError, microphone_sample, transcribe_sample
+from fork_client.practice import DiagnosticError, microphone_sample, replay_sample, transcribe_sample
 from fork_client.shortcut_keys import normalize_shortcut
 from fork_client.settings import (
     SettingsError, apply_overrides, effective_settings, load_overrides,
@@ -222,6 +222,71 @@ class ConnectionProbeTest(unittest.IsolatedAsyncioTestCase):
 
 
 class MicrophonePracticeTest(unittest.TestCase):
+    def test_disconnected_saved_microphone_points_back_to_device_selection(self):
+        try:
+            import numpy  # noqa: F401
+        except ImportError as exc:
+            self.skipTest(str(exc))
+
+        sounddevice = SimpleNamespace(query_devices=Mock(return_value=[]), query_hostapis=Mock(return_value=[]))
+        selection = {"name": "USB Mic", "hostapi": "Windows WASAPI"}
+        with patch.dict("sys.modules", {"sounddevice": sounddevice}):
+            with self.assertRaisesRegex(DiagnosticError, "找不到.*錄音與快捷鍵.*重新整理"):
+                microphone_sample(selection, threading.Event(), Mock())
+            sounddevice.query_devices.side_effect = ValueError("No input device matching 'USB Mic'")
+            with self.assertRaisesRegex(DiagnosticError, "USB Mic.*錄音與快捷鍵.*重新整理"):
+                microphone_sample("USB Mic", threading.Event(), Mock())
+
+    def test_replay_sends_capture_once_and_pads_last_output_block(self):
+        try:
+            import numpy as np
+        except ImportError as exc:
+            self.skipTest(str(exc))
+        from contextlib import contextmanager
+
+        class CallbackStop(Exception):
+            pass
+
+        output = np.full((4, 1), np.nan, dtype=np.float32)
+
+        @contextmanager
+        def stream(**kwargs):
+            self.assertEqual((kwargs["samplerate"], kwargs["channels"]), (16_000, 1))
+            kwargs["callback"](output[:2], 2, None, None)
+            with self.assertRaises(CallbackStop):
+                kwargs["callback"](output[2:], 2, None, None)
+            kwargs["finished_callback"]()
+            yield
+
+        sounddevice = SimpleNamespace(OutputStream=stream, CallbackStop=CallbackStop)
+        samples = np.array([-0.25, 0.5, 0.75], dtype="<f4").tobytes()
+        with patch.dict("sys.modules", {"sounddevice": sounddevice}):
+            replay_sample(samples, threading.Event())
+        np.testing.assert_array_equal(output[:, 0], [-0.25, 0.5, 0.75, 0])
+
+    def test_stopping_local_replay_aborts_and_closes_output(self):
+        try:
+            import numpy  # noqa: F401
+        except ImportError as exc:
+            self.skipTest(str(exc))
+        from contextlib import contextmanager
+
+        cancelled = threading.Event()
+        output = Mock()
+
+        @contextmanager
+        def stream(**_kwargs):
+            cancelled.set()
+            try:
+                yield output
+            finally:
+                output.close()
+
+        with patch.dict("sys.modules", {"sounddevice": SimpleNamespace(OutputStream=stream)}):
+            replay_sample(b"\0" * 4, cancelled)
+        output.abort.assert_called_once_with()
+        output.close.assert_called_once_with()
+
     def test_closed_capture_sends_exactly_four_seconds_of_mono_pcm(self):
         try:
             import numpy as np
