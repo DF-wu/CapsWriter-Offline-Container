@@ -49,6 +49,16 @@ class DockerfileTest(unittest.TestCase):
             with self.subTest(package=package):
                 self.assertIn(f"{package}=={version}", source)
 
+    def test_server_publish_sets_the_ubuntu_mirror_for_both_image_stages(self) -> None:
+        workflow = (ROOT / ".github/workflows/publish-server-image.yml").read_text(encoding="utf-8")
+        self.assertIn("UBUNTU_MIRROR_HOST=azure.archive.ubuntu.com", workflow)
+        source = (ROOT / "docker/server/Dockerfile").read_text(encoding="utf-8")
+        for stage in re.split(r"(?m)^FROM ", source)[1:]:
+            with self.subTest(stage=stage.splitlines()[0]):
+                update = stage.index("apt-get -o APT::Update::Error-Mode=any update")
+                self.assertIn("ARG UBUNTU_MIRROR_HOST\n", stage[:update])
+                self.assertIn('${UBUNTU_MIRROR_HOST}', stage[:update])
+
     def test_web_docker_build_uses_locked_dependency_install(self) -> None:
         source = (ROOT / "client/web/Dockerfile").read_text(encoding="utf-8")
         self.assertIn("COPY package.json package-lock.json ./", source)
