@@ -2,9 +2,9 @@
 
 <img src="docs/assets/logo.png" width="84" alt="CapsWriter 圖示">
 
-# CapsWriter-Offline v2
+# CapsWriter-Offline
 
-**按住 CapsLock 說話，放開就打字。全程離線的語音輸入法，也是可以放在 NAS 上共享的語音轉文字服務。**
+**按住 CapsLock 說話，放開就輸入文字。語音辨識可以在自己的電腦上執行，也可以由 NAS 提供給多台裝置共用。**
 
 繁體中文 · [English](readme.md)
 
@@ -16,13 +16,12 @@
 
 </div>
 
-最新已發布：**[fork-v2.2.0](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v2.2.0)**（2026-11-16）——Windows 開機自動啟動、
-更順的設定流程與選用 Tesla P4 runtime；上游仍為 v2.6／`84912d5`。
-見 [release notes](docs/zh-TW/release-notes.md)。
+**開始使用 V3** · [在 Windows 聽寫](docs/zh-TW/getting-started.md#路徑-awindows-desktop) · [架設 Linux 伺服器](docs/zh-TW/getting-started.md#路徑-c-linux-container-server) · [用 NVIDIA 執行 Musci](docs/zh-TW/qwen-gguf-override.md#在-nvidia-執行-musci)
 
-![CapsWriter v2 架構：桌面、Web、CLI、TUI、OpenAI SDK 五種 Client 連到本機的 CapsWriter Server](docs/assets/overview.svg)
+V3 預覽版來自 [PR 分支](https://github.com/DF-wu/CapsWriter-Offline-Container/pull/30)。需要已發布的 Windows 安裝包可下載 [fork-v2.2.0](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v2.2.0)。部署、使用教學及疑難排解收在[文件首頁](docs/zh-TW/README.md)。
 
-## 目錄
+<details>
+<summary>展開完整目錄</summary>
 
 - [它能做什麼](#它能做什麼)
 - [先搞懂兩個角色：Server 與 Client](#先搞懂兩個角色server-與-client)
@@ -36,6 +35,8 @@
 - [常見問題](#常見問題)
 - [版本、Upstream 與授權](#版本upstream-與授權)
 - [Star 趨勢](#star-趨勢)
+
+</details>
 
 ## 它能做什麼
 
@@ -56,6 +57,8 @@
 </p>
 
 ## 先搞懂兩個角色：Server 與 Client
+
+![CapsWriter v2 架構：桌面、Web、CLI、TUI、OpenAI SDK 五種 Client 連到本機的 CapsWriter Server](docs/assets/overview.svg)
 
 CapsWriter 一定由兩個程式合作：
 
@@ -172,6 +175,8 @@ Qwen3-ASR 需要兩個檔案（都有固定 SHA-256）：
 
 ## 快速開始 B：Linux Docker Server
 
+要測 V3，請依[容器快速上手](docs/zh-TW/getting-started.md#路徑-c-linux-container-server)從分支建置映像。以下指令使用已發布的映像。
+
 需求：`linux/amd64`、Docker Engine 與 Compose plugin，以及數 GB 的模型空間。GPU 為選用。
 
 ```bash
@@ -183,7 +188,7 @@ docker compose up -d capswriter-server
 docker compose logs -f capswriter-server   # 第一次會下載模型，請耐心等候
 ```
 
-啟動完成後，WebSocket `:6016` 就能給桌面 Client 使用（在設定視窗填這台主機的 IP）。
+啟動完成後，同機桌面 Client 可連到 `127.0.0.1:6016`。從另一台電腦聽寫時，先依[部署指南](docs/zh-TW/deployment.md)將 `CAPSWRITER_SERVER_PUBLISH_HOST` 設成伺服器的區網 IP 並重建容器，再到 Client 的「連線」填入該 IP。
 
 全部部署選項已整合為**一份 [`docker-compose.yml`](docker-compose.yml)**。
 按硬體取消同檔 NVIDIA／DRI 區塊註解；模型、儲存與設定管理使用 `.env`。
