@@ -13,10 +13,9 @@ CAPSWRITER_MODEL_TYPE=qwen_asr
 CAPSWRITER_QWEN_GGUF_SOURCE=musci-q4_k
 ```
 
-在 V3 分支測試時，從該分支根目錄建置映像，並在同一份 `.env` 指定 `CAPSWRITER_SERVER_IMAGE=capswriter-server:v3-local`，以免啟動到先前發行的版本。
+請先依[容器快速上手](getting-started.md#路徑-c-linux-container-server)指定正式伺服器映像，再重建服務以套用模型設定。
 
 ```sh
-docker build -f docker/server/Dockerfile -t capswriter-server:v3-local .
 docker compose up -d --force-recreate capswriter-server
 docker compose logs capswriter-server
 ```
@@ -29,10 +28,13 @@ docker compose logs capswriter-server
 
 ## 在 NVIDIA 執行 Musci
 
-使用包含 CUDA 選項的專案版本，先依上方指令建置 server 基底映像，再建置 CUDA 12 版本。
+從 `fork-v3.0.0` 標籤的 Git 目錄建置 CUDA 12 版本，以下指令選用相同提交的正式伺服器映像為基底。
 
 ```sh
-docker build -f docker/server/Dockerfile.musci-cuda --build-arg BASE_IMAGE=capswriter-server:v3-local -t capswriter-server:musci-cuda .
+release_commit=$(git rev-parse HEAD)
+docker build -f docker/server/Dockerfile.musci-cuda \
+  --build-arg "BASE_IMAGE=ghcr.io/df-wu/capswriter-offline-server:sha-$release_commit" \
+  -t capswriter-server:musci-cuda .
 ```
 
 在 `docker-compose.yml` 啟用 NVIDIA 裝置區塊，並在 `.env` 設定下列值。此範例使用 Q8_0，閒置五分鐘後釋放模型顯存。
@@ -99,10 +101,12 @@ python models/convert-qwen3-asr-to-gguf.py --input /path/to/checkpoint --output 
 
 ### 重跑容器驗收
 
-準備上述本機 V3 映像、一段已知內容的短 WAV，並選一句預期會出現在輸出裡的文字。從專案根目錄執行下列指令，將路徑與文字換成自己的測試資料。
+準備一段已知內容的短 WAV，並選一句預期會出現在逐字稿裡的文字。從 `fork-v3.0.0` 專案目錄下載對應映像，將路徑與文字換成自己的測試資料。
 
 ```sh
-sh docker/server/tests/smoke_musci.sh capswriter-server:v3-local /path/to/hours.wav '下午五点'
+image="ghcr.io/df-wu/capswriter-offline-server:sha-$(git rev-parse HEAD)"
+docker pull "$image"
+sh docker/server/tests/smoke_musci.sh "$image" /path/to/hours.wav '下午五点'
 ```
 
 第一次用新的 Docker volume 下載模型，需可連線至 Hugging Face 與 GitHub。腳本等到 WebSocket 握手和 HTTP readiness 都成功，再驗證 `json`、`text` 和 `verbose_json` 均包含指定文字。第二次建立容器時沿用同一個 volume，並使用 `--network none`，在容器內重跑全部檢查。兩輪皆通過才結束為 0。測試使用容器內的 loopback，結束時會移除自己的容器與測試卷。 [同機辨識結果](asr-benchmark.md#axolotl-實測)

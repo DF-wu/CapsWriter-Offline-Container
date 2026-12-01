@@ -11,7 +11,7 @@ CapsWriter 的 Server 負責辨識，Client 負責錄音、送出音檔或顯示
 | 在 Linux 或 NAS 架設辨識服務 | [Docker 部署](#路徑-c-linux-container-server) |
 | 已有 Server，想用瀏覽器或終端機轉錄 | [連接 client](#連接-client) |
 
-本頁的四秒試講、最近逐字稿、校稿 TXT 匯出與 Musci CUDA 需要含有這些功能的 V3 版本。測試 PR 時，在其 **Checks → portability** 的成功執行紀錄下載 Windows 套件，或從 PR 分支建置映像。使用已發行版時，請依所選標籤的文件操作。[V3 PR](https://github.com/DF-wu/CapsWriter-Offline-Container/pull/30) · [正式發行版](https://github.com/DF-wu/CapsWriter-Offline-Container/releases)
+Windows x64 套件、SHA-256 校驗碼與 Linux 映像 digest 均可在 [fork-v3.0.0 發行頁](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v3.0.0)取得。已有 V2 的使用者請先閱讀[升級指南](migration-v2-to-v3.md)。
 
 ## 路徑 A：Windows desktop
 
@@ -39,12 +39,14 @@ CAPSWRITER_SERVER_ADDR=127.0.0.1 python start_server_universal.py
 
 ## 路徑 C： Linux container server
 
-準備 Linux `amd64`、Git、Docker Engine 與 Compose，以及模型儲存空間。在新目錄取得 V3 測試分支，下列指令只在對應檔案尚未存在時建立設定：
+準備 Linux `amd64`、Git、Docker Engine 與 Compose，以及模型儲存空間。在新目錄取得正式版標籤，並將伺服器與 Web 映像固定在該版本。
 
 ```bash
-git clone --branch feat/v3-dictation-reliability https://github.com/DF-wu/CapsWriter-Offline-Container.git
+git clone --branch fork-v3.0.0 --depth 1 https://github.com/DF-wu/CapsWriter-Offline-Container.git
 cd CapsWriter-Offline-Container
 test -e .env || cp .env.example .env
+release_commit=$(git rev-parse HEAD)
+sed -i -E "/^CAPSWRITER_(SERVER|WEB)_IMAGE=ghcr[.]io\/df-wu\//s/:latest$/:sha-$release_commit/" .env
 test -e hot-server.txt || cp hot-server.example.txt hot-server.txt
 ```
 
@@ -52,9 +54,8 @@ test -e hot-server.txt || cp hot-server.example.txt hot-server.txt
 
 | 辨識方式 | 建置與設定 |
 |---|---|
-| V3 預設 Qwen | 在專案根目錄執行 `docker build -f docker/server/Dockerfile -t capswriter-server:v3-local .`，將 `.env` 的 `CAPSWRITER_SERVER_IMAGE` 設為 `capswriter-server:v3-local`。預設 Compose 可在 CPU 主機啟動。 |
-| V3 Musci Q8_0，使用 NVIDIA GPU | 先依上列建立基底映像，再依指南建置 CUDA 版本、啟用 NVIDIA 裝置並指定 `cuda` 後端。可加 `CAPSWRITER_MODEL_IDLE_UNLOAD_SECONDS=300`，閒置五分鐘後釋放模型；預設 `0` 常駐。[Musci CUDA 完整設定](qwen-gguf-override.md#在-nvidia-執行-musci) |
-| 正式發行版 | 使用對應發行版本的 Compose 和 `.env.example`，沿用發布的映像。[版本選擇](versioning.md) |
+| 官方 Qwen3-ASR | 使用上方指定的正式伺服器映像即可。預設 Compose 可在 CPU 上執行。GPU 加速請依[裝置部署指南](deployment.md)設定。 |
+| Musci Q8_0，使用 NVIDIA GPU | 以正式伺服器映像為基底建置 CUDA 版本，啟用 NVIDIA 裝置並指定 `cuda` 後端。可設 `CAPSWRITER_MODEL_IDLE_UNLOAD_SECONDS=300` 在閒置五分鐘後釋放模型記憶體，預設 `0` 讓模型常駐。[Musci CUDA 完整設定](qwen-gguf-override.md#在-nvidia-執行-musci) |
 
 若要使用瀏覽器或 CLI，先完成下一節的 HTTP 設定，再啟動服務：
 
@@ -81,10 +82,10 @@ CAPSWRITER_WEB_API_BASE=http://127.0.0.1:6017
 
 ### 使用瀏覽器
 
-測試 V3 Web 時，在 `.env` 設定 `CAPSWRITER_WEB_IMAGE=capswriter-web:v3-local`。從專案根目錄建置並啟動：
+使用部署伺服器時已指定的 Web 映像，在專案根目錄執行以下指令。
 
 ```bash
-docker compose --profile web build capswriter-web
+docker compose --profile web pull capswriter-web
 docker compose --profile web up -d capswriter-web
 ```
 

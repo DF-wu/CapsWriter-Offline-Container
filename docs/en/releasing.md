@@ -1,4 +1,4 @@
-# Releasing fork v2
+# Publishing a fork release
 
 > [Documentation home](README.md) · [繁體中文](../zh-TW/releasing.md) · English
 
@@ -12,9 +12,10 @@ gates, builds the Windows packages from that exact commit and assembles a
 | Asset | Platform | Who it is for |
 |---|---|---|
 | `CapsWriter-Offline-Client-windows-x86_64.zip` | Windows 10/11 x64 | Desktop client that connects to a remote or container server |
-| `CapsWriter-Offline-windows-x86_64.zip` | Windows 10/11 x64 | Server and client on one offline machine |
+| `CapsWriter-Offline-windows-x86_64.zip` | Windows 10/11 x64 | Server and client on one PC (install the model and runtime for offline use) |
 | `CapsWriter-Offline-source.zip` | Any | `git archive` of the tagged commit |
 | `SHA256SUMS` | Any | Checksums of the three ZIPs |
+| `VALIDATION.md` | Any | Maintainer verification of the release artifacts, image references, test scenarios and coverage limits |
 | Container images (not release files) | linux/amd64 | `ghcr.io/df-wu/capswriter-offline-server` and `-web`, published by the image workflows on every `master` push; Linux servers deploy these with [Compose](../compose.md) |
 
 There is deliberately no Windows server-only ZIP (the full package covers it) and
@@ -46,8 +47,8 @@ asset change after publication.
 2. Tag the merge commit and push the tag:
 
    ```bash
-   git tag -a fork-v2.3.0 -m "fork-v2.3.0" <master-commit>
-   git push origin fork-v2.3.0
+   git tag -a fork-v3.0.0 -m "fork-v3.0.0" <master-commit>
+   git push origin fork-v3.0.0
    ```
 
 3. Wait for the `release` workflow. To rebuild an existing tag's draft (for

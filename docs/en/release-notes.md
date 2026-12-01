@@ -2,7 +2,36 @@
 
 > [Documentation home](README.md) · [繁體中文](../zh-TW/release-notes.md) · [Getting started](getting-started.md)
 
-Upgrading from a released V2 build to the V3 preview? Follow the [V2 → V3 migration guide](migration-v2-to-v3.md).
+## fork-v3.0.0 — stable release
+
+V3 adds a four-second practice dictation, recovery from the Windows tray, and a choice of official or community Qwen3-ASR weights. **Before starting V3 against a V2 deployment, preserve the original program folder and model volume.** The V3 Docker server removes superseded managed weights when it prepares the selected model. [V2 → V3 migration and rollback](migration-v2-to-v3.md) · [Release downloads](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v3.0.0)
+
+### Choose a download
+
+| Where recognition runs | What to install |
+|---|---|
+| Another machine | `CapsWriter-Offline-Client-windows-x86_64.zip` on your Windows 10/11 x64 desktop. Enter the server's WebSocket host and port, normally `6016`. |
+| This Windows PC | `CapsWriter-Offline-windows-x86_64.zip` contains the client and server. Install the selected model and the matching Windows runtime before starting the server. [Windows setup](desktop-portability.md#prepare-a-downloaded-windows-package) |
+| A Linux server or NAS | Use the tagged Compose file and the `linux/amd64` server image digest listed in the release. The optional Web image serves the browser console. [Deployment](deployment.md) |
+
+The release includes a source archive (`CapsWriter-Offline-source.zip`), `SHA256SUMS` and the test record (`VALIDATION.md`). In PowerShell, run `Get-FileHash .\CapsWriter-Offline-Client-windows-x86_64.zip -Algorithm SHA256` with your download’s filename and compare the result with its entry in `SHA256SUMS`. [First dictation](getting-started.md) · [V3 system architecture](architecture.md)
+
+### Changes since fork-v2.2.0
+
+- **Desktop dictation.** Test the microphone locally with optional playback, then try four seconds of speech against your server. Rapid key presses keep recordings separate. A disconnect or input overflow stops an incomplete take. On Windows, if focus moves before delivery, open **Recent transcripts** in the tray to review, edit and copy a result. It holds up to ten dictations per session. [Desktop acceptance scenarios](v3-readiness.md)
+- **Settings and corrections.** The portable `user/` directory stores Python overrides, personal hotwords and LLM roles across upgrades. The tray opens the active hotword file. Phonetic corrections and custom replacement rules have independent switches. File transcription preserves an existing sibling `.txt` when TXT output is disabled. [User settings](user-config.md) · [Usage guide](usage.md)
+- **Web and terminal clients.** The Web Console can download an edited UTF-8 TXT while retaining the original response, including subtitle timing or JSON. The bilingual TUI settings editor opens with **F2** and distinguishes running values, environment overrides and changes for the next restart. [Web Console](web-console.md) · [TUI](tui.md)
+- **Recognition and evaluation.** The server avoids repeatedly copying accumulated audio, finalizes streams with an empty or short tail, and includes the tail in the reported duration. The evaluation tool compares engines on the same recordings and reports mixed-language accuracy, latency, missed speech and false activations on silence. [ASR evaluation](asr-benchmark.md)
+
+### Model selection and upgrade
+
+1. **Select a supported engine.** Official Qwen3-ASR is the default. For Docker, use `CAPSWRITER_MODEL_TYPE=qwen_asr` and leave `CAPSWRITER_QWEN_GGUF_SOURCE` and `CAPSWRITER_QWEN_GGUF_SHA256` empty. Fun-ASR-Nano uses `fun_asr_nano`. V3 retires SenseVoice and Paraformer. Update the V3 copy of any saved `model_type` as well as explicit overrides. For mixed Mandarin and English, use automatic detection on the desktop or omit the HTTP language hint. [Migration checks](migration-v2-to-v3.md)
+2. **Separate V2 and V3 storage.** Use a new Windows folder and import loose V2 settings from the intact old installation. Give Docker a separate model volume. V3 keeps one set of managed ASR weights there, reuses verified matching bytes and parks an inactive user-supplied `custom.gguf` in the imports volume. A switch removes old weights before downloading the replacement. After an interrupted switch, restore connectivity and restart with the same selection. Offline startup needs the selected weights and runtime. [Storage and bootstrap](deployment.md)
+3. **Choose GPU residency if needed.** The pinned Musci full-audio GGUF downloads are 1.49 GB (Q4_K) and 2.51 GB (Q8_0). On NVIDIA, build the Musci CUDA image from the tagged source, grant GPU access and set `CAPSWRITER_QWEN_GGUF_BACKEND=cuda`. The default `CAPSWRITER_MODEL_IDLE_UNLOAD_SECONDS=0` keeps the model resident. A positive value sets the idle interval in seconds. The next request reloads the model. [Musci CUDA and GPU configuration](qwen-gguf-override.md)
+
+**Measured on Evergarden.** On an RTX 3080, Musci Q8_0 freed 3,796 MiB after the idle interval. For one 4.03-second Mandarin–English recording with automatic language detection, median request time was 0.20 seconds with the model resident and 1.45 seconds for the first request after unloading. A fresh container reached `/ready` in 3.80 seconds with the model and runtime already cached. A first-time download adds to startup time. [GPU measurements](../reports/evergarden-musci-q8-idle.json)
+
+The migration rehearsal imported settings from all three V2 releases and verified file hashes after Docker rollback. The guide includes target-machine checks for the Windows microphone, tray and foreground text delivery. [Migration rehearsal](migration-v2-to-v3.md) · [Full comparison with V2.2](https://github.com/DF-wu/CapsWriter-Offline-Container/compare/fork-v2.2.0...fork-v3.0.0)
 
 ## fork-v2.2.0 — stable release
 

@@ -10,7 +10,7 @@
 |---|---|
 | 將既有 V2 部署升級至 V3 | [備份、升級、驗收與回復](migration-v2-to-v3.md) |
 | 用 Windows 快捷鍵輸入第一句話 | [選安裝包、試麥克風、確認上屏](getting-started.md#路徑-awindows-desktop) |
-| 在 Linux 或 NAS 架 V3 服務 | [從分支建置容器、確認服務就緒](getting-started.md#路徑-c-linux-container-server) |
+| 在 Linux 或 NAS 架 V3 服務 | [部署正式映像並確認服務就緒](getting-started.md#路徑-c-linux-container-server) |
 | 在 NVIDIA 上辨識中英混說 | [Musci Q8_0、自動語言偵測與閒置卸載](qwen-gguf-override.md#在-nvidia-執行-musci) |
 | 在瀏覽器上傳音檔、校稿和下載 | [連接 Web Console，匯出 TXT 或原始字幕](web-console.md) |
 | 在 Linux X11 桌面使用快捷鍵 | [設定桌面 Client](getting-started.md#路徑-blinux-x11-desktop) |
@@ -54,7 +54,7 @@ Client 使用 WebSocket，一般不需要 HTTP。
 | [升級不覆寫的設定](user-config.md) | Windows 使用者升級時保留設定、熱詞與 LLM 角色 |
 | [疑難排解](troubleshooting.md) | 依 Server-first 診斷順序排查問題 |
 | [驗證與清理](../verification.md) | Contributor 與 release operator |
-| [v1／v2 維護政策](versioning.md) | Maintainer 與規劃升級的使用者 |
+| [版本與維護政策](versioning.md) | Maintainer 與規劃升級的使用者 |
 | [Fork 整合與上游修改點](../architecture.md) | 修改 Server、sidecar 或 routing integration 的 contributor |
 | [目前 fork 狀態](../state-of-fork.md) | 查核 implementation 與 evidence inventory 的 reviewer |
 | [上游同步](../upstream-sync-guide.md) | 合併 upstream 正式變更的 maintainer |

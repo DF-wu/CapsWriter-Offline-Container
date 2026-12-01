@@ -11,7 +11,7 @@ Windows 可將 V3 解壓到另一個資料夾試用；Docker 可先停止 V2，�
 | Docker、Compose 或 Portainer | 備份使用中的設定及儲存空間，選定引擎，再切換服務。[Docker 與 Portainer](#docker-與-portainer) |
 | 使用他人維運的 Web、CLI、TUI 或 SDK 服務 | 沿用維運者提供的位址與憑證，直接做[升級驗收](#升級驗收)。 |
 
-**版本範圍。** V2.2 以 `fork-v2.2.0`（`90f9c66`）為準，這個版本已使用單一 Compose 檔。V2.0、V2.1 的 GPU、Web、模型綁定及設定管理則可能另用附加檔。下文的 V3 指令固定在 PR #30 的 `48aa159`。重現這次升級時，請使用該提交建置的 Windows 套件或容器映像；採用正式發行版時，請使用所選標籤對應的文件、套件與映像 digest。[V2.2 原始碼](https://github.com/DF-wu/CapsWriter-Offline-Container/tree/fork-v2.2.0) · [V2.0、V2.1 發行說明](release-notes.md) · [V3 PR 與 Windows CI 套件](https://github.com/DF-wu/CapsWriter-Offline-Container/pull/30)
+**版本範圍。** V2.2 以 `fork-v2.2.0`（`90f9c66`）為準，這個版本已使用單一 Compose 檔。V2.0、V2.1 的 GPU、Web、模型綁定及設定管理則可能另用附加檔。下文的 V3 指令採用 `fork-v3.0.0` 標籤及其對應映像。Windows 套件與 Linux 映像 digest 均可在發行頁取得。[V2.2 原始碼](https://github.com/DF-wu/CapsWriter-Offline-Container/tree/fork-v2.2.0) · [V3.0.0 正式版](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v3.0.0)
 
 需要立刻切回舊版？[Windows 回復步驟](#windows-回復到-v2) · [Docker 回復步驟](#docker-回復到-v2)
 
@@ -105,23 +105,22 @@ docker cp "$v2_server:/app/settings/." "$backup/settings/"
 
 ### 2. 準備獨立的 V3 專案
 
-選用未使用的專案名稱與新目錄。下例建置固定提交的預設 Server。若使用正式發行的 V3，請改用其固定版本原始碼與相符的映像。
+選用未使用的專案名稱與新目錄。下列指令將伺服器與 Web 的 GHCR 映像固定在 V3.0.0 的正式提交。
 
 ```bash
 v3_project=capswriter-v3-trial
 cd ..
-git clone --branch feat/v3-dictation-reliability https://github.com/DF-wu/CapsWriter-Offline-Container.git CapsWriter-V3
+git clone --branch fork-v3.0.0 --depth 1 https://github.com/DF-wu/CapsWriter-Offline-Container.git CapsWriter-V3
 cd CapsWriter-V3
-git checkout --detach 48aa159c70ab4e3fa9c47becedcaaa9dd2b3f666
 cp .env.example .env
+release_commit=$(git rev-parse HEAD)
+sed -i -E "/^CAPSWRITER_(SERVER|WEB)_IMAGE=ghcr[.]io\/df-wu\//s/:latest$/:sha-$release_commit/" .env
 cp "$backup/hot-server.txt" hot-server.txt
-docker build -f docker/server/Dockerfile -t capswriter-server:v3-48aa159 .
 ```
 
 修改新 `.env` 中對應的欄位。以下選用官方 Qwen，模型卷名稱由 Compose 依專案加上前綴。`v3_project` 要和 V2 不同；如有自訂 bind 或 external volume，也要為 V3 配置獨立來源。V3 預設會另外建立設定卷、日誌卷及保存自備模型的 `capswriter-server-model-imports` 卷。
 
 ```dotenv
-CAPSWRITER_SERVER_IMAGE=capswriter-server:v3-48aa159
 CAPSWRITER_MODELS_SOURCE=capswriter-server-models
 CAPSWRITER_MODEL_TYPE=qwen_asr
 CAPSWRITER_QWEN_GGUF_SOURCE=
@@ -130,7 +129,7 @@ CAPSWRITER_QWEN_GGUF_SHA256=
 
 - **V2.0／2.1 的附加檔。** 把原本的設定搬到 V3 的單一 Compose 檔。依實際裝置啟用 NVIDIA 或 DRI 區塊，Web UI 改用 `web` profile，並套回原有的存取限制。V2.2 已是單一 Compose，直接比對新舊兩份即可。[Compose 與 Portainer 對照](../compose.md)
 - **NVIDIA。** 官方 Qwen 與完整 Musci GGUF 使用不同執行庫。Musci 用 NVIDIA 推論時，建置對應的 CUDA 映像，開放 GPU 裝置，填入選定的 Musci 來源並設 `CAPSWRITER_QWEN_GGUF_BACKEND=cuda`。Tesla P4 的 SM61 選項屬於分檔模型路徑。[Musci CUDA 設定](qwen-gguf-override.md) · [裝置設定](deployment.md)
-- **既有用戶端。** 搬回監聽位址、對外發布位址及連接埠。HTTP 預設關閉；原本有啟用時，請同步恢復 API 金鑰或其檔案掛載、CORS 及 Web 使用的 API 位址，並確認從瀏覽器所在裝置可連上。設定管理必須使用金鑰，請妥善保存。試用 V3 Web 時，建置對應的 Web 映像並在 `.env` 指定它。[Web 建置與連線](getting-started.md)
+- **既有用戶端。** 搬回監聽位址、對外發布位址及連接埠。HTTP 預設關閉；原本有啟用時，請同步恢復 API 金鑰或其檔案掛載、CORS 及 Web 使用的 API 位址，並確認從瀏覽器所在裝置可連上。設定管理必須使用金鑰，請妥善保存。Web 主控台可使用上方指定的正式映像啟動。[Web 設定與連線](getting-started.md)
 - **Portainer。** 保留 V2 Stack 定義及其變數，以新的 Stack 名稱部署 V3。為 V3 配置獨立的資料卷及熱詞檔，以私密方式提供需要的憑證。V3 Stack 只載入新 Compose，移除舊的 additional Compose paths；共用原本的連接埠前先停止 V2 服務。此流程適用 Docker Standalone。[Portainer 操作細節](../compose.md)
 
 先建立容器，保持停止狀態，將實際掛載來源與 V2 清單比對。`/app/models` 及 `/app/settings` 都必須使用 V3 專用儲存空間。若要全新下載，讓第一次啟動可連網即可；要沿用現有權重，請從備份複製到 V3 卷。

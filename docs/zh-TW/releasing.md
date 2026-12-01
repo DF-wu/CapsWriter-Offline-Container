@@ -1,4 +1,4 @@
-# 發布 fork v2
+# 發布 fork 正式版
 
 > [文件首頁](README.md) · 繁體中文 · [English](../en/releasing.md)
 
@@ -11,9 +11,10 @@
 | 附件 | 平台 | 適用對象 |
 |---|---|---|
 | `CapsWriter-Offline-Client-windows-x86_64.zip` | Windows 10/11 x64 | 只裝 Client，連到遠端或 container Server |
-| `CapsWriter-Offline-windows-x86_64.zip` | Windows 10/11 x64 | Server 與 Client 在同一台離線電腦 |
+| `CapsWriter-Offline-windows-x86_64.zip` | Windows 10/11 x64 | Server 與 Client 同機使用（先裝好模型及執行庫即可離線辨識） |
 | `CapsWriter-Offline-source.zip` | 不限 | tag commit 的 `git archive` |
 | `SHA256SUMS` | 不限 | 三個 ZIP 的 checksum |
+| `VALIDATION.md` | 不限 | 維護者核對的發行附件、映像、測試情境與驗證範圍 |
 | Container image（不是 release 附件） | linux/amd64 | `ghcr.io/df-wu/capswriter-offline-server` 與 `-web`，每次推送 `master` 由 image workflow 發布；Linux Server 依 [Compose](../compose.md) 部署 |
 
 刻意不提供 Windows 僅 Server 的 ZIP（完整版已涵蓋），也不提供 Linux tarball
@@ -42,8 +43,8 @@ Immutable releases**：公開後 GitHub 會拒絕任何附件變更。
 2. 在 merge commit 上打 tag 並推送：
 
    ```bash
-   git tag -a fork-v2.3.0 -m "fork-v2.3.0" <master-commit>
-   git push origin fork-v2.3.0
+   git tag -a fork-v3.0.0 -m "fork-v3.0.0" <master-commit>
+   git push origin fork-v3.0.0
    ```
 
 3. 等 `release` workflow 完成。要重建既有 tag 的 draft（例如 runner 偶發失敗），

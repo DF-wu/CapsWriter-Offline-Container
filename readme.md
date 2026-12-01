@@ -16,9 +16,9 @@ English · [繁體中文](README.zh-TW.md)
 
 </div>
 
-**Try V3** · [Dictate on Windows](docs/en/getting-started.md#path-a-windows-desktop) · [Run a Linux server](docs/en/getting-started.md#path-c-linux-container-server) · [Use Musci on NVIDIA](docs/en/qwen-gguf-override.md#run-musci-on-nvidia)
+**Get started with V3** · [Dictate on Windows](docs/en/getting-started.md#path-a-windows-desktop) · [Run a Linux server](docs/en/getting-started.md#path-c-linux-container-server) · [Use Musci on NVIDIA](docs/en/qwen-gguf-override.md#run-musci-on-nvidia)
 
-The V3 preview comes from the [PR branch](https://github.com/DF-wu/CapsWriter-Offline-Container/pull/30). For the published Windows package, use [fork-v2.2.0](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v2.2.0). Already running V2? Start with the [V2 → V3 migration guide](docs/en/migration-v2-to-v3.md).
+Download the Windows x64 ZIPs and checksums from the [V3.0.0 release](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v3.0.0). Already running V2? Follow the [V2 → V3 migration guide](docs/en/migration-v2-to-v3.md).
 
 <details>
 <summary>Browse the full README</summary>
@@ -99,7 +99,7 @@ The server exposes two interfaces for different clients:
 ### 1. Download and extract
 
 Download `CapsWriter-Offline-windows-x86_64.zip` from
-[GitHub Releases](https://github.com/DF-wu/CapsWriter-Offline-Container/releases) and
+[V3.0.0 release](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v3.0.0) and
 extract the **whole folder** to a normal path such as `D:\CapsWriter-Offline`. Verify
 it with the attached `SHA256SUMS` if you like.
 
@@ -184,14 +184,14 @@ everything else comes from `user/config_client.py` and then `config_client.py`. 
 
 ## Quick start B: Linux Docker server
 
-For the V3 branch, follow the [source image quick start](docs/en/getting-started.md#path-c-linux-container-server). The commands below use the published server image.
-
 Requirements: `linux/amd64`, Docker Engine with the Compose plugin, and a few GB for models. GPUs are optional.
 
 ```bash
-git clone https://github.com/DF-wu/CapsWriter-Offline-Container.git
+git clone --branch fork-v3.0.0 --depth 1 https://github.com/DF-wu/CapsWriter-Offline-Container.git
 cd CapsWriter-Offline-Container
 cp .env.example .env
+release_commit=$(git rev-parse HEAD)
+sed -i -E "/^CAPSWRITER_(SERVER|WEB)_IMAGE=ghcr[.]io\/df-wu\//s/:latest$/:sha-$release_commit/" .env
 cp hot-server.example.txt hot-server.txt
 docker compose up -d capswriter-server
 docker compose logs -f capswriter-server   # the first start downloads the model
@@ -347,7 +347,7 @@ with `qwen_asr` or `fun_asr_nano` before starting V3. Keep the V2 model volume o
 | Windows users | [Desktop portability](docs/en/desktop-portability.md) · [Daily settings](docs/settings.md) |
 | Server operators | [Deployment](docs/en/deployment.md) · [Support and security](docs/en/support-security.md) · [Troubleshooting](docs/en/troubleshooting.md) |
 | Clients | [Web Console](docs/en/web-console.md) · [CLI](docs/en/cli-client.md) · [TUI](docs/en/tui.md) · [OpenAI-compatible API](docs/en/openai-api.md) |
-| Releases | [Release notes](docs/en/release-notes.md) · [v1/v2 policy](docs/en/versioning.md) · [Verification](docs/verification.md) |
+| Releases | [Release notes](docs/en/release-notes.md) · [Version policy](docs/en/versioning.md) · [Verification](docs/verification.md) |
 | V3 reviewers | [V3 design and readiness](docs/en/v3-readiness.md) |
 | Developers | [Development](docs/development.md) · [V3 system architecture](docs/en/architecture.md) · [Upstream sync](docs/upstream-sync-guide.md) · [Docs home](docs/en/README.md) |
 
@@ -398,18 +398,8 @@ CPU/GPU or Fun-ASR-Nano with a known clip on your own system.
 
 ## Versions, upstream and license
 
-- **fork v2** (`master`) is the actively developed line, tagged `fork-v2.x.y`;
-  **fork v1** is a separate security/compatibility maintenance line. See the
-  [versioning policy](docs/en/versioning.md).
-- Server and Web images are published to GHCR with immutable `sha-<commit>` tags plus
-  SBOM/provenance; `latest` only follows a `master` commit that passed the gates.
-- Source/image workflows share canonical `DF-wu/CapsWriter-Offline-Container`
-  (the old repository name redirects here). Publishing `master` triggers image
-  publication automatically. The separate `myServices` recipe must be pushed to
-  Portainer's tracked branch; its local model-volume fix is not yet deployed.
-- Candidate runtime/package metadata is `2.2.0`; `/health` and `/ready` add
-  `fork_version: "2.2.0"` while retaining upstream `version: "2.6"`. This does not
-  establish a published release. See the [release checklist](docs/releases/fork-v2.2.0.md).
+- The release tag is `fork-v3.0.0`. The HTTP endpoints `/health` and `/ready` report `fork_version: "3.0.0"` alongside the upstream `version: "2.6"`. [Version policy](docs/en/versioning.md)
+- Linux server and Web images use the GHCR tag `sha-<full commit>`. For a reproducible deployment, pin the image digests listed on the [V3.0.0 release](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v3.0.0).
 - This fork is based on [HaujetZhao/CapsWriter-Offline](https://github.com/HaujetZhao/CapsWriter-Offline).
   Models, inference algorithms and the desktop experience come from upstream; the fork
   adds cross-platform deployment, the HTTP API, extra clients, safety limits and the
