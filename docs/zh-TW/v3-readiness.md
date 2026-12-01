@@ -59,6 +59,15 @@ TUI 提供 F2 伺服器設定，可檢視執行值、重啟後的值及環境覆
 
 ## 設計參考與後續實驗
 
+[V3 後續功能評估](../reports/v3-feature-opportunities.md) 列出六個候選功能、開發順序及各自的驗收案例。近期可重現的桌面問題另有下列測試。
+
+| 設定與操作 | 預期結果 |
+|---|---|
+| 把既有的 `meeting.txt` 放在 `meeting.wav` 旁，關閉 `file_save_txt`、開啟 SRT，再轉錄音檔。 | 同名筆記的內容與編碼逐位元保留，仍會產生有時間碼的 SRT。開啟 TXT 輸出時，該路徑用來寫逐字稿。 |
+| 用同一筆麥克風聽寫，依序測試 `hot`（音近替換）與 `hot_rule`（自訂規則）的四種開關組合。 | 只有啟用的替換出現在輸出，最近逐字稿保留原始辨識文字。 |
+
+從專案根目錄執行 `python -m unittest scripts.tests.test_subtitle_review scripts.tests.test_client_review`。整句漏辨與無人聲誤辨的測試資料格式見[辨識評測指南](asr-benchmark.md)。
+
 Windows 首次設定以完成一段試講為目標。日後可從托盤回到同一頁，先單獨測麥克風，
 或用尚未儲存的連線設定試講。辨識結果顯示在視窗內。外部應用程式的焦點與貼上仍需
 另外在桌面驗收。[開始使用](getting-started.md#路徑-awindows-desktop) ·

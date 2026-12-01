@@ -77,3 +77,12 @@ exercise. [Getting started](getting-started.md#path-a-windows-desktop) ·
 | [sherpa-onnx WebSocket modes](https://k2-fsa.github.io/sherpa/onnx/websocket/index.html) · [Qwen3-ASR streaming](https://github.com/QwenLM/Qwen3-ASR#streaming-inference) | Preserve the aligned file path when testing preview engines. Qwen3-ASR's streaming mode requires vLLM and omits aligned timestamps. |
 
 Run product experiments against the same baseline and target hardware. Results should cover Taiwanese Mandarin, mixed English terms, speech beginning immediately after key-down, speech ending at release, long pauses, and long dictation. Record configuration, model, driver and hardware with each result.
+
+The [V3 feature assessment (Traditional Chinese)](../reports/v3-feature-opportunities.md) ranks six opportunities and gives acceptance scenarios. Two desktop regressions can be reproduced from the repository root with `python -m unittest scripts.tests.test_subtitle_review scripts.tests.test_client_review`.
+
+| Scenario | Expected result |
+|---|---|
+| Place an existing `meeting.txt` beside `meeting.wav`, disable `file_save_txt`, enable SRT, and transcribe the audio. | The existing note retains its exact bytes and the server result produces a timed SRT. Enabling TXT output uses that path for the transcript. |
+| Run the same microphone result with all four combinations of phonetic replacement (`hot`) and custom rules (`hot_rule`). | Only the enabled corrections appear in the output. Recent transcripts retain the original ASR text. |
+
+For missed speech and spurious output during silence, see the [ASR evaluation guide](asr-benchmark.md).
