@@ -265,17 +265,23 @@ class AudioCache:
     用于缓存接收到的音频数据，直到达到分段阈值后提交处理。
     """
     def __init__(self):
-        self.chunks: bytes = b''    # 音频数据缓冲
+        self.chunks = bytearray()  # 音频数据缓冲
         self.offset: float = 0.0    # 当前偏移时间（秒）
         self.byte_count: int = 0    # 累计接收字节数
         self.task_id: Optional[str] = None
         self.source: Optional[str] = None
         self.rejected: bool = False
 
-    @property
-    def duration(self) -> float:
-        """缓冲区音频时长（秒）"""
-        return AudioFormat.bytes_to_seconds(len(self.chunks))
+    def append(self, data: bytes) -> None:
+        self.chunks.extend(data)
+        self.byte_count += len(data)
+
+    def take_segment(self, segment_bytes: int, stride_bytes: int) -> bytes:
+        """Copy one segment for the worker while keeping the overlap."""
+        with memoryview(self.chunks) as audio:
+            segment = bytes(audio[:segment_bytes])
+        del self.chunks[:stride_bytes]
+        return segment
 
     @property
     def total_duration(self) -> float:
@@ -284,7 +290,7 @@ class AudioCache:
 
     def reset(self) -> None:
         """重置缓冲区"""
-        self.chunks = b''
+        self.chunks.clear()
         self.offset = 0.0
         self.byte_count = 0
         self.task_id = None
@@ -331,7 +337,7 @@ async def message_handler(websocket, message: dict, cache: AudioCache, app) -> N
         # The decoded bytes were already validated. Reject this chunk, reset
         # ingress state, and enqueue a composite-session cancellation/error;
         # other tasks on this socket and colliding task IDs remain live.
-        cache.chunks = b""
+        cache.chunks.clear()
         cache.offset = 0.0
         cache.byte_count = 0
         cache.rejected = True
@@ -371,20 +377,13 @@ async def message_handler(websocket, message: dict, cache: AudioCache, app) -> N
             command='gpu_boost'
         ), websocket)
 
-    # 从消息中获取分段参数
-    seg_threshold = msg.seg_duration + msg.seg_overlap
-
     try:
         # Base64 was already decoded and float32-alignment checked above.
-        cache.chunks += data
-        cache.byte_count += len(data)
+        cache.append(data)
 
-        segment_bytes = AudioFormat.seconds_to_bytes(
-            msg.seg_duration + msg.seg_overlap
-        )
+        segment_seconds = msg.seg_duration + msg.seg_overlap
+        segment_bytes = AudioFormat.seconds_to_bytes(segment_seconds)
         stride_bytes = AudioFormat.seconds_to_bytes(msg.seg_duration)
-        emitted_segments = 0
-
         if not msg.is_final:
             # 打印状态消息
             if msg.source == 'mic':
@@ -393,37 +392,7 @@ async def message_handler(websocket, message: dict, cache: AudioCache, app) -> N
                 console.print('正在接收音频文件...')
                 logger.info(f"开始接收音频文件，任务ID: {msg.task_id}")
 
-            # 若缓冲已达到分段阈值，将片段作为任务提交
-            while cache.duration >= seg_threshold:
-                emitted_segments += 1
-                if emitted_segments > MAX_SEGMENTS_PER_MESSAGE:
-                    raise InvalidAudioMessage(
-                        "one WebSocket message expands to too many segments"
-                    )
-                segment_data = cache.chunks[:segment_bytes]
-                cache.chunks = cache.chunks[stride_bytes:]
-
-                task = Task(
-                    type=msg.source,
-                    data=segment_data,
-                    offset=cache.offset,
-                    task_id=msg.task_id,
-                    socket_id=socket_id,
-                    overlap=msg.seg_overlap,
-                    is_final=False,
-                    time_start=msg.time_start,
-                    time_submit=time.time(),
-                    context=msg.context,
-                    language=msg.language,
-                )
-                cache.offset += msg.seg_duration
-                await _submit_task(queue_in, task, websocket)
-                logger.debug(
-                    f"提交音频片段，任务ID: {msg.task_id}, "
-                    f"偏移: {cache.offset}s, 缓冲区: {len(cache.chunks)} bytes"
-                )
-
-        else:  # is_final
+        else:
             # 打印状态消息
             if msg.source == 'mic':
                 status_mic.stop()
@@ -431,36 +400,42 @@ async def message_handler(websocket, message: dict, cache: AudioCache, app) -> N
                 print(f'音频文件接收完毕，时长 {cache.total_duration:.2f}s')
                 logger.info(f"音频文件接收完毕，任务ID: {msg.task_id}, 时长: {cache.total_duration:.2f}s")
 
-            # Keep every task at or below the 64-second cross-process ceiling,
-            # including a final cache assembled from unusually sized messages.
-            while len(cache.chunks) > segment_bytes:
-                emitted_segments += 1
-                if emitted_segments > MAX_SEGMENTS_PER_MESSAGE:
-                    raise InvalidAudioMessage(
-                        "one WebSocket message expands to too many segments"
-                    )
-                segment_data = cache.chunks[:segment_bytes]
-                cache.chunks = cache.chunks[stride_bytes:]
-                task = Task(
-                    type=msg.source,
-                    data=segment_data,
-                    offset=cache.offset,
-                    task_id=msg.task_id,
-                    socket_id=socket_id,
-                    overlap=msg.seg_overlap,
-                    is_final=False,
-                    time_start=msg.time_start,
-                    time_submit=time.time(),
-                    context=msg.context,
-                    language=msg.language,
+        # An exact-length final segment can be sent as-is. A non-final
+        # message at the same boundary can start inference immediately.
+        split_at = segment_bytes
+        if msg.is_final or AudioFormat.bytes_to_seconds(segment_bytes) < segment_seconds:
+            split_at += 1
+        emitted_segments = 0
+        while len(cache.chunks) >= split_at:
+            emitted_segments += 1
+            if emitted_segments > MAX_SEGMENTS_PER_MESSAGE:
+                raise InvalidAudioMessage(
+                    "one WebSocket message expands to too many segments"
                 )
-                cache.offset += msg.seg_duration
-                await _submit_task(queue_in, task, websocket)
-
-            # 提交最终片段
             task = Task(
                 type=msg.source,
-                data=cache.chunks,
+                data=cache.take_segment(segment_bytes, stride_bytes),
+                offset=cache.offset,
+                task_id=msg.task_id,
+                socket_id=socket_id,
+                overlap=msg.seg_overlap,
+                is_final=False,
+                time_start=msg.time_start,
+                time_submit=time.time(),
+                context=msg.context,
+                language=msg.language,
+            )
+            cache.offset += msg.seg_duration
+            await _submit_task(queue_in, task, websocket)
+            logger.debug(
+                f"提交音频片段，任务ID: {msg.task_id}, "
+                f"偏移: {cache.offset}s, 缓冲区: {len(cache.chunks)} bytes"
+            )
+
+        if msg.is_final:
+            task = Task(
+                type=msg.source,
+                data=bytes(cache.chunks),
                 offset=cache.offset,
                 task_id=msg.task_id,
                 socket_id=socket_id,
@@ -473,8 +448,6 @@ async def message_handler(websocket, message: dict, cache: AudioCache, app) -> N
             )
             await _submit_task(queue_in, task, websocket)
             logger.debug(f"提交最终片段，任务ID: {msg.task_id}, 数据大小: {len(cache.chunks)} bytes")
-
-            # 重置缓冲区
             cache.reset()
 
     except Exception as e:

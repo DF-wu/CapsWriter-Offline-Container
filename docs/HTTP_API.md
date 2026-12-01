@@ -410,7 +410,7 @@ HTTP API 預設只記錄 task id、時延、音訊大小、格式、語言與文
 | 限制 | 原因 | 影響 |
 |---|---|---|
 | `model` / `temperature` 為占位 | 由 `CAPSWRITER_MODEL_TYPE` 決定模型；無 sampling | OpenAI SDK 寫什麼都不影響 |
-| 語言提示依 backend 支援度生效 | Qwen / FunASR / SenseVoice / Paraformer 支援的語言集合不同 | 不支援的語言會落回該 backend 的預設行為 |
+| 語言提示依 backend 支援度生效 | Qwen3-ASR 與 Fun-ASR-Nano 的支援語言不同 | 不支援的語言會落回該 backend 的預設行為 |
 | 無 streaming（SSE） | OpenAI Whisper API 本身亦無 streaming | 需 streaming 請用 WebSocket |
 | `/v1/audio/translations` 永不實作 | 本地模型不做翻譯 | 客戶端如用 `translate()`，請改 `transcribe()` |
 

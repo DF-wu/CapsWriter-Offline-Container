@@ -228,17 +228,26 @@ def websocket_url(addr: str, port: str | int) -> str:
     return f"ws://{host}:{values['port']}"
 
 
-async def probe_connection(addr: str, port: str | int) -> None:
-    """Verify a WebSocket handshake, without sending any microphone data."""
-    import asyncio
+def server_websocket(addr: str, port: str | int, *, max_size: int = 1024 * 1024):
+    """Open one settings-test connection to the configured dictation endpoint."""
     import inspect
     import websockets
 
+    kwargs = {
+        "open_timeout": 4, "close_timeout": 1, "subprotocols": ["binary"],
+        "max_size": max_size, "max_queue": 4,
+    }
+    if "proxy" in inspect.signature(websockets.connect).parameters:
+        kwargs["proxy"] = None
+    return websockets.connect(websocket_url(addr, port), **kwargs)
+
+
+async def probe_connection(addr: str, port: str | int) -> None:
+    """Verify a WebSocket handshake, without sending any microphone data."""
+    import asyncio
+
     async def connect():
-        kwargs = {"open_timeout": 4, "close_timeout": 1, "subprotocols": ["binary"], "max_size": 1024}
-        if "proxy" in inspect.signature(websockets.connect).parameters:
-            kwargs["proxy"] = None
-        async with websockets.connect(websocket_url(addr, port), **kwargs):
+        async with server_websocket(addr, port, max_size=1024):
             pass
 
     await asyncio.wait_for(connect(), timeout=6)

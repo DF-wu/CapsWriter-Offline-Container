@@ -8,7 +8,7 @@ import threading
 import time
 import unittest
 from collections import OrderedDict, deque
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -195,6 +195,7 @@ def load_task_handler_namespace() -> dict:
         "OrderedDict": OrderedDict,
         "queue": queue,
         "Queue": object,
+        "replace": replace,
         "Result": WorkerResult,
         "TaskPipeline": object,
         "time": time,

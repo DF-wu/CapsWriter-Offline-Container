@@ -94,11 +94,13 @@ explicit rather than attaching every device by default.
 
 ## 模型與儲存
 
-切換 Fun-ASR 不需另一份檔案：
+要改用 Fun-ASR-Nano，在同一份 `.env` 設定：
 
 ```dotenv
 CAPSWRITER_MODEL_TYPE=fun_asr_nano
 ```
+
+重新建立伺服器容器後，模型卷會先移出原模型，再下載 Fun-ASR-Nano。相同設定再次啟動時，只要權重驗證通過就直接沿用。要同時提供兩套模型，請為兩個伺服器各配置自己的模型卷。[模型卷與離線啟動](zh-TW/deployment.md#model-persistence-與-bootstrap-lock) · [Model storage and offline starts](en/deployment.md#model-persistence-and-bootstrap-locking)
 
 預設 `CAPSWRITER_MODELS_SOURCE=capswriter-server-models` 保留既有 named volume。
 若要 host 管理，先建立 writable 目錄，確認 image 的 `appuser` UID／GID，才改成：

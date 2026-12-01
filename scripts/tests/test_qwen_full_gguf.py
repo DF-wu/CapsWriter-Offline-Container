@@ -1,0 +1,153 @@
+"""Regression coverage for the full-audio Qwen3-ASR adapter."""
+from __future__ import annotations
+
+import io
+import importlib.util
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import Mock, patch
+import wave
+
+@unittest.skipUnless(importlib.util.find_spec("numpy"), "NumPy is required for audio tests")
+class FullGGUFEngineTest(unittest.TestCase):
+    def setUp(self):
+        from core.server.engines import qwen_full_gguf as adapter
+
+        self.adapter = adapter
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = tmp.name
+        self.model = Path(root) / "example.gguf"
+        self.runtime = Path(root) / "crispasr"
+        self.model.touch()
+        self.runtime.touch()
+        self.process = Mock()
+        self.process.poll.return_value = None
+        popen = patch.object(adapter.subprocess, "Popen", return_value=self.process)
+        self.popen = popen.start()
+        self.addCleanup(popen.stop)
+        request = patch.object(adapter.QwenFullGGUFEngine, "_request")
+        self.request = request.start()
+        self.addCleanup(request.stop)
+        self.models = {"data": [{
+            "id": str(self.model), "object": "model", "owned_by": "crispasr", "backend": "qwen3",
+        }]}
+        self.request.return_value = self.models
+
+    def make_engine(self, **settings):
+        engine = self.adapter.QwenFullGGUFEngine(self.model, self.runtime, **settings)
+        self.addCleanup(engine.cleanup)
+        return engine
+
+    def test_authenticates_expected_model_before_using_one_persistent_process(self):
+        import numpy as np
+
+        engine = self.make_engine(chunk_size=15, max_tokens=125)
+        self.assertEqual(self.request.call_args.args[:2], ("GET", "/v1/models"))
+        argv = self.popen.call_args.args[0]
+        self.assertIn("--server", argv)
+        self.assertIn("--no-gpu", argv)
+        self.assertEqual(argv[argv.index("--host") + 1], "127.0.0.1")
+        self.assertEqual(argv[argv.index("--lid-backend") + 1], "off")
+        self.assertEqual(self.popen.call_args.kwargs["env"]["CRISPASR_API_KEYS"], engine._api_key)
+        self.assertEqual(self.popen.call_args.kwargs["stderr"], subprocess.DEVNULL)
+        self.assertEqual(self.popen.call_count, 1)
+
+        stream = engine.create_stream()
+        stream.accept_waveform(16_000, np.array([-1.0, 0.0, 0.5], dtype=np.float32))
+        self.request.return_value = {"text": "測試結果"}
+        engine.decode_stream(stream, context="中英聽寫", language="cantonese")
+        self.assertEqual(self.request.call_args.args[:2], ("POST", "/v1/audio/transcriptions"))
+        form = self.request.call_args.kwargs["body"]
+        self.assertIn(b'name="language"\r\n\r\nCantonese\r\n', form)
+        self.assertIn(b'name="context"\r\n\r\n' + "中英聽寫".encode(), form)
+        self.assertIn(b'name="max_tokens"\r\n\r\n125\r\n', form)
+        self.assertIn(b'name="chunk_seconds"\r\n\r\n15\r\n', form)
+        with wave.open(io.BytesIO(form[form.index(b"RIFF"):])) as audio:
+            self.assertEqual((audio.getframerate(), audio.getnchannels(), audio.getsampwidth()), (16000, 1, 2))
+            self.assertEqual(audio.readframes(3), b"\x01\x80\x00\x00\xff\x3f")
+        self.assertEqual(stream.result.text, "測試結果")
+        self.assertEqual(stream.result.duration, 3 / 16_000)
+        engine.decode_stream(stream)
+        self.assertIn(b'name="language"\r\n\r\nauto\r\n', self.request.call_args.kwargs["body"])
+        self.assertEqual(self.popen.call_count, 1)
+
+    def test_failed_request_terminates_runtime_then_next_request_restarts(self):
+        import numpy as np
+
+        engine = self.make_engine()
+        stream = engine.create_stream()
+        stream.accept_waveform(16_000, np.array([0.0], dtype=np.float32))
+        self.request.side_effect = [TimeoutError("internal details"), self.models, {"text": "recovered"}]
+        with self.assertRaisesRegex(RuntimeError, "runtime timed out"):
+            engine.decode_stream(stream)
+        self.process.terminate.assert_called_once()
+        engine.decode_stream(stream)
+        self.assertEqual(stream.result.text, "recovered")
+        self.assertEqual(self.popen.call_count, 2)
+
+    def test_cuda_requires_native_gpu_init_and_keeps_mixed_language_auto(self):
+        import numpy as np
+
+        for suffix in (b"\n", b" (via registry 'CUDA')\n"):
+            with self.subTest(suffix=suffix):
+                self.process.stderr = io.BytesIO(
+                    b"discovery log\ncrispasr_init_gpu_backend: using preferred GPU backend: CUDA0" + suffix
+                )
+                self.request.return_value = self.models
+                with patch.dict(os.environ, {"LD_LIBRARY_PATH": "/split-llama"}):
+                    engine = self.make_engine(backend="cuda")
+                argv = self.popen.call_args.args[0]
+                self.assertNotIn("--no-gpu", argv)
+                self.assertEqual(argv[argv.index("--gpu-backend") + 1], "cuda")
+                self.assertEqual(argv[argv.index("--device") + 1], "0")
+                self.assertEqual(argv[argv.index("--language") + 1], "auto")
+                if self.adapter.sys.platform.startswith("linux"):
+                    paths = self.popen.call_args.kwargs["env"]["LD_LIBRARY_PATH"].split(":")
+                    self.assertEqual(paths[0], str(self.runtime.parent))
+                    self.assertIn("/opt/capswriter/crisp-cuda/nvidia/cublas/lib", paths)
+                    self.assertNotIn("/split-llama", paths)
+                stream = engine.create_stream()
+                stream.accept_waveform(16000, np.array([0.1], dtype=np.float32))
+                self.request.return_value = {"text": "測試 CUDA"}
+                engine.decode_stream(stream)
+                self.assertIn(b'name="language"\r\n\r\nauto\r\n', self.request.call_args.kwargs["body"])
+                self.assertEqual(stream.result.text, "測試 CUDA")
+                engine.cleanup()
+
+    def test_cuda_rejects_discovery_or_fallback_and_reaps_process(self):
+        # Device discovery can succeed while the backend itself falls back to CPU.
+        self.process.stderr = io.BytesIO(
+            b"ggml_cuda_init: found 1 CUDA devices\nwarning: using preferred GPU backend: CUDA0\n"
+        )
+        with self.assertRaisesRegex(RuntimeError, "did not initialize CUDA0"):
+            self.make_engine(backend="cuda", startup_timeout=0.3)
+        self.process.terminate.assert_called_once()
+        self.process.wait.assert_called_once()
+
+    def test_unexpected_model_stops_process_before_transmitting_audio(self):
+        self.request.return_value = {"data": [{"id": "different.gguf", "backend": "qwen3"}]}
+        with self.assertRaisesRegex(RuntimeError, "unexpected Qwen3-ASR model"):
+            self.make_engine()
+        self.process.terminate.assert_called_once()
+        self.request.assert_called_once()
+
+    def test_stream_validates_audio_and_cleanup_is_idempotent(self):
+        import numpy as np
+
+        engine = self.make_engine()
+        stream = engine.create_stream()
+        with self.assertRaisesRegex(ValueError, "16 kHz mono"):
+            stream.accept_waveform(48_000, np.array([0.0], dtype=np.float32))
+        engine.cleanup()
+        engine.cleanup()
+        self.process.terminate.assert_called_once()
+        with self.assertRaisesRegex(RuntimeError, "runtime is closed"):
+            engine.decode_stream(stream)
+
+
+if __name__ == "__main__":
+    unittest.main()

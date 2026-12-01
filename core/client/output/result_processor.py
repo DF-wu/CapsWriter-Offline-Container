@@ -15,8 +15,8 @@ from config_client import ClientConfig as Config
 from core.client.state import console, websocket_is_closed
 from core.protocol import RecognitionMessage
 
-from core.client.output.text_output import TextOutput
-from core.tools.window_detector import get_active_window_info
+from core.client.output.text_output import OutputTarget, TextOutput, target_output
+from core.tools.window_detector import get_active_window_info, get_foreground_window_identity
 import keyboard
 from . import logger
 
@@ -42,11 +42,15 @@ def _estimate_tokens(text: str) -> int:
     return int(chinese_chars / 1.5 + other_chars / 4)
 
 
-async def _auto_enter(delay: float) -> None:
-    """延迟发送回车键"""
+async def _auto_enter(delay: float, window: tuple[int, int] | None) -> None:
+    """Send Enter only while the output window still has focus."""
     await asyncio.sleep(delay)
-    keyboard.press_and_release('enter')
-    logger.debug(f"自动回车已发送 (延迟 {delay}s)")
+    if window is not None and get_foreground_window_identity() != window:
+        return
+    try:
+        keyboard.press_and_release('enter')
+    except Exception:
+        logger.warning("自動回車失敗", exc_info=True)
 
 
 class ResultProcessor:
@@ -73,6 +77,7 @@ class ResultProcessor:
         self._stopped_event = asyncio.Event()
         self._run_task = None
         self._receive_task = None
+        self._auto_enter_task = None
         self._loop = asyncio.get_running_loop()  # 保存事件循环引用
 
     @property
@@ -141,7 +146,7 @@ class ResultProcessor:
             polished_text = polished_text[:max_display_length] + '...'
 
         role_label = f'[{role_name}]' if role_name else ''
-        result_text = f'[green]{polished_text}[/green]' if processed else polished_text
+        result_text = polished_text
 
         if token_count == 0 and polished_text:
             token_count = _estimate_tokens(polished_text)
@@ -213,9 +218,15 @@ class ResultProcessor:
                 if not self._exit_event.is_set():
                     raise
         finally:
+            self._cancel_auto_enter()
             self._run_task = None
             self._stopped_event.set()
             
+
+    def _cancel_auto_enter(self) -> None:
+        if self._auto_enter_task is not None:
+            self._auto_enter_task.cancel()
+            self._auto_enter_task = None
 
     async def _handle_message(self, message: Optional[RecognitionMessage]) -> None:
         """处理接收到的消息"""
@@ -240,6 +251,10 @@ class ResultProcessor:
         if not message.is_final:
             return
 
+        self._cancel_auto_enter()
+        capture_window = self.state.pop_output_target(message.task_id)
+        entry_number = self.state.transcripts.begin(original_text)
+
         # 繁体转换
         if Config.traditional_convert:
             try:
@@ -257,7 +272,8 @@ class ResultProcessor:
         text = TextOutput.strip_punc(text)
 
         # 3. 正则替换
-        text = self.hotword.get_rule_corrector().substitute(text)
+        if Config.hot_rule:
+            text = self.hotword.get_rule_corrector().substitute(text)
         hotword_elapsed = time.monotonic() - hotword_start
 
         # 保存最近一次识别结果
@@ -269,11 +285,11 @@ class ResultProcessor:
 
         # 先显示原始识别结果
         original_text_stripped = TextOutput.strip_punc(original_text)
-        console.print(f'    识别结果：[green]{original_text_stripped}')
+        console.print(f'    识别结果：{original_text_stripped}', style="green", markup=False)
 
         # 如果发生了热词替换，显示替换后的结果
         if original_text_stripped != text:
-            console.print(f'    热词替换：[cyan]{text}')
+            console.print(f'    热词替换：{text}', style="cyan", markup=False)
             logger.debug(f"热词替换后: {text[:50]}{'...' if len(text) > 50 else ''}")
 
         # 热词匹配情况
@@ -283,8 +299,8 @@ class ResultProcessor:
         # 1. 显示完全匹配/已替换的热词
         if matched_hotwords and Config.hot:
             # 提取热词文本 (现为 (原词, 热词, 分数))
-            replaced_info = [f"{origin}->[green4]{hw}[/]" for origin, hw, score in matched_hotwords]
-            console.print(f'    完全匹配：{", ".join(replaced_info)}')
+            replaced_info = [f"{origin}->{hw}" for origin, hw, _score in matched_hotwords]
+            console.print(f'    完全匹配：{", ".join(replaced_info)}', markup=False)
 
         # 2. 潜在热词记录到 log
         if potential_hotwords and Config.hot:
@@ -302,23 +318,47 @@ class ResultProcessor:
             paste = True
             logger.debug(f"检测到兼容性应用: {process_name}，使用粘贴模式")
 
-        # 自动回车检测
-        for app, delay in Config.enter_apps:
-            if app.lower() == process_name.lower():
-                asyncio.create_task(_auto_enter(delay))
-
-        # LLM 处理和输出
+        output_target = OutputTarget(capture_window)
         llm_result = None
-        if Config.llm_enabled:
-            llm_result = await self.app.llm.process_and_output(
-                text,
-                paste=paste,
-                matched_hotwords=potential_hotwords  # 传递上下文热词给 LLM
-            )
+        recovery = None
+        try:
+            with target_output(output_target):
+                if Config.llm_enabled and text.strip() and output_target.allows_input():
+                    llm_result = await self.app.llm.process_and_output(
+                        text, paste=paste, matched_hotwords=potential_hotwords
+                    )
+                elif text.strip():
+                    await self.output.output(text, paste=paste)
+                    if output_target.emitted:
+                        self.state.set_output_text(text)
+                    broadcast_output_udp(text)
+        except Exception:
+            recovery = "自動輸入失敗"
+            logger.warning(recovery, exc_info=True)
+
+        if output_target.blocked:
+            recovery = "無法確認原目標視窗"
+        interrupted = llm_result and llm_result.processed and self.app.llm.monitor.should_stop()
+        result = llm_result.result if llm_result and llm_result.result else text
+        if recovery:
+            status = recovery
+        elif interrupted:
+            status = "輸出已中斷"
+        elif output_target.emitted:
+            status = "已傳送輸入指令"
         else:
-            await self.output.output(text, paste=paste)
-            self.state.set_output_text(text)
-            broadcast_output_udp(text)
+            status = "未傳送輸入指令"
+        self.state.transcripts.finish(entry_number, result, status)
+        if recovery:
+            message_text = f"{recovery}，請核對目標文字，並從系統匣的「最近逐字稿」取回結果。"
+            console.print(message_text)
+            logger.info(message_text)
+
+        if output_target.emitted and not recovery and not interrupted:
+            for app, delay in Config.enter_apps:
+                if app.lower() == process_name.lower():
+                    self._auto_enter_task = asyncio.create_task(_auto_enter(delay, capture_window))
+                    break
 
         # 保存录音与写入 md 文件
         file_audio = None
@@ -335,7 +375,7 @@ class ResultProcessor:
 
         # LLM 结果显示和保存
         if Config.llm_enabled and llm_result and llm_result.processed:
-            console.print(self._format_llm_result(llm_result))
+            console.print(self._format_llm_result(llm_result), markup=False)
             write_llm_md(
                 llm_result.input_text,
                 llm_result.result,

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 import unittest
 from pathlib import Path
@@ -14,6 +15,22 @@ ENTRYPOINT = ROOT / "docker/server/entrypoint.sh"
 class EntrypointTest(unittest.TestCase):
     def test_entrypoint_shell_syntax_is_valid(self) -> None:
         subprocess.run(["sh", "-n", ENTRYPOINT.as_posix()], check=True)
+
+    def test_full_gguf_selector_and_forced_cpu_conflict(self) -> None:
+        for backend, hardware, expected_code, expected_log in (
+            ("cpu", "gpu", 0, "CrispASR CPU backend"),
+            (" CUDA ", " CPU ", 2, "conflicts with CPU-only"),
+            ("vulkan", "auto", 2, "must be cpu or cuda"),
+        ):
+            with self.subTest(backend=backend, hardware=hardware):
+                result = subprocess.run(
+                    ["sh", str(ENTRYPOINT), "true"], capture_output=True, text=True, check=False,
+                    cwd=ROOT, env={"PATH": os.environ["PATH"],
+                         "CAPSWRITER_MODEL_TYPE": " QWEN_ASR ", "CAPSWRITER_QWEN_GGUF_SOURCE": "musci-q4_k",
+                         "CAPSWRITER_QWEN_GGUF_BACKEND": backend, "CAPSWRITER_INFERENCE_HARDWARE": hardware},
+                )
+                self.assertEqual(result.returncode, expected_code)
+                self.assertIn(expected_log, result.stdout + result.stderr)
 
     def test_qwen_cpu_presets_force_cpu_backend(self) -> None:
         script = ENTRYPOINT.read_text(encoding="utf-8")

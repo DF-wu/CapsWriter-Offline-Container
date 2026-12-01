@@ -97,12 +97,10 @@ other injected settings when migrating from older multi-file configurations.
 
 - The worker ensures boost before HTTP, desktop-file and microphone inference.
   Forced CPU, `cpu_only`, and entrypoint full-CPU fallback skip clock commands.
-  After loading, the worker checks actual ONNX session providers for SenseVoice,
-  Qwen and Fun-ASR: CPU-only sessions skip boost when no GPU decoder is selected;
-  either GPU session preserves eligibility, including `low_vram_gpu`.
-  The current GGUF binding does not expose actual offloaded layers, and Sherpa
-  does not expose its internal sessions. Those components use their loaded
-  instance configuration; silent native fallback cannot be certified here.
+  After loading, the worker checks actual ONNX session providers for Qwen3-ASR
+  and Fun-ASR-Nano. CPU-only sessions skip boost when no GPU decoder is selected.
+  Either GPU session preserves eligibility, including `low_vram_gpu`.
+  For the GGUF decoder, the worker uses the loaded model's GPU configuration.
   The existing early microphone hint remains, and activity is refreshed after
   inference so long tasks do not immediately expire the idle window.
 - Idle expiry and normal worker shutdown attempt to reset the selected device.

@@ -114,12 +114,4 @@ class ResultHandler:
 
             srt_from_txt.generate_srt_file(words, text_lines, srt_filename)
         
-        # 5. 清理中间生成的 txt
-        if not Config.file_save_txt and txt_filename.exists():
-            try:
-                txt_filename.unlink()
-                logger.debug(f"清理中间 TXT 文件: {txt_filename}")
-            except Exception as e:
-                logger.warning(f"清理中间 TXT 文件失败: {e}")
-                
         return text_display

@@ -11,6 +11,8 @@ ROOT = Path(__file__).resolve().parents[2]
 PAIRED_RELEASE_DOCS = (
     "README.md",
     "server-and-clients.md",
+    "architecture.md",
+    "migration-v2-to-v3.md",
     "getting-started.md",
     "deployment.md",
     "web-console.md",
@@ -78,6 +80,8 @@ class DocumentationTest(unittest.TestCase):
         expected = {
             "readme.md": (
                 "docs/en/README.md",
+                "docs/en/architecture.md",
+                "docs/en/migration-v2-to-v3.md",
                 "docs/en/getting-started.md",
                 "docs/en/deployment.md",
                 "docs/en/troubleshooting.md",
@@ -89,6 +93,8 @@ class DocumentationTest(unittest.TestCase):
             ),
             "README.zh-TW.md": (
                 "docs/zh-TW/README.md",
+                "docs/zh-TW/architecture.md",
+                "docs/zh-TW/migration-v2-to-v3.md",
                 "docs/zh-TW/getting-started.md",
                 "docs/zh-TW/deployment.md",
                 "docs/zh-TW/troubleshooting.md",

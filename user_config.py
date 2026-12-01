@@ -47,7 +47,7 @@ TEMPLATE_EXAMPLES = {
         "#     paste_apps = ['WeiXin.exe', 'Telegram.exe', 'Code.exe']",
     ),
     "config_server.py": (
-        "#     model_type = 'sensevoice'",
+        "#     model_type = 'fun_asr_nano'",
         "#     enable_tray = False",
     ),
 }

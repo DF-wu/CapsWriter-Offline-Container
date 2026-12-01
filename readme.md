@@ -2,9 +2,9 @@
 
 <img src="docs/assets/logo.png" width="84" alt="CapsWriter icon">
 
-# CapsWriter-Offline v2
+# CapsWriter-Offline
 
-**Hold CapsLock, speak, release — your words are typed. A fully offline voice input tool that can also run as a shared speech-to-text service on your NAS.**
+**Hold CapsLock, speak, and release to type. Run speech recognition on your PC or share a server on your NAS.**
 
 English · [繁體中文](README.zh-TW.md)
 
@@ -16,15 +16,12 @@ English · [繁體中文](README.zh-TW.md)
 
 </div>
 
-Latest published: **[fork-v2.2.0](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v2.2.0)** (2026-11-16) — Windows start at login,
-a smoother settings workflow and the opt-in Tesla P4 runtime; upstream stays v2.6 / `84912d5`.
-See the [release notes](docs/en/release-notes.md).
+**Try V3** · [Dictate on Windows](docs/en/getting-started.md#path-a-windows-desktop) · [Run a Linux server](docs/en/getting-started.md#path-c-linux-container-server) · [Use Musci on NVIDIA](docs/en/qwen-gguf-override.md#run-musci-on-nvidia)
 
-![CapsWriter v2 architecture: desktop, Web, CLI, TUI and OpenAI SDK clients connect to a local CapsWriter Server](docs/assets/overview.svg)
+The V3 preview comes from the [PR branch](https://github.com/DF-wu/CapsWriter-Offline-Container/pull/30). For the published Windows package, use [fork-v2.2.0](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v2.2.0). Already running V2? Start with the [V2 → V3 migration guide](docs/en/migration-v2-to-v3.md).
 
-<sub>Diagrams and screenshots use the Traditional Chinese UI; every label is explained in the text.</sub>
-
-## Contents
+<details>
+<summary>Browse the full README</summary>
 
 - [What it does](#what-it-does)
 - [Two roles: Server and Client](#two-roles-server-and-client)
@@ -38,6 +35,8 @@ See the [release notes](docs/en/release-notes.md).
 - [FAQ](#faq)
 - [Versions, upstream and license](#versions-upstream-and-license)
 - [Star History](#star-history)
+
+</details>
 
 ## What it does
 
@@ -58,6 +57,10 @@ See the [release notes](docs/en/release-notes.md).
 </p>
 
 ## Two roles: Server and Client
+
+![CapsWriter V3 architecture: desktop, Web, CLI, TUI and OpenAI SDK clients connect to a local CapsWriter Server](docs/assets/overview.svg)
+
+<sub>Diagrams and screenshots use the Traditional Chinese UI; every label is explained in the text.</sub>
 
 CapsWriter always consists of two cooperating programs:
 
@@ -181,6 +184,8 @@ everything else comes from `user/config_client.py` and then `config_client.py`. 
 
 ## Quick start B: Linux Docker server
 
+For the V3 branch, follow the [source image quick start](docs/en/getting-started.md#path-c-linux-container-server). The commands below use the published server image.
+
 Requirements: `linux/amd64`, Docker Engine with the Compose plugin, and a few GB for models. GPUs are optional.
 
 ```bash
@@ -192,7 +197,7 @@ docker compose up -d capswriter-server
 docker compose logs -f capswriter-server   # the first start downloads the model
 ```
 
-WebSocket `:6016` is now ready for desktop clients (enter this host's IP in their settings).
+A desktop client on the Docker host can now connect to `127.0.0.1:6016`. For a client on another computer, set `CAPSWRITER_SERVER_PUBLISH_HOST` to the server's LAN IP, recreate the service, and enter that IP in the client's connection settings. [Deployment guide](docs/en/deployment.md)
 
 All deployment options live in **one [`docker-compose.yml`](docker-compose.yml)**.
 Uncomment its NVIDIA or DRI hardware block when needed; model selection, storage
@@ -322,16 +327,17 @@ Tray menu: **Settings**, copy result, diary, context, hotwords, clear memory, re
 
 ## Choosing a model
 
-| Model (`model_type`) | Size | Notes | Docker auto-download |
+| Model (`model_type`) | Model ZIP download | Notes | Docker auto-download |
 |---|---:|---|:---:|
-| **Qwen3-ASR 1.7B** (`qwen_asr`, default) | 1.3–1.8 GB | Most accurate, good with mixed Chinese/English; Vulkan/CUDA acceleration | ✅ |
-| **Fun-ASR-Nano** (`fun_asr_nano`) | ~0.8 GB | Low latency, server hotwords, smooth on CPU | ✅ |
-| SenseVoice (`sensevoice`) | ~0.4 GB | Light, multilingual (zh/en/ja/ko/yue) | manual |
-| Paraformer (`paraformer`) | ~0.5 GB incl. punctuation | Light, Chinese | manual |
+| **Qwen3-ASR 1.7B** (`qwen_asr`, default) | 1.95 GB | Primary engine for mixed-language dictation, with Vulkan/CUDA acceleration | ✅ |
+| **Fun-ASR-Nano** (`fun_asr_nano`) | 0.83 GB | Secondary engine for lower-resource systems and server hotwords | ✅ |
 
-Docker selects with `CAPSWRITER_MODEL_TYPE`; Windows uses `model_type` in
-`config_server.py`. Models come from the
+Docker selects with `CAPSWRITER_MODEL_TYPE`. Windows uses `ServerConfig.model_type` in
+`user/config_server.py`. Models come from the
 [upstream model release](https://github.com/HaujetZhao/CapsWriter-Offline/releases/tag/models).
+
+When upgrading a SenseVoice or Paraformer deployment, replace its model selection
+with `qwen_asr` or `fun_asr_nano` before starting V3. Keep the V2 model volume or a separate backup for rollback. V3 removes superseded managed weights from its active volume.
 
 ## Documentation map
 
@@ -342,7 +348,8 @@ Docker selects with `CAPSWRITER_MODEL_TYPE`; Windows uses `model_type` in
 | Server operators | [Deployment](docs/en/deployment.md) · [Support and security](docs/en/support-security.md) · [Troubleshooting](docs/en/troubleshooting.md) |
 | Clients | [Web Console](docs/en/web-console.md) · [CLI](docs/en/cli-client.md) · [TUI](docs/en/tui.md) · [OpenAI-compatible API](docs/en/openai-api.md) |
 | Releases | [Release notes](docs/en/release-notes.md) · [v1/v2 policy](docs/en/versioning.md) · [Verification](docs/verification.md) |
-| Developers | [Development](docs/development.md) · [Architecture](docs/architecture.md) · [Upstream sync](docs/upstream-sync-guide.md) · [Docs home](docs/en/README.md) |
+| V3 reviewers | [V3 design and readiness](docs/en/v3-readiness.md) |
+| Developers | [Development](docs/development.md) · [V3 system architecture](docs/en/architecture.md) · [Upstream sync](docs/upstream-sync-guide.md) · [Docs home](docs/en/README.md) |
 
 Upstream's own guides for hotwords, LLM roles and file transcription are in
 Simplified Chinese under [`docs/`](docs/).

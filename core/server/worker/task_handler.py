@@ -9,6 +9,7 @@
 """
 
 from collections import OrderedDict, deque
+from dataclasses import replace
 from multiprocessing import Queue
 from multiprocessing.managers import ListProxy
 import queue
@@ -116,6 +117,9 @@ class TaskHandler:
         state: WorkerState,
         *,
         active_inference=None,
+        model_idle_unload_seconds=0,
+        load_models=None,
+        unload_models=None,
     ):
         self.queue_in = queue_in
         self.queue_out = queue_out
@@ -123,9 +127,10 @@ class TaskHandler:
         self.state = state
         self.active_inference = active_inference
 
-        self.recognizer = None
-        self.punc_model = None
-        self.aligner = None
+        self.model_idle_unload_seconds = model_idle_unload_seconds
+        self._load_models = load_models
+        self._unload_models = unload_models
+        self._last_model_activity = 0.0
         self.pipeline = None
 
         self.buffer = TaskBuffer(state)
@@ -133,10 +138,8 @@ class TaskHandler:
 
     def set_engine(self, recognizer, punc_model=None, aligner=None):
         """注入识别引擎实例并初始化管线"""
-        self.recognizer = recognizer
-        self.punc_model = punc_model
-        self.aligner = aligner
         self.pipeline = TaskPipeline(recognizer, punc_model, aligner, self.state)
+        self._last_model_activity = time.monotonic()
 
     def drain_queue(self) -> bool:
         """有界地搬运输入任务。Returns: False = 收到退出信号。"""
@@ -186,8 +189,12 @@ class TaskHandler:
         self.buffer.cleanup_tasks()
 
     def cleanup_engines(self):
-        """闲置资源清理：对齐器卸载 + GPU 加速取消。"""
-        if self.pipeline and self.pipeline.aligner:
+        """Release idle models only after the worker finds both queues empty."""
+        if (self.pipeline is not None and self.model_idle_unload_seconds > 0
+                and time.monotonic() - self._last_model_activity >= self.model_idle_unload_seconds):
+            self._unload_models()
+            logger.info("Worker 已卸载闲置语音识别模型")
+        elif self.pipeline and self.pipeline.aligner:
             self.pipeline.aligner.check_idle()
         self.gpu_boost.check_idle()
 
@@ -220,15 +227,7 @@ class TaskHandler:
 
     def dispatch_task(self, task) -> None:
         """Recheck liveness and expiry immediately before synchronous work."""
-        if task.socket_id not in self.sockets_id:
-            logger.debug(f"跳过断连客户端任务: {task.task_id[:8]}")
-            self.state.sessions.pop((task.socket_id, task.task_id), None)
-            self.buffer.cleanup_tasks()
-            return
-        if self.task_deadline_expired(task):
-            logger.info(f"跳过已超过 HTTP deadline 的任务: {task.task_id[:8]}")
-            self.state.sessions.pop((task.socket_id, task.task_id), None)
-            self.buffer.cleanup_tasks()
+        if self._discard_inactive_task(task):
             return
 
         if task.type == 'cmd':
@@ -236,17 +235,27 @@ class TaskHandler:
         else:
             self.handle_audio_task(task)
 
+    def _discard_inactive_task(self, task) -> bool:
+        if task.socket_id in self.sockets_id and not self.task_deadline_expired(task):
+            return False
+        logger.debug(f"跳过已断连或超过 deadline 的任务: {task.task_id[:8]}")
+        self.state.sessions.pop((task.socket_id, task.task_id), None)
+        self.buffer.cleanup_tasks()
+        return True
+
     def handle_audio_task(self, task):
         """处理音频识别任务。"""
         self.gpu_boost.ensure_boosted()
         # A bounded GPU command can still outlast a client disconnect or HTTP
         # deadline. Publish the native-inference lease only after rechecking.
-        if task.socket_id not in self.sockets_id or self.task_deadline_expired(task):
-            self.state.sessions.pop((task.socket_id, task.task_id), None)
-            self.buffer.cleanup_tasks()
+        if self._discard_inactive_task(task):
             return
         self._mark_inference_active(task)
         try:
+            if self.pipeline is None:
+                self._load_models()
+                if self._discard_inactive_task(task):
+                    return
             result = self.pipeline.process(task)
         except Exception:
             logger.error(
@@ -271,12 +280,21 @@ class TaskHandler:
                 self.buffer.discard_session(task.socket_id, task.task_id)
             return
         finally:
+            self._last_model_activity = time.monotonic()
             self.gpu_boost.record_activity()
             self._clear_inference_active()
 
-        self.queue_out.put(result)
         if result.is_final:
+            self.queue_out.put(result)
             self.state.sessions.pop((task.socket_id, task.task_id), None)
+        else:
+            # multiprocessing.Queue serializes in a feeder thread. Publish a
+            # stable partial before another segment mutates the session result.
+            self.queue_out.put(replace(
+                result,
+                tokens=list(result.tokens),
+                timestamps=list(result.timestamps),
+            ))
 
     def _mark_inference_active(self, task) -> None:
         """Publish an atomic parent-visible lease before native inference."""

@@ -10,6 +10,7 @@
 """
 import asyncio
 import platform
+from collections.abc import Callable
 from contextlib import contextmanager
 import pyclip
 from . import logger
@@ -107,42 +108,114 @@ def save_and_restore_clipboard():
             logger.debug("剪贴板已恢复")
 
 
-async def paste_text(text: str, restore_clipboard: bool = True):
-    """
-    通过模拟 Ctrl+V 粘贴文本
+@contextmanager
+def _open_windows_clipboard():
+    """Lock the clipboard using a hidden window that can own clipboard data."""
+    import win32clipboard
+    import win32gui
 
-    Args:
-        text: 要粘贴的文本
-        restore_clipboard: 粘贴后是否恢复原剪贴板内容
-    """
-    # 保存剪切板
-    original = ''
-    if restore_clipboard:
+    # The built-in STATIC class requires no class registration. A message-only
+    # window (HWND_MESSAGE) stays invisible and cannot take foreground focus.
+    owner = win32gui.CreateWindowEx(0, "STATIC", "", 0, 0, 0, 0, 0, -3, 0, 0, None)
+    try:
+        win32clipboard.OpenClipboard(owner)
         try:
-            original = safe_paste()
-        except:
-            pass
+            yield win32clipboard
+        finally:
+            win32clipboard.CloseClipboard()
+    finally:
+        win32gui.DestroyWindow(owner)
 
-    # 复制要粘贴的文本
-    pyclip.copy(text)
-    logger.debug(f"已复制文本到剪贴板，长度: {len(text)}")
 
-    # 粘贴结果（使用 pynput 模拟 Ctrl+V）
-    keyboard = _get_pynput_keyboard()
-    controller = keyboard.Controller()
-    if platform.system() == 'Darwin':
-        # macOS: Command+V
-        with controller.pressed(keyboard.Key.cmd):
-            controller.tap('v')
+def _replace_windows_text(text: str) -> tuple[str, int] | None:
+    """Replace an empty or text-only clipboard while holding Windows' lock."""
+    import win32con
+
+    text_formats = (
+        win32con.CF_TEXT, win32con.CF_OEMTEXT, win32con.CF_UNICODETEXT, win32con.CF_LOCALE,
+    )
+    with _open_windows_clipboard() as win32clipboard:
+        clipboard_format = win32clipboard.EnumClipboardFormats(0)
+        has_text = clipboard_format != 0
+        # CF_TEXT, CF_OEMTEXT, CF_UNICODETEXT and CF_LOCALE can be synthesized
+        # from a text write. Leave richer formats intact.
+        while clipboard_format:
+            if clipboard_format not in text_formats:
+                return None
+            clipboard_format = win32clipboard.EnumClipboardFormats(clipboard_format)
+
+        unicode_text = win32con.CF_UNICODETEXT
+        original = win32clipboard.GetClipboardData(unicode_text) if has_text else ""
+        win32clipboard.EmptyClipboard()
+        try:
+            win32clipboard.SetClipboardText(text, unicode_text)
+        except Exception:
+            if original:
+                win32clipboard.SetClipboardText(original, unicode_text)
+            raise
+        return original, win32clipboard.GetClipboardSequenceNumber()
+
+
+def _restore_windows_text(original: str, sequence: int) -> None:
+    import win32con
+
+    with _open_windows_clipboard() as win32clipboard:
+        if win32clipboard.GetClipboardSequenceNumber() == sequence:
+            win32clipboard.EmptyClipboard()
+            if original:
+                win32clipboard.SetClipboardText(original, win32con.CF_UNICODETEXT)
+
+
+async def paste_text(
+    text: str,
+    restore_clipboard: bool = True,
+    *,
+    allow_paste: Callable[[], bool] | None = None,
+) -> bool:
+    """Paste text and restore a readable snapshot while our text still owns it."""
+    if not text or (allow_paste is not None and not allow_paste()):
+        return False
+
+    snapshot = None
+    if not restore_clipboard:
+        pyclip.copy(text)
+    elif platform.system() == 'Windows':
+        try:
+            snapshot = _replace_windows_text(text)
+        except Exception:
+            logger.debug("無法取得貼上所需的剪貼簿", exc_info=True)
+        if snapshot is None:
+            return False
     else:
-        # Windows/Linux: Ctrl+V
-        with controller.pressed(keyboard.Key.ctrl):
-            controller.tap('v')
-    
-    logger.debug("已发送粘贴命令 (Ctrl+V)")
+        try:
+            snapshot = pyclip.paste(text=True)
+        except Exception:
+            logger.debug("無法讀取貼上前的剪貼簿", exc_info=True)
+            return False
+        pyclip.copy(text)
 
-    # 还原剪贴板
-    if restore_clipboard and original:
-        await asyncio.sleep(0.1)
-        pyclip.copy(original)
-        logger.debug("剪贴板已恢复")
+    try:
+        keyboard = _get_pynput_keyboard()
+        controller = keyboard.Controller()
+        modifier = keyboard.Key.cmd if platform.system() == 'Darwin' else keyboard.Key.ctrl
+        if allow_paste is not None and not allow_paste():
+            return False
+        if isinstance(snapshot, tuple):
+            import win32clipboard
+
+            if win32clipboard.GetClipboardSequenceNumber() != snapshot[1]:
+                return False
+        with controller.pressed(modifier):
+            controller.tap('v')
+        if snapshot is not None:
+            await asyncio.sleep(0.1)
+        return True
+    finally:
+        if snapshot is not None:
+            try:
+                if isinstance(snapshot, tuple):
+                    _restore_windows_text(*snapshot)
+                elif pyclip.paste(text=True) == text:
+                    pyclip.copy(snapshot)
+            except Exception:
+                logger.debug("無法還原剪貼簿", exc_info=True)

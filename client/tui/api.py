@@ -240,6 +240,7 @@ class CapsWriterApi:
         timeout: float,
         data: dict[str, str] | None = None,
         files: dict[str, tuple[str, Any, str]] | None = None,
+        json_body: dict[str, Any] | None = None,
         allowed_statuses: Iterable[int] = (),
     ) -> tuple[int, bytes, str]:
         allowed = set(allowed_statuses)
@@ -258,6 +259,7 @@ class CapsWriterApi:
                     headers=self._headers(),
                     data=data,
                     files=files,
+                    json=json_body,
                 ) as response:
                     body = await self._bounded_body(
                         response,
@@ -287,12 +289,14 @@ class CapsWriterApi:
         return status, body, content_type
 
     async def _json_endpoint(
-        self, path: str, *, allowed_statuses: Iterable[int] = ()
+        self, path: str, *, allowed_statuses: Iterable[int] = (),
+        method: str = "GET", json_body: dict[str, Any] | None = None,
     ) -> EndpointResult:
         status, body, _content_type = await self._request(
-            "GET",
+            method,
             path,
             timeout=self.diagnostic_timeout,
+            json_body=json_body,
             allowed_statuses=allowed_statuses,
         )
         try:
@@ -311,6 +315,17 @@ class CapsWriterApi:
 
     async def models(self) -> EndpointResult:
         return await self._json_endpoint("/v1/models")
+
+    async def settings(self) -> EndpointResult:
+        return await self._json_endpoint("/v1/settings")
+
+    async def save_settings(
+        self, values: dict[str, Any], revision: str
+    ) -> EndpointResult:
+        return await self._json_endpoint(
+            "/v1/settings", method="PATCH",
+            json_body={"values": values, "revision": revision},
+        )
 
     async def transcribe(
         self,

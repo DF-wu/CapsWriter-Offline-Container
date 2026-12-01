@@ -25,17 +25,14 @@ def process_audio_task(task: Task, result: Result) -> Optional[np.ndarray]:
     # 1. 转换字节流为 float32 采样数组
     samples = np.frombuffer(task.data, dtype=np.float32)
 
-    # 空音频防御：少于 1600 采样点（约 0.1s @16kHz）直接跳过
+    # 非最终片段只报告已推进的时长。终止消息即使很短，也计入尾端时间。
+    duration = len(samples) / task.samplerate
+    segment_end = task.offset + duration
+    if not task.is_final:
+        segment_end -= task.overlap
+    result.duration = max(result.duration, segment_end)
+
+    # 少于 1600 采样点（约 0.1s @16kHz）无需调用模型。
     if len(samples) < 1600:
         return None
-
-    # 2. 计算此片段的时长贡献（秒）
-    # 公式：片段时长 - 重叠部分。如果是最终片段，重叠部分也计入总时长。
-    duration = len(samples) / task.samplerate
-    
-    # 更新累积时长
-    result.duration += duration - task.overlap
-    if task.is_final:
-        result.duration += task.overlap
-        
     return samples

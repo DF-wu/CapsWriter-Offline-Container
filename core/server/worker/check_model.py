@@ -6,12 +6,12 @@
 """
 
 import sys
-from pathlib import Path
-
 from config_server import ServerConfig as Config
 from config_server import ModelPaths, ModelDownloadLinks
 from core.server.state import console
 from core.tools.interactive import pause_on_error
+from fork_server.model_policy import require_supported_model
+from fork_server.qwen_override import crisp_runtime_path, configured_qwen_override
 from . import logger
 
 
@@ -25,8 +25,20 @@ def check_model() -> None:
     Raises:
         SystemExit: 当模型类型不支持或模型文件缺失时退出
     """
-    model_type = Config.model_type.lower()
+    try:
+        model_type = require_supported_model(Config.model_type, "ServerConfig.model_type")
+        override = configured_qwen_override() if model_type == "qwen_asr" else None
+    except ValueError as error:
+        logger.error(str(error))
+        pause_on_error('按回车退出')
+        sys.exit(1)
     logger.debug(f"检查模型文件, 类型: {model_type}")
+
+    if override is not None:
+        if not override.model_path.is_file() or not crisp_runtime_path().is_file():
+            logger.error("Qwen GGUF override files are missing. Run the Linux container entrypoint to prepare them.")
+            sys.exit(1)
+        return
 
     # 根据模型类型确定需要检查的文件
     if model_type == 'fun_asr_nano':
@@ -37,42 +49,13 @@ def check_model() -> None:
             ModelPaths.fun_asr_nano_gguf_llm_decode,
             ModelPaths.fun_asr_nano_gguf_token,
         ]
-    elif model_type == 'sensevoice':
-        model_dir = ModelPaths.sensevoice_dir
-        required_files = [
-            ModelPaths.sensevoice_encoder,
-            ModelPaths.sensevoice_decoder,
-            ModelPaths.sensevoice_tokenizer,
-        ]
-    elif model_type == 'paraformer':
-        model_dir = ModelPaths.paraformer_dir
-        required_files = [
-            ModelPaths.paraformer_model,
-            ModelPaths.paraformer_tokens,
-        ]
-    elif model_type == 'qwen_asr':
+    else:
         model_dir = ModelPaths.qwen3_asr_gguf_dir
         required_files = [
             ModelPaths.qwen3_asr_gguf_encoder_frontend,
             ModelPaths.qwen3_asr_gguf_encoder_backend,
             ModelPaths.qwen3_asr_gguf_llm_decode,
         ]
-    else:
-        error_msg = f"不支持的模型类型: {Config.model_type}"
-        logger.error(error_msg)
-        console.print(f'''
-    [bold red]不支持的模型类型：{Config.model_type}[/bold red]
-
-    请在 config_server.py 中将 ServerConfig.model_type 设置为：
-    - 'fun_asr_nano'
-    - 'sensevoice'
-    - 'paraformer'
-    - 'qwen_asr'
-
-        ''', style='bright_red')
-        pause_on_error('按回车退出')
-        sys.exit(1)
-
     # 检查所有必需的文件
     missing_files = []
     for file_path in required_files:

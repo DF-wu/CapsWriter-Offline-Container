@@ -18,6 +18,23 @@ configure_backend() {
   inference_hardware="${CAPSWRITER_INFERENCE_HARDWARE:-${CAPSWRITER_GPU_MODE:-auto}}"
   model_type="${CAPSWRITER_MODEL_TYPE:-qwen_asr}"
   qwen_preset="${CAPSWRITER_QWEN_PRESET:-default}"
+  if [ "$model_type" = "qwen_asr" ] && [ -n "${CAPSWRITER_QWEN_GGUF_SOURCE:-}" ]; then
+    # The full checkpoint uses its own native runtime. Keep split-model
+    # flags out of its bootstrap/probe path, including split CPU fallback.
+    configure_full_cpu_backend
+    case "${CAPSWRITER_QWEN_GGUF_BACKEND:-cpu}" in
+      cpu) echo "[capswriter] Qwen full GGUF override uses the CrispASR CPU backend" ;;
+      cuda)
+        if [ ! -e /dev/nvidiactl ] || [ ! -f /opt/capswriter/crisp-cuda/nvidia/cublas/lib/libcublas.so.12 ]; then
+          echo "[capswriter] CrispASR CUDA requires GPU access and the Musci CUDA server image" >&2
+          exit 1
+        fi
+        echo "[capswriter] Qwen full GGUF override requests the CrispASR CUDA backend"
+        ;;
+      *) echo "[capswriter] CAPSWRITER_QWEN_GGUF_BACKEND must be cpu or cuda" >&2; exit 1 ;;
+    esac
+    return
+  fi
   requested_backend="${CAPSWRITER_LLAMA_BACKEND:-auto}"
   p4_optimization="$(python -m fork_server.llama_backend)"
   case "$requested_backend" in

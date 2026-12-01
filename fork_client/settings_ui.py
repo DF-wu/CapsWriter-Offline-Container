@@ -10,21 +10,26 @@ import queue
 import subprocess
 import sys
 import threading
+import time
 import tkinter as tk
 from tkinter import messagebox, ttk
 
 from .autostart import Autostart, UNSUPPORTED
 from .devices import device_label, input_device_choices
+from .practice import DiagnosticError, SAMPLE_SECONDS, microphone_sample, replay_sample, transcribe_sample
 from .shortcut_capture import ShortcutCapture
 from user_config import applied_overrides, user_dir
 from .settings import (
     SettingsError, effective_settings, load_overrides, probe_connection,
-    save_overrides, settings_path, update_overrides, validate,
+    save_overrides, settings_path, update_overrides, validate, websocket_url,
 )
 
 
 class SettingsWindow:
-    def __init__(self, root: tk.Tk, config, from_client: bool = False, autostart: Autostart | None = None):
+    def __init__(
+        self, root: tk.Tk, config, from_client: bool = False,
+        autostart: Autostart | None = None, *, first_run: bool = False,
+    ):
         self.root = root
         self.config = config
         self.path = settings_path()
@@ -34,6 +39,9 @@ class SettingsWindow:
         self.restart_requested = False
         self.saved = False
         self.pending = queue.Queue()
+        self.practice_cancel = None
+        self.practice_peak = 0.0
+        self.connection_probe = None
         self.closed = False
         self.widgets = {}
         self.variables = {}
@@ -51,30 +59,37 @@ class SettingsWindow:
             self.read_error = str(exc)
         self.effective = effective_settings(config, self.overrides)
         self.shortcuts = copy.deepcopy(self.effective["shortcuts"])
-        root.title("CapsWriter · 日常設定")
+        root.title("CapsWriter · 首次設定" if first_run else "CapsWriter · 設定")
         root.geometry("820x750")
         root.minsize(720, 660)
         root.protocol("WM_DELETE_WINDOW", self.close)
         root.bind("<Escape>", lambda _event: self.close())
-        root.bind("<Control-s>", lambda _event: self.save())
+        primary_action = self.save_and_close if first_run else self.save
+        root.bind("<Control-s>", lambda _event: primary_action())
         outer = ttk.Frame(root, padding=20)
         outer.pack(fill="both", expand=True)
-        ttk.Label(outer, text="讓說話成為輸入", font=("Microsoft JhengHei UI", 18, "bold")).pack(anchor="w")
-        ttk.Label(outer, text="按住快捷鍵說話 → Server 辨識 → 輸入目前視窗", padding=(0, 8)).pack(anchor="w")
+        ttk.Label(outer, text="CapsWriter 設定", font=("Microsoft JhengHei UI", 18, "bold")).pack(anchor="w")
         self.status = tk.StringVar(value="快捷鍵、麥克風等變更於重新啟動 Client 後生效；開機自動啟動於儲存時立即更新。")
         self.notebook = ttk.Notebook(outer)
         self.notebook.pack(fill="both", expand=True, pady=12)
         self.pages = {}
-        for name in ("連線", "錄音與快捷鍵", "輸出", "啟動與系統", "設定來源"):
+        self.notebook.enable_traversal()
+        for name in ("試講與檢查", "連線", "錄音與快捷鍵", "輸出", "啟動與系統", "設定來源"):
             page = ttk.Frame(self.notebook, padding=16)
             page.columnconfigure(1, weight=1)
             self.notebook.add(page, text=name)
             self.pages[name] = page
+        self.practice_page()
         self.connection_page()
         self.recording_page()
         self.output_page()
         self.system_page()
         self.sources_page()
+        self.notebook.bind("<<NotebookTabChanged>>", self.update_practice_summary)
+        for key in ("addr", "port", "input_device", "language", "context"):
+            self.variables[key].trace_add("write", self.invalidate_practice)
+        for key in ("addr", "port"):
+            self.variables[key].trace_add("write", self.invalidate_connection)
         ttk.Label(outer, textvariable=self.status, wraplength=740).pack(fill="x", pady=(4, 12))
         actions = ttk.Frame(outer)
         actions.pack(fill="x")
@@ -83,14 +98,196 @@ class SettingsWindow:
         if from_client:
             # 由執行中 Client 開啟時，一次完成儲存與重新啟動，不必再回到托盤操作。
             ttk.Button(actions, text="儲存並重新啟動 Client", command=self.save_and_restart).pack(side="right", padx=(0, 8))
-        ttk.Button(actions, text="儲存設定  Ctrl+S", command=self.save).pack(side="right", padx=8)
+        save_label = "儲存並啟動  Ctrl+S" if first_run else "儲存設定  Ctrl+S"
+        ttk.Button(actions, text=save_label, command=primary_action).pack(side="right", padx=8)
         self.poll_after_id = root.after(100, self.poll)
+        root.bind("<Destroy>", self.cancel_pending_work, add="+")
         if self.read_error:
             self.status.set("設定檔有錯誤；修正原檔後重開，或選擇「恢復 Python 設定」。")
             root.after_idle(lambda: messagebox.showerror("設定檔無法讀取", self.read_error, parent=root))
-        elif not self.path.exists():
-            self.status.set("首次使用：填入 Server 的主機名稱或 IP，測試連線，再儲存設定。Windows 不需安裝辨識模型。")
-        self.widgets["addr"].focus_set()
+        elif first_run:
+            self.status.set("可先試講，再儲存設定並啟動 CapsWriter。")
+        self.update_practice_summary()
+        self.practice_button.focus_set()
+
+    def practice_page(self):
+        page = self.pages["試講與檢查"]
+        page.columnconfigure(0, weight=1)
+        page.rowconfigure(6, weight=1)
+        self.practice_summary = tk.StringVar()
+        ttk.Label(page, textvariable=self.practice_summary, wraplength=620, justify="left").grid(
+            row=0, column=0, columnspan=2, sticky="w", pady=(0, 10),
+        )
+        links = ttk.Frame(page)
+        links.grid(row=1, column=0, columnspan=2, sticky="w", pady=(0, 14))
+        for label, tab in (("設定伺服器", "連線"), ("選擇麥克風與快捷鍵", "錄音與快捷鍵"), ("調整上屏格式", "輸出")):
+            ttk.Button(links, text=label, command=lambda name=tab: self.notebook.select(self.pages[name])).pack(
+                side="left", padx=(0, 8),
+            )
+        ttk.Label(
+            page, text="按下試講後，請說「這是 CapsWriter 的語音輸入測試」。會以目前畫面上的設定將四秒錄音送至上述伺服器。",
+            wraplength=620, justify="left",
+        ).grid(row=2, column=0, columnspan=2, sticky="w")
+        actions = ttk.Frame(page)
+        actions.grid(row=3, column=0, columnspan=2, sticky="w", pady=8)
+        self.practice_button = ttk.Button(actions, text="開始試講（4 秒）", command=self.start_practice)
+        self.practice_button.pack(side="left", padx=(0, 8))
+        self.microphone_button = ttk.Button(
+            actions, text="只測麥克風", command=lambda: self.start_practice(microphone_only=True),
+        )
+        self.microphone_button.pack(side="left", padx=(0, 8))
+        self.practice_stop = ttk.Button(actions, text="停止", command=self.stop_practice, state="disabled")
+        self.practice_stop.pack(side="left")
+        self.replay_microphone = tk.BooleanVar(value=False)
+        self.replay_check = ttk.Checkbutton(
+            actions, text="只測麥克風時在本機回放", variable=self.replay_microphone,
+        )
+        self.replay_check.pack(side="left", padx=8)
+        ttk.Label(page, text="麥克風音量").grid(row=4, column=0, sticky="w")
+        self.practice_level = tk.DoubleVar()
+        ttk.Progressbar(page, variable=self.practice_level, maximum=100).grid(
+            row=5, column=0, columnspan=2, sticky="ew", pady=(2, 10),
+        )
+        result = ttk.LabelFrame(page, text="試講結果", padding=8)
+        result.grid(row=6, column=0, columnspan=2, sticky="nsew")
+        controls = ttk.Frame(result)
+        controls.pack(side="bottom", fill="x", pady=(6, 0))
+        ttk.Button(controls, text="複製試講結果", command=self.copy_practice_result).pack(side="right")
+        scrollbar = ttk.Scrollbar(result)
+        scrollbar.pack(side="right", fill="y")
+        self.practice_text = tk.Text(result, height=4, width=40, wrap="word", yscrollcommand=scrollbar.set)
+        self.practice_text.pack(side="left", fill="both", expand=True)
+        scrollbar.configure(command=self.practice_text.yview)
+        self.practice_status = tk.StringVar(value="試講結果會直接顯示於此，可編輯或選取複製。")
+        ttk.Label(page, textvariable=self.practice_status, wraplength=620, justify="left").grid(
+            row=7, column=0, columnspan=2, sticky="w", pady=(8, 0),
+        )
+
+    def copy_practice_result(self):
+        text = self.practice_text.get("1.0", "end-1c")
+        if text:
+            self.root.clipboard_clear()
+            self.root.clipboard_append(text)
+            self.practice_status.set("已複製試講結果。")
+
+    def update_practice_summary(self, _event=None):
+        host = self.variables["addr"].get().strip()
+        port = self.variables["port"].get().strip()
+        microphone = self.variables["input_device"].get().strip() or "系統預設麥克風"
+        shortcut = next((item for item in self.shortcuts if item["enabled"]), None)
+        if shortcut is None:
+            instructions = "請啟用至少一個聽寫快捷鍵。"
+        else:
+            label = {"caps_lock": "Caps Lock", "x1": "滑鼠側鍵 X1", "x2": "滑鼠側鍵 X2"}.get(
+                shortcut["key"], shortcut["key"],
+            )
+            instructions = (f"按住 {label} 說話，放開後輸入文字。" if shortcut["hold_mode"]
+                            else f"按一下 {label} 開始說話，再按一次輸入文字。")
+        self.practice_summary.set(f"伺服器 {host or '未設定'}，連接埠 {port or '未設定'}\n麥克風 {microphone}\n{instructions}")
+
+    def invalidate_practice(self, *_args):
+        if self.practice_cancel is not None:
+            self.stop_practice()
+        elif self.practice_text.get("1.0", "end-1c"):
+            self.practice_status.set("辨識設定已變更。可再次試講以測試目前的設定。")
+        self.update_practice_summary()
+
+    def start_practice(self, *, microphone_only=False):
+        if self.practice_cancel is not None:
+            return
+        mic = self.variables["input_device"].get()
+        fields = {"input_device": self.device_choices.get(mic, mic.strip() or None)}
+        if not microphone_only:
+            fields.update({key: self.variables[key].get() for key in ("addr", "port", "language", "context")})
+        try:
+            values = validate(fields)
+        except SettingsError as exc:
+            field, message = next(iter(exc.errors.items()))
+            self.practice_status.set(message)
+            widget = self.widgets[field]
+            self.notebook.select(widget.master)
+            self.errors[field][0].set("錯誤：" + message)
+            widget.focus_set()
+            return
+
+        cancelled = self.practice_cancel = threading.Event()
+        self.practice_peak = 0.0
+        replay = microphone_only and self.replay_microphone.get()
+        self.practice_button.configure(state="disabled")
+        self.microphone_button.configure(state="disabled")
+        self.replay_check.state(["disabled"])
+        self.practice_stop.configure(state="normal")
+        self.practice_status.set(f"正在開啟麥克風，請說一句話。將錄製 {SAMPLE_SECONDS} 秒。")
+
+        def report_level(peak):
+            self.practice_peak = peak
+
+        def worker():
+            started = time.time()
+            try:
+                sample = microphone_sample(values["input_device"], cancelled, report_level)
+            except DiagnosticError as exc:
+                result = ("failure", str(exc))
+            except Exception:
+                result = ("failure", "無法錄音。請檢查麥克風權限、裝置連線及是否被其他程式獨占。")
+            else:
+                result = ("cancelled", "")
+                if sample and replay and not cancelled.is_set():
+                    self.pending.put(("practice", (cancelled, "replaying", "")))
+                    try:
+                        replay_sample(sample, cancelled)
+                        result = ("replayed", "")
+                    except DiagnosticError as exc:
+                        result = ("failure", str(exc))
+                    except Exception:
+                        result = ("failure", "已收到麥克風聲音，回放失敗。請檢查系統預設喇叭或耳機，再按「只測麥克風」。")
+                elif sample and microphone_only:
+                    result = ("microphone", "")
+                elif sample and not cancelled.is_set():
+                    self.pending.put(("practice", (cancelled, "recognizing", "")))
+                    try:
+                        text = asyncio.run(transcribe_sample(values, sample, started, cancelled))
+                        result = ("success", text)
+                    except DiagnosticError as exc:
+                        result = ("failure", str(exc))
+                    except Exception:
+                        result = ("failure", "辨識連線中斷。請在「連線」頁測試伺服器，並確認模型已就緒。")
+            self.pending.put(("practice", (cancelled, *result)))
+
+        threading.Thread(target=worker, daemon=True, name="settings-practice").start()
+
+    def stop_practice(self):
+        if self.practice_cancel is not None:
+            self.practice_cancel.set()
+            self.practice_status.set("正在停止試講……")
+            self.practice_stop.configure(state="disabled")
+
+    def handle_practice_event(self, cancelled, stage, value):
+        if cancelled is not self.practice_cancel:
+            return
+        if stage in ("recognizing", "replaying"):
+            if not cancelled.is_set():
+                self.practice_status.set("錄音完成，正在等候伺服器辨識。" if stage == "recognizing"
+                                         else "正在用系統預設喇叭回放剛才的錄音。")
+            return
+        self.practice_cancel = None
+        self.practice_peak = 0.0
+        self.practice_button.configure(state="normal")
+        self.microphone_button.configure(state="normal")
+        self.replay_check.state(["!disabled"])
+        self.practice_stop.configure(state="disabled")
+        if cancelled.is_set() or stage == "cancelled":
+            self.practice_status.set("已停止試講。")
+        elif stage == "failure":
+            self.practice_status.set(value)
+        elif stage == "microphone":
+            self.practice_status.set("麥克風測試成功。錄音在這台電腦完成，已釋放測試音訊。")
+        elif stage == "replayed":
+            self.practice_status.set("本機回放完成。若聲音來自其他麥克風，請到「錄音與快捷鍵」重新選擇。")
+        else:
+            self.practice_text.delete("1.0", "end")
+            self.practice_text.insert("1.0", value)
+            self.practice_status.set("試講成功。可檢查文字，或儲存設定後用快捷鍵聽寫。")
 
     def mark_dirty(self, key):
         self.touched.add(key)
@@ -277,6 +474,7 @@ class SettingsWindow:
             for variable, key in ((self.key, "key"), (self.kind, "type"), (self.hold, "hold_mode"), (self.suppress, "suppress"), (self.enabled, "enabled")):
                 variable.set(item[key])
             self.shortcut_draft_dirty = False
+        self.update_practice_summary()
 
     def update_shortcut(self, new=False):
         item = {"key": self.key.get().strip().lower(), "type": self.kind.get(), "hold_mode": self.hold.get(), "suppress": self.suppress.get(), "enabled": self.enabled.get()}
@@ -462,6 +660,10 @@ class SettingsWindow:
             self.restart_requested = True
             self.close()
 
+    def save_and_close(self):
+        if self.save():
+            self.close()
+
     def reset(self):
         if not messagebox.askyesno("恢復 Python 設定", "移除此裝置的所有日常覆寫，回到 config_client.py？下次啟動生效。", parent=self.root):
             return
@@ -486,9 +688,16 @@ class SettingsWindow:
                 label = device_label(value)
                 self.device_choices[label] = value
                 value = label
-            variable.set("" if value is None else value)
+            value = "" if value is None else value
+            if variable.get() != value:
+                variable.set(value)
         self.shortcuts = copy.deepcopy(self.effective["shortcuts"])
         self.render_shortcuts()
+
+    def invalidate_connection(self, *_args):
+        self.connection_probe = None
+        self.test_button.state(["!disabled"])
+        self.connection_status.set("連線設定已變更，請重新測試目前的主機與連接埠。")
 
     def test_connection(self):
         try:
@@ -497,16 +706,18 @@ class SettingsWindow:
             for key, message in exc.errors.items():
                 self.errors[key][0].set("錯誤：" + message)
             return
+        probe = self.connection_probe = object()
+        endpoint = websocket_url(values["addr"], values["port"])
         self.test_button.configure(state="disabled")
-        self.connection_status.set("正在連線，最多約 6 秒……")
+        self.connection_status.set(f"正在測試 {endpoint}，最多約 6 秒……")
 
         def worker():
             try:
                 asyncio.run(probe_connection(values["addr"], values["port"]))
-                result = "連線成功：Server 接受 WebSocket 握手。辨識模型與麥克風仍需實際錄音驗證。"
+                result = f"連線成功，{endpoint} 已接受握手。可到「試講與檢查」測試麥克風與辨識。"
             except Exception as exc:
-                result = f"無法連線：{type(exc).__name__}: {exc}。請確認 Server 已啟動、主機／連接埠與防火牆。"
-            self.pending.put(("connection", result))
+                result = f"無法連線到 {endpoint}。請確認 Server 已啟動、主機／連接埠與防火牆。\n{type(exc).__name__}: {exc}"
+            self.pending.put(("connection", (probe, result)))
 
         threading.Thread(target=worker, daemon=True, name="settings-connection-test").start()
 
@@ -534,27 +745,39 @@ class SettingsWindow:
             while True:
                 kind, result = self.pending.get_nowait()
                 if kind == "connection":
-                    self.connection_status.set(result)
-                    self.test_button.configure(state="normal")
-                else:
+                    probe, message = result
+                    if probe is self.connection_probe:
+                        self.connection_status.set(message)
+                        self.test_button.configure(state="normal")
+                elif kind == "devices":
                     choices, message = result
                     self.device_choices.update({item["label"]: item["value"] for item in choices})
                     self.mic.configure(values=("", *(item["label"] for item in choices)))
                     self.device_names.set(message)
+                elif kind == "practice":
+                    self.handle_practice_event(*result)
         except queue.Empty:
             pass
+        self.practice_level.set(min(self.practice_peak ** 0.5 * 100, 100))
         self.poll_after_id = self.root.after(100, self.poll)
 
     def close(self):
         if (self.touched or self.shortcut_draft_dirty or self.autostart_dirty) and not messagebox.askyesno("尚未儲存", "捨棄尚未儲存的變更並關閉？", parent=self.root):
             return
-        self.closed = True
         if self.cancel_capture is not None:
             self.cancel_capture()
+        self.cancel_pending_work()
+        self.root.destroy()
+
+    def cancel_pending_work(self, event=None):
+        if event is not None and event.widget is not self.root:
+            return
+        self.closed = True
+        if self.practice_cancel is not None:
+            self.practice_cancel.set()
         if self.poll_after_id is not None:
             self.root.after_cancel(self.poll_after_id)
             self.poll_after_id = None
-        self.root.destroy()
 
 
 def program_directory() -> Path:
@@ -568,14 +791,14 @@ def log_directory() -> Path:
     return Path(os.environ.get("CAPSWRITER_LOG_DIR") or program_directory() / "logs")
 
 
-def open_settings(from_client: bool = False) -> SettingsWindow:
+def open_settings(from_client: bool = False, *, first_run: bool = False) -> SettingsWindow:
     from config_client import ClientConfig
 
     root = tk.Tk()
-    window = SettingsWindow(root, ClientConfig, from_client=from_client)
+    window = SettingsWindow(root, ClientConfig, from_client=from_client, first_run=first_run)
     root.mainloop()
     return window
 
 
-def run_settings() -> bool:
-    return open_settings().saved
+def run_settings(*, first_run: bool = False) -> bool:
+    return open_settings(first_run=first_run).saved

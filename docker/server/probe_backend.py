@@ -23,6 +23,7 @@ if ROOT_DIR.as_posix() not in sys.path:
     sys.path.insert(0, ROOT_DIR.as_posix())
 
 from config_server import ServerConfig
+from fork_server.model_policy import require_supported_model
 
 
 BACKEND_PROBE_TIMEOUT_ENV = "CAPSWRITER_BACKEND_PROBE_TIMEOUT"
@@ -59,16 +60,10 @@ def main() -> int:
         from fork_server.env_config import apply as apply_env_config
 
         apply_env_config()
+        model_type = require_supported_model(ServerConfig.model_type, "CAPSWRITER_MODEL_TYPE")
     except Exception as error:
         print(f"[capswriter] configured backend probe failed: {error}", file=sys.stderr)
         return 1
-
-    model_type = str(ServerConfig.model_type).strip().lower()
-
-    # Skip probe for non-GGUF engines (sensevoice/paraformer don't load llama.cpp).
-    if model_type not in {"qwen_asr", "fun_asr_nano"}:
-        print(f"[capswriter] probe skipped: {model_type} does not use llama.cpp")
-        return 0
 
     try:
         from core.server.engines.factory import EngineFactory

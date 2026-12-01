@@ -44,9 +44,10 @@ class EntrypointTest(unittest.TestCase):
         with mock.patch.dict(os.environ, {"CAPSWRITER_HTTP_API_KEY": "memory-secret"}, clear=False):
             with mock.patch.object(entrypoint.CapsWriterTui, "run") as run:
                 with mock.patch.object(entrypoint, "CapsWriterTui", wraps=entrypoint.CapsWriterTui) as app_class:
-                    self.assertEqual(entrypoint.main(["--lang", "en"]), 0)
+                    self.assertEqual(entrypoint.main(["--lang", "en", "--settings"]), 0)
         run.assert_called_once_with()
         self.assertEqual(app_class.call_args.kwargs["initial_api_key"], "memory-secret")
+        self.assertTrue(app_class.call_args.kwargs["open_settings"])
         self.assertNotIn("--api-key", entrypoint.build_parser().format_help())
 
 

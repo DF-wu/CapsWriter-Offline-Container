@@ -136,8 +136,7 @@ class ServerQueueLimitTest(unittest.TestCase):
                 seg_overlap=4.0,
             )
             cache = ws_recv.AudioCache()
-            cache.chunks = b"x" * (MAX_TASK_AUDIO_BYTES + 64_000)
-            cache.byte_count = len(cache.chunks)
+            cache.append(b"x" * (MAX_TASK_AUDIO_BYTES + 64_000))
             app = SimpleNamespace(state=SimpleNamespace(queue_in=target_queue))
 
             await ws_recv.message_handler(
@@ -152,6 +151,53 @@ class ServerQueueLimitTest(unittest.TestCase):
             self.assertTrue(
                 all(len(task.data) <= MAX_TASK_AUDIO_BYTES for task in target_queue.items)
             )
+
+        asyncio.run(scenario())
+
+    def test_websocket_segment_buffer_keeps_overlap_and_immutable_tasks(self) -> None:
+        from core.constants import AudioFormat
+        from core.server.connection import ws_recv
+
+        async def scenario() -> None:
+            target_queue = queue.Queue()
+            websocket = SimpleNamespace(id="socket", close_code=None, closed=False)
+            app = SimpleNamespace(state=SimpleNamespace(queue_in=target_queue))
+            cache = ws_recv.AudioCache()
+            first = b"a" * AudioFormat.seconds_to_bytes(1.0)
+            overlap = b"b" * AudioFormat.seconds_to_bytes(0.25)
+            tail = b"c" * AudioFormat.seconds_to_bytes(0.05)
+
+            async def receive(data: bytes, is_final: bool) -> None:
+                await ws_recv.message_handler(websocket, {
+                    "task_id": "task",
+                    "source": "file",
+                    "data": base64.b64encode(data).decode("ascii"),
+                    "is_final": is_final,
+                    "time_start": 1.0,
+                    "seg_duration": 1.0,
+                    "seg_overlap": 0.25,
+                }, cache, app)
+
+            await receive(first, False)
+            self.assertTrue(target_queue.empty())
+            await receive(overlap, False)
+            segment = target_queue.get_nowait()
+            await receive(tail, True)
+            final = target_queue.get_nowait()
+
+            self.assertEqual((segment.offset, segment.is_final), (0.0, False))
+            self.assertEqual((final.offset, final.is_final), (1.0, True))
+            self.assertIsInstance(segment.data, bytes)
+            self.assertIsInstance(final.data, bytes)
+            self.assertEqual(segment.data, first + overlap)
+            self.assertEqual(final.data, overlap + tail)
+            self.assertEqual(cache.total_duration, 0.0)
+
+            await receive(first + overlap, True)
+            exact_final = target_queue.get_nowait()
+            self.assertTrue(exact_final.is_final)
+            self.assertEqual(exact_final.data, first + overlap)
+            self.assertTrue(target_queue.empty())
 
         asyncio.run(scenario())
 

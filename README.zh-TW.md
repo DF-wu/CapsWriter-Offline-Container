@@ -2,9 +2,9 @@
 
 <img src="docs/assets/logo.png" width="84" alt="CapsWriter 圖示">
 
-# CapsWriter-Offline v2
+# CapsWriter-Offline
 
-**按住 CapsLock 說話，放開就打字。全程離線的語音輸入法，也是可以放在 NAS 上共享的語音轉文字服務。**
+**按住 CapsLock 說話，放開就輸入文字。語音辨識可以在自己的電腦上執行，也可以由 NAS 提供給多台裝置共用。**
 
 繁體中文 · [English](readme.md)
 
@@ -16,13 +16,12 @@
 
 </div>
 
-最新已發布：**[fork-v2.2.0](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v2.2.0)**（2026-11-16）——Windows 開機自動啟動、
-更順的設定流程與選用 Tesla P4 runtime；上游仍為 v2.6／`84912d5`。
-見 [release notes](docs/zh-TW/release-notes.md)。
+**開始使用 V3** · [在 Windows 聽寫](docs/zh-TW/getting-started.md#路徑-awindows-desktop) · [架設 Linux 伺服器](docs/zh-TW/getting-started.md#路徑-c-linux-container-server) · [用 NVIDIA 執行 Musci](docs/zh-TW/qwen-gguf-override.md#在-nvidia-執行-musci)
 
-![CapsWriter v2 架構：桌面、Web、CLI、TUI、OpenAI SDK 五種 Client 連到本機的 CapsWriter Server](docs/assets/overview.svg)
+V3 預覽版來自 [PR 分支](https://github.com/DF-wu/CapsWriter-Offline-Container/pull/30)。需要已發布的 Windows 安裝包可下載 [fork-v2.2.0](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v2.2.0)。已在使用 V2，請先閱讀 [V2 → V3 升級指南](docs/zh-TW/migration-v2-to-v3.md)。
 
-## 目錄
+<details>
+<summary>展開完整目錄</summary>
 
 - [它能做什麼](#它能做什麼)
 - [先搞懂兩個角色：Server 與 Client](#先搞懂兩個角色server-與-client)
@@ -36,6 +35,8 @@
 - [常見問題](#常見問題)
 - [版本、Upstream 與授權](#版本upstream-與授權)
 - [Star 趨勢](#star-趨勢)
+
+</details>
 
 ## 它能做什麼
 
@@ -56,6 +57,8 @@
 </p>
 
 ## 先搞懂兩個角色：Server 與 Client
+
+![CapsWriter V3 架構：桌面、Web、CLI、TUI、OpenAI SDK 五種 Client 連到本機的 CapsWriter Server](docs/assets/overview.svg)
 
 CapsWriter 一定由兩個程式合作：
 
@@ -172,6 +175,8 @@ Qwen3-ASR 需要兩個檔案（都有固定 SHA-256）：
 
 ## 快速開始 B：Linux Docker Server
 
+要測 V3，請依[容器快速上手](docs/zh-TW/getting-started.md#路徑-c-linux-container-server)從分支建置映像。以下指令使用已發布的映像。
+
 需求：`linux/amd64`、Docker Engine 與 Compose plugin，以及數 GB 的模型空間。GPU 為選用。
 
 ```bash
@@ -183,7 +188,7 @@ docker compose up -d capswriter-server
 docker compose logs -f capswriter-server   # 第一次會下載模型，請耐心等候
 ```
 
-啟動完成後，WebSocket `:6016` 就能給桌面 Client 使用（在設定視窗填這台主機的 IP）。
+啟動完成後，同機桌面 Client 可連到 `127.0.0.1:6016`。從另一台電腦聽寫時，先依[部署指南](docs/zh-TW/deployment.md)將 `CAPSWRITER_SERVER_PUBLISH_HOST` 設成伺服器的區網 IP 並重建容器，再到 Client 的「連線」填入該 IP。
 
 全部部署選項已整合為**一份 [`docker-compose.yml`](docker-compose.yml)**。
 按硬體取消同檔 NVIDIA／DRI 區塊註解；模型、儲存與設定管理使用 `.env`。
@@ -310,16 +315,17 @@ diarization。完整範圍見 [OpenAI 相容 API](docs/zh-TW/openai-api.md)。
 
 ## 模型怎麼選
 
-| 模型（`model_type`） | 大小 | 特色 | Docker 自動下載 |
+| 模型（`model_type`） | 模型 ZIP 下載量 | 特色 | Docker 自動下載 |
 |---|---:|---|:---:|
-| **Qwen3-ASR 1.7B**（`qwen_asr`，預設） | 1.3–1.8 GB | 準確率最高，中英混說佳；可用 Vulkan／CUDA 加速 | ✅ |
-| **Fun-ASR-Nano**（`fun_asr_nano`） | 約 0.8 GB | 延遲低、支援服務端熱詞；CPU 也順 | ✅ |
-| SenseVoice（`sensevoice`） | 約 0.4 GB | 輕量，多語（中英日韓粵） | 手動 |
-| Paraformer（`paraformer`） | 約 0.5 GB（含標點模型） | 輕量中文 | 手動 |
+| **Qwen3-ASR 1.7B**（`qwen_asr`，預設） | 1.95 GB | 優先維護，適用中英混合聽寫，可用 Vulkan／CUDA 加速 | ✅ |
+| **Fun-ASR-Nano**（`fun_asr_nano`） | 0.83 GB | 次要維護，適用資源較少的機器與服務端熱詞 | ✅ |
 
-Docker 以 `CAPSWRITER_MODEL_TYPE` 選模型；Windows 版改 `config_server.py` 的
-`model_type`。模型來自 [upstream model release](https://github.com/HaujetZhao/CapsWriter-Offline/releases/tag/models)；
-GPU 相關問題見 [显卡加速的若干问题](docs/显卡加速的若干问题.md)。
+Docker 以 `CAPSWRITER_MODEL_TYPE` 選模型。Windows 版在 `user/config_server.py` 設定
+`ServerConfig.model_type`。[模型下載](https://github.com/HaujetZhao/CapsWriter-Offline/releases/tag/models) ·
+[顯卡加速](docs/显卡加速的若干问题.md)
+
+SenseVoice 與 Paraformer 已在 V3 退役。原本使用這兩個模型的部署請在啟動前改選
+`qwen_asr` 或 `fun_asr_nano`。V3 會清除模型卷中已替換的受管權重。升級前請保留 V2 原卷或獨立備份，供回復使用。
 
 ## 文件導覽
 
@@ -331,7 +337,8 @@ GPU 相關問題見 [显卡加速的若干问题](docs/显卡加速的若干问�
 | Server 維運 | [部署](docs/zh-TW/deployment.md) · [支援與安全](docs/zh-TW/support-security.md) · [疑難排解](docs/zh-TW/troubleshooting.md) |
 | Client | [Web Console](docs/zh-TW/web-console.md) · [CLI](docs/zh-TW/cli-client.md) · [TUI](docs/zh-TW/tui.md) · [OpenAI 相容 API](docs/zh-TW/openai-api.md) |
 | 版本與發行 | [Release notes](docs/zh-TW/release-notes.md) · [v1／v2 維護政策](docs/zh-TW/versioning.md) · [驗證](docs/verification.md) |
-| 開發者 | [開發流程](docs/development.md) · [架構](docs/architecture.md) · [上游同步](docs/upstream-sync-guide.md) · [文件首頁](docs/zh-TW/README.md) |
+| V3 審閱者 | [V3 設計與驗收](docs/zh-TW/v3-readiness.md) |
+| 開發者 | [開發流程](docs/development.md) · [V3 系統架構](docs/zh-TW/architecture.md) · [上游同步](docs/upstream-sync-guide.md) · [文件首頁](docs/zh-TW/README.md) |
 
 ## 常見問題
 

@@ -67,9 +67,12 @@ class ComposeRenderTest(unittest.TestCase):
         self.assertEqual(server["cap_drop"], ["ALL"])
         self.assertEqual(server["environment"]["CAPSWRITER_TESLA_P4_OPTIMIZATION"], "false")
         self.assertEqual(server["environment"]["CAPSWRITER_SETTINGS_ENABLE"], "false")
+        self.assertEqual(server["environment"]["CAPSWRITER_MODEL_IDLE_UNLOAD_SECONDS"], "0")
         self.assertTrue(all(p["host_ip"] == "127.0.0.1" for p in server["ports"]))
         mounts = {v["target"]: v for v in server["volumes"]}
         self.assertEqual(mounts["/app/models"]["source"], "capswriter-server-models")
+        self.assertEqual(mounts["/app/model-imports"]["type"], "volume")
+        self.assertEqual(mounts["/app/model-imports"]["source"], "capswriter-server-model-imports")
         self.assertEqual(mounts["/app/logs"]["source"], "capswriter-server-logs")
         self.assertEqual(mounts["/app/settings"]["source"], "capswriter-server-settings")
         self.assertTrue(mounts["/app/hot-server.txt"]["read_only"])
@@ -84,6 +87,11 @@ class ComposeRenderTest(unittest.TestCase):
         self.assertEqual(web["environment"]["CAPSWRITER_WEB_ALLOW_PUBLIC_API_KEY"], "false")
         self.assertEqual(web["ports"][0]["host_ip"], "127.0.0.1")
         self.assertEqual(model["services"]["capswriter-server"]["environment"]["CAPSWRITER_HTTP_API_ENABLE"], "false")
+
+    def test_idle_unload_timeout_reaches_server(self):
+        key = "CAPSWRITER_MODEL_IDLE_UNLOAD_SECONDS"
+        server = self.render({key: "300"})["services"]["capswriter-server"]
+        self.assertEqual(server["environment"][key], "300")
 
     def test_model_bind_and_p4_env_are_selected_in_same_file(self):
         server = self.render({"CAPSWRITER_MODEL_TYPE": "fun_asr_nano",

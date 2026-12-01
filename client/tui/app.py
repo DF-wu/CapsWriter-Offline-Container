@@ -33,6 +33,7 @@ from .recorder import (
     RecorderSurface,
     create_optional_recorder,
 )
+from .settings_screen import ServerSettingsScreen
 from .storage import atomic_write_text, suggested_output_path
 
 
@@ -42,6 +43,10 @@ class ApiSurface(Protocol):
     async def ready(self) -> EndpointResult: ...
 
     async def models(self) -> EndpointResult: ...
+
+    async def settings(self) -> EndpointResult: ...
+
+    async def save_settings(self, values: dict[str, object], revision: str) -> EndpointResult: ...
 
     async def transcribe(
         self,
@@ -70,11 +75,12 @@ class CapsWriterTui(App[None]):
     ENABLE_COMMAND_PALETTE = False
     TITLE = "CapsWriter TUI v2"
     BINDINGS = [
+        Binding("f2", "server_settings", "Settings / 設定", show=False),
         Binding("f5", "refresh", "Refresh / 診斷", show=True),
         Binding("f8", "record_toggle", "Record / 錄音", show=True),
         Binding("f9", "cancel_recording", "Cancel mic / 取消錄音", show=True),
         Binding("ctrl+t", "transcribe", "Transcribe / 轉錄", show=True),
-        Binding("escape", "cancel", "Cancel / 取消", show=True, priority=True),
+        Binding("escape", "cancel", "Cancel / 取消", show=True),
         Binding("ctrl+s", "save", "Save / 儲存", show=True),
         Binding("ctrl+l", "toggle_locale", "EN / 中文", show=True),
         Binding("ctrl+o", "focus_audio", "Audio / 音訊", show=False),
@@ -170,12 +176,14 @@ class CapsWriterTui(App[None]):
         height: auto;
     }
 
-    #refresh {
+    #refresh, #server-settings {
         width: 100%;
         margin-top: 2;
         background: #0369a1;
         color: #ffffff;
     }
+
+    #server-settings { margin-top: 1; background: #334155; }
 
     #diagnostics {
         height: auto;
@@ -355,6 +363,7 @@ class CapsWriterTui(App[None]):
         max_recording_seconds: float = DEFAULT_MAX_RECORDING_SECONDS,
         recording_buffer_bytes: int = DEFAULT_MAX_BUFFER_BYTES,
         show_clock: bool = True,
+        open_settings: bool = False,
         api_factory: ApiFactory | None = None,
         recorder: RecorderSurface | None = None,
     ) -> None:
@@ -367,6 +376,7 @@ class CapsWriterTui(App[None]):
         self._transcription_timeout = transcription_timeout
         self._max_response_bytes = max_response_bytes
         self._show_clock = show_clock
+        self._open_settings = open_settings
         self._api_factory = api_factory or self._default_api_factory
         self._recorder = (
             recorder
@@ -441,6 +451,7 @@ class CapsWriterTui(App[None]):
                         )
                     with Container(classes="connection-cell"):
                         yield Button(t("refresh"), id="refresh")
+                        yield Button(t("settings_open"), id="server-settings")
                     with Container(classes="connection-cell"):
                         yield Label(t("api_key"), classes="field-label", id="label-api-key")
                         yield Input(
@@ -509,6 +520,8 @@ class CapsWriterTui(App[None]):
         if self._recorder.available:
             self._recorder_timer = self.set_interval(0.1, self._poll_recorder)
         self.query_one("#ui-locale", Select).focus()
+        if self._open_settings:
+            self.call_after_refresh(self.action_server_settings)
 
     def on_unmount(self) -> None:
         if self._recorder_timer is not None:
@@ -642,6 +655,7 @@ class CapsWriterTui(App[None]):
         recording_locks_input = recording or self._recording_control_busy
         self.query_one("#audio-file", Input).disabled = self._busy or recording_locks_input
         self.query_one("#refresh", Button).disabled = self._busy or recording_locks_input
+        self.query_one("#server-settings", Button).disabled = self._busy or recording_locks_input
         self.query_one("#transcribe", Button).disabled = self._busy or recording_locks_input
         self.query_one("#cancel", Button).disabled = not self._request_cancellable
         self.query_one("#record-start", Button).disabled = (
@@ -762,6 +776,7 @@ class CapsWriterTui(App[None]):
 
         for selector, key in {
             "#refresh": "refresh",
+            "#server-settings": "settings_open",
             "#record-start": "record_start",
             "#record-stop": "record_stop",
             "#record-cancel": "record_cancel",
@@ -798,6 +813,7 @@ class CapsWriterTui(App[None]):
     def on_button_pressed(self, event: Button.Pressed) -> None:
         actions = {
             "refresh": self.action_refresh,
+            "server-settings": self.action_server_settings,
             "record-start": self.action_start_recording,
             "record-stop": self.action_stop_recording,
             "record-cancel": self.action_cancel_recording,
@@ -821,6 +837,18 @@ class CapsWriterTui(App[None]):
     def _report_request_active(self) -> None:
         if self._ui_ready():
             self.notify(self.t("error_request_active"), severity="warning")
+
+    def action_server_settings(self) -> None:
+        if not self._ui_ready() or self._busy or self._recorder.is_recording or self._recording_control_busy:
+            return
+        endpoint = self.query_one("#base-url", Input).value
+        key = self.query_one("#api-key", Input).value
+        try:
+            editor = ServerSettingsScreen(self._api(), endpoint, key, self.t)
+        except ValueError as exc:
+            self.notify(self._public_error(exc), severity="error")
+            return
+        self.push_screen(editor)
 
     def action_refresh(self) -> None:
         self._start_worker(self._refresh_diagnostics())

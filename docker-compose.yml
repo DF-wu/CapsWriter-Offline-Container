@@ -55,6 +55,11 @@ services:
 
       # qwen preset: default | low_vram_gpu
       CAPSWRITER_QWEN_PRESET: ${CAPSWRITER_QWEN_PRESET-default}
+      CAPSWRITER_QWEN_GGUF_SOURCE: ${CAPSWRITER_QWEN_GGUF_SOURCE:-}
+      CAPSWRITER_QWEN_GGUF_BACKEND: ${CAPSWRITER_QWEN_GGUF_BACKEND:-cpu}
+      CAPSWRITER_QWEN_GGUF_SHA256: ${CAPSWRITER_QWEN_GGUF_SHA256:-}
+      CAPSWRITER_QWEN_GGUF_TEMPERATURE: ${CAPSWRITER_QWEN_GGUF_TEMPERATURE:-}
+      CAPSWRITER_QWEN_GGUF_MAX_TOKENS: ${CAPSWRITER_QWEN_GGUF_MAX_TOKENS:-}
       CAPSWRITER_LLAMA_BACKEND: ${CAPSWRITER_LLAMA_BACKEND:-auto}
       # Tesla P4 SM61 decoder is opt-in; false preserves CPU/Vulkan selection.
       CAPSWRITER_TESLA_P4_OPTIMIZATION: ${CAPSWRITER_TESLA_P4_OPTIMIZATION:-false}
@@ -62,7 +67,7 @@ services:
       # auto = prefer GPU and fall back to CPU; gpu = try GPU first; cpu = force CPU
       CAPSWRITER_INFERENCE_HARDWARE: ${CAPSWRITER_INFERENCE_HARDWARE-auto}
 
-      # true = remove downloaded archives after extraction
+      # ASR model ZIPs are removed after installation. Set true to clear runtime archives too.
       CAPSWRITER_REMOVE_MODEL_ARCHIVES: ${CAPSWRITER_REMOVE_MODEL_ARCHIVES:-false}
 
       CAPSWRITER_SERVER_ADDR: 0.0.0.0
@@ -102,6 +107,7 @@ services:
       CAPSWRITER_GPU_BOOST_IDLE_SECONDS: ${CAPSWRITER_GPU_BOOST_IDLE_SECONDS-1}
       CAPSWRITER_GPU_BOOST_TIMEOUT: ${CAPSWRITER_GPU_BOOST_TIMEOUT:-5}
       CAPSWRITER_SERVER_MODEL_LOAD_TIMEOUT: ${CAPSWRITER_SERVER_MODEL_LOAD_TIMEOUT:-600}
+      CAPSWRITER_MODEL_IDLE_UNLOAD_SECONDS: ${CAPSWRITER_MODEL_IDLE_UNLOAD_SECONDS:-0}
       CAPSWRITER_SERVER_WORKER_STOP_TIMEOUT: ${CAPSWRITER_SERVER_WORKER_STOP_TIMEOUT:-2}
       CAPSWRITER_SERVER_WORKER_STALL_TIMEOUT: ${CAPSWRITER_SERVER_WORKER_STALL_TIMEOUT:-900}
 
@@ -136,6 +142,7 @@ services:
       - "${CAPSWRITER_HTTP_API_PUBLISH_HOST:-127.0.0.1}:${CAPSWRITER_HTTP_API_PORT:-6017}:${CAPSWRITER_HTTP_API_PORT:-6017}"
     volumes:
       - ${CAPSWRITER_MODELS_SOURCE:-capswriter-server-models}:/app/models
+      - capswriter-server-model-imports:/app/model-imports
       - type: bind
         source: ./hot-server.txt
         target: /app/hot-server.txt
@@ -178,5 +185,6 @@ services:
 
 volumes:
   capswriter-server-models:
+  capswriter-server-model-imports:
   capswriter-server-logs:
   capswriter-server-settings:

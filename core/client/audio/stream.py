@@ -74,39 +74,35 @@ class AudioStreamManager:
 
         当音频流接收到新数据时调用，将数据放入异步队列中。
         """
-        # 只在录音状态时处理数据
-        if not self.state.recording:
-            return
-
         loop = self.app.loop
-        queue_in = self.state.queue_in
-        if not loop or not queue_in or not self.state.reserve_audio_chunk():
+        if loop is None:
+            return
+        owner = self.state.reserve_recording_chunk(
+            input_overflow=bool(getattr(status, 'input_overflow', False)),
+        )
+        if owner is None:
             return
 
         try:
-            item = {
-                'type': 'data',
-                'time': time.time(),
-                'data': indata.copy(),
-            }
+            item = {'type': 'data', 'time': time.time(), 'data': indata.copy()}
         except Exception:
             self.state.release_audio_chunk()
             raise
 
         def enqueue_reserved_audio() -> None:
+            if not self.state.owns_recording(owner):
+                self.state.release_audio_chunk()
+                return
             try:
-                queue_in.put_nowait(item)
+                self.state.queue_in.put_nowait(item)
             except asyncio.QueueFull:
                 self.state.release_audio_chunk()
                 self.state.mark_audio_input_overflow()
 
-        try:
-            # Reserving before copying/scheduling bounds both queued data and
-            # loop callbacks; no discarded Future or blocked callback thread.
-            loop.call_soon_threadsafe(enqueue_reserved_audio)
-        except RuntimeError:
+        # The callback may cross a shortcut release while copying. Scheduling
+        # under the ingress lock keeps it out of the next recording.
+        if not self.state.schedule_recording_chunk(owner, loop, enqueue_reserved_audio):
             self.state.release_audio_chunk()
-            self.state.mark_audio_input_overflow()
 
     def _on_stream_finished(self) -> None:
         """音频流结束回调"""

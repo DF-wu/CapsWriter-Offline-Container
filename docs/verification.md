@@ -4,6 +4,19 @@ This fork now has a repository-level verification gate for production readiness 
 
 ![CapsWriter verification pipeline](assets/verification-pipeline.svg)
 
+## Run the V3 regression cases in a disposable container
+
+From the checkout on your workstation, set `test_host` to the SSH name of the Docker host. The command streams the committed tree into an ephemeral container. It needs a Docker image with Python 3.11 and `tar` already cached on that host.
+
+```bash
+test_host=Evergarden
+git archive HEAD | ssh -T "$test_host" \
+  "docker run --rm -i --pull=never --network none -w /work python:3.11-slim-trixie \
+   sh -ec 'tar -xf - && python -B -m unittest scripts.tests.test_benchmark_asr scripts.tests.test_client_review'"
+```
+
+These cases exercise mixed-language benchmark scoring and microphone output settings. The benchmark's HTTP fixture uses loopback inside the container. Docker removes the writable layer on exit. For full coverage, use the dependency locks and the CI suites below.
+
 ## One-command local gate
 
 ```bash
@@ -14,7 +27,7 @@ The command runs:
 
 | Step | Command | Coverage |
 |---|---|---|
-| Upstream divergence | `python scripts/check_upstream_divergence.py` | Compares the configured upstream base directly with the working tree, so committed, staged, and unstaged tracked edits must stay within the documented 59 paths; skips cleanly in shallow checkouts without that ref; bounds each git subprocess and reports git failures without a traceback |
+| Upstream divergence | `python scripts/check_upstream_divergence.py` | Compares the configured upstream base directly with the working tree, so committed, staged, and unstaged tracked edits must stay within the [documented set of paths](upstream-sync-guide.md); skips cleanly in shallow checkouts without that ref; bounds each git subprocess and reports git failures without a traceback |
 | CLI | `python client/cli/scripts/verify.py` | CLI syntax, health/readiness/models calls, key-file auth including empty-file rejection, one server-aligned wall-clock deadline across connection/upload/body reads (including slow-drip rejection), positive timeout validation, bounded HTTP response body reads with configurable `--max-response-mb`, base URL validation before requests, streamed multipart upload including filename escaping and early error responses, mock HTTP transcription, valid JSON output files, atomic output writes with temp cleanup and per-item durable batch output, portable sanitized `--output-dir` target generation and duplicate/case-collision rejection before requests, HTTP and invalid JSON diagnostics, output files, Linux/Windows TTS command selection, direct/file/stdin TTS input handling, bounded local TTS timeout handling, bounded standalone verifier subprocesses, zipapp packaging and packaged stdin smoke |
 | Server | `python -m compileall fork_server docker/server check_http_api.py start_server_docker.py` + HTTP and Docker server unit tests | HTTP sidecar, strict Bearer header parsing, server/client key-file auth support, translations endpoint auth consistency, bounded prompt and language hints, late canceled/timeout HTTP result absorption, cancellation-resilient ffmpeg reap and listener cotask teardown, HTTP-aware `ws_send` upstream drift guard, Docker entrypoint/healthcheck syntax, readiness-gated container healthcheck, privacy-preserving transcript logging, SRT/VTT timestamp formatting, bounded ffmpeg decode diagnostics, finite timeout validation, and post-timeout kill cleanup, model downloader diagnostics including bounded atomic archive downloads, safe archive extraction traversal/link guards, schema-2 SHA-256 model/runtime readiness and same-size corruption rejection, runtime-linked llama libraries, bounded configured-backend probes, mandatory GPU-bootstrap/probe-to-CPU reconfiguration and second probe, dependency-light request limit, runtime config tests, and fail-fast server/model env validation |
 | Verifier/diagnostic | `python -m unittest discover -s scripts/tests -v` | Root gate helper behavior, including upstream divergence guard parsing/filtering, bounded git subprocess failures, bounded/redacted root verifier subprocess failures, redaction of live HTTP API keys from shared logs, key-file pass-through, empty-file rejection, cleanup residue detection, Windows 3.12 x86-64 hash-lock completeness, fail-closed portable PyInstaller payload and both-entrypoint self-check contracts, Windows package workflow relocation/reparse/upload guards, bounded Web clean subprocess handling, bounded Web verifier subprocess handling, bounded browser-smoke subprocess/HTTP probe/cleanup source guards, Web Nginx security-header source guards, top-level Web dependency install and Compose port-mapping docs, GHCR publish workflow release-gate/permission/attestation/action-pin/runner-pin/checkout-credential source guards, Dockerfile base-image digest, Python bootstrap package pin, Web Docker lockfile install, Docker runtime dependency version/hash lock, and build-context ignore source guards, release ZIP packaging timeout/temp-file cleanup guards, desktop window detector subprocess timeout guards, standalone hotword Ollama request timeout and notebook source guards, GUI tray detached process launch guards, GUI recorder MP3 finalize timeout/cleanup guards, GUI file transcription media subprocess timeout/cleanup guards, GGUF export HTTP request timeout guards, direct engine ffmpeg decode timeout/cleanup/error-preview guards, server GPU boost command timeout guards, server worker shutdown timeout/cleanup guards, plus diagnostic host/port validation, streamed multipart upload escaping, bounded diagnostic response body reads, real HTTP body delivery, POST 401 handling, server-aligned default and configurable live transcription timeout, Docker Compose HTTP/model/resource env, Web public API-key opt-in, loopback publish, no-new-privileges, and server capability-drop guards, HTTP API dependency guards, role-template secret/default guards, `/health` 401 API-key guidance, cleanup traversal pruning, and source guard for configured HTTP ffmpeg decode timeout |
@@ -103,6 +116,27 @@ artifacts and every installed llama `.so`, then compares size/SHA-256 manifests,
 selected backend, archive identity, and archive SHA-256 exactly. The Docker helper
 suite covers missing/invalid markers, same-size content corruption, backend/runtime
 mismatch, transactional repair, and the read-only fully warm fast path.
+
+The [single-model-volume tests](../docker/server/tests/test_single_model_volume.py)
+run the Docker bootstrap with small, checksum-pinned fixtures. They inspect the
+model volume at the first download request, then disable downloads and restart
+with the same flags. The cases cover official Qwen, Fun-ASR-Nano, both Musci
+quantizations, URL overrides, interrupted switches and concurrent starts.
+The [GGUF tests](../docker/server/tests/test_qwen_override.py) also check that
+switching away from a user-supplied checkpoint preserves its bytes in the
+separate imports volume. [Operator test scenarios](en/v3-readiness.md)
+
+On 2026-12-01, disposable Evergarden containers upgraded a volume from
+`67cc45a` offline. The installer removed its 1,951,570,656-byte Qwen ZIP
+and reused all three installed weight files with their original inodes and
+modification times. Switching to Musci Q4_K with networking disabled left
+zero active weights. An online retry installed its 1,490,915,200-byte GGUF.
+Subsequent containers verified Musci offline, downloaded official Qwen again,
+and verified all three Qwen files offline. A 60-byte test GGUF checked local
+file preservation and restoration. A fresh container also restored the Fun
+runtime from its cached archive and verified the installed Fun checkpoint
+with networking disabled. These checks exercise model bootstrap through
+`docker/server/download_models.py`.
 
 Configured backend construction runs in a supervised child with
 `CAPSWRITER_BACKEND_PROBE_TIMEOUT` (default `300` seconds, valid range `> 0`

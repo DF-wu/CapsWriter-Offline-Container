@@ -148,13 +148,15 @@ Prefill 的 batch／ubatch 單位是 token／embedding 位置，並非音訊秒�
 | `CAPSWRITER_SERVER_MODEL_LOAD_TIMEOUT` | `600` | recognizer child 載入模型的 startup deadline；超時會 bounded terminate/kill/reap 並讓 container 啟動失敗，由 supervisor 重啟 |
 | `CAPSWRITER_SERVER_WORKER_STOP_TIMEOUT` | `2` | server 停止時等待 recognizer worker 優雅退出的秒數；之後會 bounded terminate/kill cleanup |
 | `CAPSWRITER_SERVER_WORKER_STALL_TIMEOUT` | `900` | 單次同步 recognizer call 上限；超時會回收 child 並讓 server fail-stop，由 supervisor 重啟 |
-| `CAPSWRITER_REMOVE_MODEL_ARCHIVES` | `false` | `true` = 解壓後刪除壓縮包 |
+| `CAPSWRITER_REMOVE_MODEL_ARCHIVES` | `false` | 官方模型 ZIP 安裝後固定移除。設成 `true` 可連同 llama.cpp 等執行庫的下載快取一併清除。 |
 
 ---
 
 ## 4. 模型自動下載
 
-[`docker/server/download_models.py`](../docker/server/download_models.py) 處理：
+每個模型卷只保留選定的一套受管 ASR 權重。切換時先移除舊權重，再下載新權重。原設定重啟時，已驗證的權重可直接沿用。自備 `custom.gguf` 會在切換時移到獨立的持久卷，供下次選用。[官方 Qwen 設定與模型卷行為](zh-TW/deployment.md#model-persistence-與-bootstrap-lock) · [GGUF 來源設定](zh-TW/qwen-gguf-override.md)
+
+官方 Qwen 與 Fun-ASR-Nano 使用以下啟動流程。 [模型下載程式](../docker/server/download_models.py)
 
 1. 根據 `CAPSWRITER_MODEL_TYPE` 找出對應 ASSETS
 2. 重新 hash required model artifacts，並要求 schema 2 `.capswriter-model-ready.json` 的 archive identity／SHA-256 與 size／SHA-256 manifest 完全相符
@@ -184,9 +186,7 @@ link 的 regular file；symlink 或不安全的既有 lock 會讓 bootstrap fail
 這是 POSIX advisory lock：共享 storage／volume driver 必須在所有 client 間提供
 一致的 `flock(2)` semantics，而且所有會修改該目錄的 writer 都必須遵守同一個
 lock。沒有證明 lock coherence 前，不要把共同 bootstrap 目錄放在 NFS／SMB 等
-network filesystem。模型、ready marker 與 llama runtime 都已完整，且未要求刪除
-archive 時，warm fast path 會在建立 lock 前返回；只有這個完全 ready 的情況可以
-讓 model root 維持 read-only。任何缺少 asset、recovery 或 cache cleanup 都需要
+network filesystem。模型、ready marker 與 llama runtime 都已完整，且卷內沒有待移出的權重、模型 ZIP 或其他待清理的檔案時，可使用唯讀模型卷啟動。任何缺少 asset、recovery 或 cache cleanup 都需要
 可寫 storage。
 
 容器自動下載與 production gate 目前支援的模型（對應 upstream v2.6 的 GGUF 路徑）：
@@ -196,7 +196,9 @@ archive 時，warm fast path 會在建立 lock 前返回；只有這個完全 re
 | qwen_asr | `Qwen3-ASR-1.7B-q5_k.zip` | ✅ |
 | fun_asr_nano | `Fun-ASR-Nano-GGUF.zip` | ✅ |
 
-上游裸機路徑仍保留 `sensevoice`、`paraformer` 等模型設定；本 fork 的 Docker 自動下載、GPU/CPU fallback 與驗證 gate 尚未覆蓋這些模型。若 `CAPSWRITER_MODEL_TYPE` 設為未支援值，container 會在啟動前退出並提示改用上游裸機部署或先補齊 Docker asset 支援。
+V3 預設使用 Qwen3-ASR，另支援 Fun-ASR-Nano。若舊 Docker 環境變數或伺服器設定 JSON
+仍選用 `sensevoice` 或 `paraformer`，容器會在下載模型前停止。更新
+`CAPSWRITER_MODEL_TYPE` 或 JSON 的 `values.model_type` 後重啟。
 
 ---
 
@@ -257,6 +259,7 @@ Base Compose 預設：
 ```yaml
 volumes:
   - capswriter-server-models:/app/models  # 模型 named volume
+  - capswriter-server-model-imports:/app/model-imports  # 切換時保存自備 GGUF
   - type: bind                            # 服務端熱詞（唯讀）
     source: ./hot-server.txt
     target: /app/hot-server.txt

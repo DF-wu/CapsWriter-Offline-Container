@@ -49,6 +49,8 @@ def load_type_text(system_name: str):
         "logger": SimpleNamespace(debug=lambda *_args, **_kwargs: None),
         "platform": SimpleNamespace(system=lambda: system_name),
         "_get_pynput_keyboard": lambda: SimpleNamespace(Controller=Controller),
+        "allows_target_input": lambda: True,
+        "_output_target": SimpleNamespace(get=lambda: None),
     }
     exec(compile(module, str(TEXT_OUTPUT_PATH), "exec"), namespace)
     return namespace["ProbeTextOutput"], keyboard_calls, controller_calls

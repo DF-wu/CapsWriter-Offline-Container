@@ -355,6 +355,10 @@ class ShortcutManager:
             return
 
         # 长按模式
+        if self._event_handler.handle_busy_release(
+            button_name, task, self._emulator.emulate_mouse_click,
+        ):
+            return
         if not task.is_recording:
             return
 

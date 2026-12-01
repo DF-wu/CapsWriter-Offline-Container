@@ -2,6 +2,8 @@
 
 > [Documentation home](README.md) · [繁體中文](../zh-TW/release-notes.md) · [Getting started](getting-started.md)
 
+Upgrading from a released V2 build to the V3 preview? Follow the [V2 → V3 migration guide](migration-v2-to-v3.md).
+
 ## fork-v2.2.0 — stable release
 
 Published **2026-11-16**: [GitHub Release](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v2.2.0), tag target `90f9c66`.

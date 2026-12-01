@@ -136,6 +136,25 @@ embedded credentials, query strings, or fragments. There is deliberately no
 process arguments. You may also paste the key into the masked field after the
 app starts.
 
+## Configure the server with F2
+
+Enter the API root and Bearer key in the connection panel, then press **F2** or
+choose **Server settings**. The form covers the recognition model, acceleration,
+text formatting, and HTTP and WebSocket limits.
+To open this editor at launch, add `--settings` to the TUI command.
+
+It shows the running value and the value for the next restart. Environment
+overrides are read-only and show the responsible variable. Choose **Inherit** or
+clear a number to remove its saved override. Select **Save changes**, restart
+the server, then use **F5** to check readiness. If another editor saves first,
+review your draft and choose **Discard & reload** to fetch the current revision.
+
+To enable management, set `CAPSWRITER_SETTINGS_ENABLE`, a writable
+`CAPSWRITER_SETTINGS_PATH`, and an HTTP API key on the server, then restart it.
+For the global hotkey, microphone, and desktop output settings, use
+`start_client.exe --settings` in the Windows package.
+See the [settings guide](../settings.md) for deployment and precedence.
+
 ## Operating workflow
 
 ![Bilingual CapsWriter TUI workflow from hash-locked installation through diagnostics, transcription, atomic save, retry, and cancellation cleanup](../assets/tui-workflow.svg)
@@ -167,6 +186,7 @@ cleans TUI-owned temporary recordings.
 
 | Key | Action |
 |---|---|
+| `F2` | Open server settings |
 | `F5` | Refresh health, readiness, and model diagnostics |
 | `F8` | Start recording; while recording, stop and select the WAV |
 | `F9` | Cancel microphone recording and delete its temporary WAV |

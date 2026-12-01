@@ -3,12 +3,15 @@ import hashlib
 import json
 import math
 import os
+import platform
+import re
 import shutil
 import stat
 import sys
 import tarfile
 import tempfile
 import time
+import urllib.error
 import urllib.request
 import zipfile
 from contextlib import contextmanager
@@ -19,8 +22,38 @@ ROOT_DIR = Path(__file__).resolve().parents[2]
 if ROOT_DIR.as_posix() not in sys.path:
     sys.path.insert(0, ROOT_DIR.as_posix())
 
+from docker.server.asset_files import (
+    _open_directory_nofollow,
+    _open_regular_file_at,
+    _secure_open_flags,
+    _stable_stat_signature,
+)
 from config_server import ModelPaths, ServerConfig
+from docker.server.local_checkpoint import (
+    local_checkpoint_needs_reconciliation,
+    local_checkpoint_source,
+    reconcile_local_checkpoint,
+)
+from docker.server.model_volume import (
+    official_checkpoint_paths,
+    override_checkpoint_paths,
+    remove_model_path,
+    require_model_volume_path,
+    stale_model_paths,
+)
 from fork_server.llama_backend import tesla_p4_optimization_enabled
+from fork_server.model_policy import SUPPORTED_MODEL_TYPES, require_supported_model
+from fork_server.qwen_override import (
+    CRISP_VERSION,
+    LOCAL_MODEL_PATH,
+    MAX_MODEL_BYTES,
+    MODEL_FILENAME,
+    QwenOverride,
+    configured_qwen_override,
+    crisp_runtime_path,
+    crisp_runtime_variant,
+    full_gguf_decode_options,
+)
 
 DEFAULT_DOWNLOAD_TIMEOUT_SECONDS = 60.0
 MODEL_BOOTSTRAP_LOCK_TIMEOUT_ENV = "CAPSWRITER_MODEL_BOOTSTRAP_LOCK_TIMEOUT"
@@ -43,98 +76,69 @@ LLAMA_READY_MARKER_SCHEMA = 2
 MAX_LLAMA_READY_MARKER_BYTES = 256 * 1024
 _MISSING_MARKER = object()
 
+_CRISP_CPU_LIBRARIES = {
+    "libgfortran.so.5": (3041224, "1f88b664f788e688d0999b6ef01a0e92afdf2bcfe9955ff0d34447ce86b54624"),
+    "libquadmath.so.0": (293488, "aae16e635cf513d7cb1a809b26d7b544a05b44558da271ccc4def7240a295bd4"),
+    "libgomp.so.1": (317376, "4427bcbbc6faac6eaa4e8906ea4668e1615c9cfdff442549a8f5b49c3639217f"),
+    "libopenblas.so.0": (38433296, "a8bd40c188fa20362bc1d5728a21370211c5203ddb7d689ebffe8aae0c57eb0a"),
+    "libc2pa_c.so": (22118968, "903a9d66ac448ef488e3129a5e41807fe849c9d0384623c8881bb7223b683ba8"),
+}
 
-def _secure_open_flags(*, directory: bool = False) -> int:
-    nofollow = getattr(os, "O_NOFOLLOW", None)
-    if nofollow is None:
-        raise RuntimeError("secure asset access requires O_NOFOLLOW")
-    flags = os.O_RDONLY | nofollow | getattr(os, "O_CLOEXEC", 0)
-    if directory:
-        directory_flag = getattr(os, "O_DIRECTORY", None)
-        if directory_flag is None:
-            raise RuntimeError("secure asset access requires O_DIRECTORY")
-        flags |= directory_flag
-    return flags
+# The CUDA release loads ggml plugins dynamically, including a CPU plugin
+# selected for the host's instruction set.
+_CRISP_CUDA_LIBRARIES = {
+    "libc2pa_c.so": (22118992, "8ac6b5e0e2099027f6174e0da237a2f410f01960738a75a059756940512a42a7"),
+    "libcrispasr.so.1": (27969824, "83f75db996c91fd4105eca7fd3d8e7016de04a9142d4459eee3fb150ad1de48a"),
+    "libgfortran.so.5": (3041240, "489cd322d8de0e6c24339a3d2a3f70e6f96b8ac7243cab45f778bd94321746bb"),
+    "libggml-base.so.0": (983832, "42d108eada98386db7aa1520851b7c273e4604aeec0c8b95e96568cc1f801991"),
+    "libggml-cpu-alderlake.so": (1442288, "e8417fdb75f24a7b21750e5970342239ccad2de50c7205c214663e6ebd5c99c1"),
+    "libggml-cpu-cannonlake.so": (1587576, "b247e97aa5155fdbd7c57ba0836c3e6dc4018c649fad7196aaa74b77978e3100"),
+    "libggml-cpu-cascadelake.so": (1599568, "b63f24ba79fd5ee9187738f1e0afe326f4687d8a838285ad6372204db9b42dff"),
+    "libggml-cpu-cooperlake.so": (1599640, "b1f43d896772079961a4454de89f09ebf01b16f8b5a0bade65563771da69b0cd"),
+    "libggml-cpu-haswell.so": (1446384, "921d4d668db13682e6b2b8409e45657a0f30d05b6e34db442e6d1ca7f755a15f"),
+    "libggml-cpu-icelake.so": (1599568, "bc20e3a04695ba997d46521fcd7fe6fcdd65b7f01cbaac7548a589e3c796f5af"),
+    "libggml-cpu-ivybridge.so": (1373816, "18fcbd5a908d83dff9f29f4de9518c8951ff47a840ecd804cee8c81f04c4ca71"),
+    "libggml-cpu-piledriver.so": (1369728, "c90e016d64e2e2983cff7a625b06ec26a3c76a2038edaabc0fca2afd61d72967"),
+    "libggml-cpu-sandybridge.so": (1360416, "d7209d74a793a91939fd6366a8dc6f9c278a4aefd8c424c1a8e922ab16a2f7d2"),
+    "libggml-cpu-sapphirerapids.so": (1865864, "26fc71e7b7965ed65b8b490c1a3a94ef413d4f6853a86f037cfd618b6c612875"),
+    "libggml-cpu-skylakex.so": (1587576, "13d38f5ac87a61ed9e13f0f618f030715a25e197a885497bdd30f0c531054b60"),
+    "libggml-cpu-sse42.so": (964008, "da0c05291dea3aba03d4e8f3c2281a8065ae9b33cb26c36b63c7c0b7fc445080"),
+    "libggml-cpu-x64.so": (960088, "44d868c2c1efb71bc7a76e3cba16e5412799481ca051a93acfe7d24d401fc5c5"),
+    "libggml-cpu-zen4.so": (1599640, "0bccc797d93c0dab36c4055ba61c60b2efb045bfad5c871cc10c4ee3f00b4d3a"),
+    "libggml-cuda.so": (208869904, "bb8768f20af95a2f909fc6d9d2204a25616ba9ecab985792ac942ae7be183971"),
+    "libggml.so.0": (55184, "3c3475e977a31c7a3e595982413392e79b47240212bac6fe77845b8d98abee4e"),
+    "libgomp.so.1": (317400, "6614be17eb88703ed9cb912926a6fbe04a92ffd13bb3777ca6bd3dd4ad72c351"),
+    "libopenblas.so.0": (38433320, "ed784f384be7a0e865d79901ca7ef6692a129e13148ae2e618471be77d5f26d5"),
+    "libquadmath.so.0": (293504, "d0602793b236634a6b3fad159e1b29f7604b8922eef88d924dd875496a73cd77"),
+}
 
+_CRISP_LICENSE_FILES = {
+    "LICENSE": (1184, "aa918fb53ff1948e12cdae8136e045210fb6db222a1f6f0c14bad48e6de2100e"),
+    "THIRD_PARTY_NOTICES.txt": (53350, "57ce6c4c433489e76ed9e85b425a1f085a2e3d126d628dc60f9e4d4303b18ae0"),
+}
+QWEN_OVERRIDE_MARKER = ".capswriter-qwen-override.json"
 
-def _directory_parts(path: Path) -> tuple[str, ...]:
-    parts = []
-    for part in path.parts:
-        if part in {path.anchor, "", "."}:
-            continue
-        if part == "..":
-            raise ValueError(f"路径不得包含父目录跳转: {path}")
-        parts.append(part)
-    return tuple(parts)
-
-
-def _open_directory_nofollow(path: Path, *, create: bool = False) -> int:
-    """Open every directory component without ever following a symlink."""
-
-    flags = _secure_open_flags(directory=True)
-    descriptor = os.open(path.anchor or ".", flags)
-    try:
-        for part in _directory_parts(path):
-            if create:
-                try:
-                    os.mkdir(part, mode=0o755, dir_fd=descriptor)
-                except FileExistsError:
-                    pass
-            child = os.open(part, flags, dir_fd=descriptor)
-            os.close(descriptor)
-            descriptor = child
-        return descriptor
-    except Exception:
-        os.close(descriptor)
-        raise
-
-
-def _relative_file_parts(path: Path) -> tuple[tuple[str, ...], str]:
-    if path.is_absolute():
-        raise ValueError(f"相对文件路径不得为绝对路径: {path}")
-    parts = _directory_parts(path)
-    if not parts:
-        raise ValueError(f"文件路径为空: {path}")
-    return parts[:-1], parts[-1]
-
-
-def _open_regular_file_at(root_descriptor: int, relative_path: Path) -> int:
-    """Open a regular file below one trusted directory descriptor."""
-
-    directory_parts, filename = _relative_file_parts(relative_path)
-    directory_flags = _secure_open_flags(directory=True)
-    descriptor = os.dup(root_descriptor)
-    try:
-        for part in directory_parts:
-            child = os.open(part, directory_flags, dir_fd=descriptor)
-            os.close(descriptor)
-            descriptor = child
-        file_flags = _secure_open_flags() | getattr(os, "O_NONBLOCK", 0)
-        file_descriptor = os.open(filename, file_flags, dir_fd=descriptor)
-    finally:
-        os.close(descriptor)
-
-    try:
-        file_stat = os.fstat(file_descriptor)
-    except Exception:
-        os.close(file_descriptor)
-        raise
-    if not stat.S_ISREG(file_stat.st_mode):
-        os.close(file_descriptor)
-        raise ValueError(f"资产不是普通文件: {relative_path}")
-    return file_descriptor
-
-
-def _stable_stat_signature(file_stat: os.stat_result) -> tuple[int, ...]:
-    return (
-        file_stat.st_dev,
-        file_stat.st_ino,
-        file_stat.st_mode,
-        file_stat.st_nlink,
-        file_stat.st_size,
-        file_stat.st_mtime_ns,
-        file_stat.st_ctime_ns,
-    )
+# Pinned archive, executable and library manifests for CrispASR v0.8.55.
+_CRISP_RELEASE = {
+    "cpu": (
+        "crispasr-linux-x86_64",
+        45184598, "93fae68ebd8d22e705447ce01d4953003628ec6b42fddf446ea6892a9c6899ed",
+        33090400, "1c218ab76bf4687e286b2e7225eb653d7d82fc30cd46729c4ebeee8ba0a49f36",
+        _CRISP_CPU_LIBRARIES,
+    ),
+    "cpu-legacy": (
+        "crispasr-linux-x86_64-cpu-legacy",
+        44860230, "2842be2d72131124b984ab2fbefaec0dca4c73f89b67bf5d55cd5e34d8a3d8e4",
+        32585200, "922d2ff6413e9f8e31ad4adb4bad1aa370eca24a776f1a44245c36fe85ef69b7",
+        _CRISP_CPU_LIBRARIES,
+    ),
+    "cuda": (
+        "crispasr-linux-x86_64-cuda",
+        226607438, "e731f76acf13303a18c4dd9939b1c63f97700621fcc1c0741d03f971938b02e1",
+        5215344, "44510761289c7ce26d970b2860764acc437a631926384e03107e1810e65ff18c",
+        _CRISP_CUDA_LIBRARIES,
+    ),
+}
 
 
 def _regular_file_manifest_from_descriptor(
@@ -230,6 +234,7 @@ class Asset:
         required_sizes: List[int] | None = None,
         required_sha256: List[str] | None = None,
         archive_size: int | None = None,
+        archive_subdir: str | None = None,
     ):
         self.name = name
         self.url = url
@@ -255,6 +260,7 @@ class Asset:
         if archive_size is not None and archive_size <= 0:
             raise ValueError("archive_size must be > 0")
         self.archive_size = archive_size
+        self.archive_subdir = archive_subdir
 
     @property
     def archive_path(self) -> Path:
@@ -357,10 +363,26 @@ class Asset:
         return self.is_ready_at(self.target_dir, allow_legacy=True)
 
 
+def _crisp_asset(variant: str):
+    archive_root, archive_size, digest, executable_size, executable_digest, libraries = _CRISP_RELEASE[variant]
+    runtime_path = crisp_runtime_path(variant)
+    required = {"crispasr": (executable_size, executable_digest), **libraries, **_CRISP_LICENSE_FILES}
+    return archive_root, Asset(
+        name=f"crispasr-{CRISP_VERSION}-{variant}.tar.gz",
+        url=f"https://github.com/CrispStrobe/CrispASR/releases/download/v{CRISP_VERSION}/{archive_root}.tar.gz",
+        sha256=digest,
+        archive_size=archive_size,
+        target_dir=runtime_path.parent,
+        required_files=[runtime_path.parent / name for name in required],
+        required_sizes=[size for size, _ in required.values()],
+        required_sha256=[sha256 for _, sha256 in required.values()],
+    )
+
+
 # 本 fork 只支援兩個 ASR 模型: fun_asr_nano (低延遲) 與 qwen_asr (高精度)。
 # 兩者皆為 GGUF 後端, 自帶標點 (EngineCapabilities.PUNC), 因此不需額外的 punct 模型。
 # 上游 release page: https://github.com/HaujetZhao/CapsWriter-Offline/releases/tag/models
-SUPPORTED_MODELS = ("fun_asr_nano", "qwen_asr")
+SUPPORTED_MODELS = SUPPORTED_MODEL_TYPES
 
 ASSETS = {
     "fun_asr_nano": [
@@ -369,7 +391,8 @@ ASSETS = {
             name="Fun-ASR-Nano-GGUF.zip",
             url="https://github.com/HaujetZhao/CapsWriter-Offline/releases/download/models/Fun-ASR-Nano-GGUF.zip",
             sha256="26a557923aedc44f1a3033d0a9b9c7b13cbb551f57fb9fd4b15a67bb4b57f998",
-            target_dir=Path("models") / "Fun-ASR-Nano",
+            target_dir=ModelPaths.fun_asr_nano_gguf_dir,
+            archive_subdir="Fun-ASR-Nano-GGUF",
             required_files=[
                 ModelPaths.fun_asr_nano_gguf_encoder_adaptor,
                 ModelPaths.fun_asr_nano_gguf_ctc,
@@ -389,13 +412,13 @@ ASSETS = {
     "qwen_asr": [
         Asset(
             # upstream Qwen3-ASR-1.7B-q5_k.zip (2026-05-08 release).
-            # zip 內含 Qwen3-ASR-1.7B/ 前綴目錄, 解壓位置與 target_dir 自然對齊。
-            # 若需更小體積, 改用 q4_k 版 (URL 結尾 -q4_k, sha 不同), 但 q4_k zip
-            # 內沒前綴目錄, target_dir 需相應改為 Qwen3-ASR/Qwen3-ASR-1.7B。
+            # Only replace the official checkpoint directory. Its parent also
+            # holds the operator's local Qwen3-ASR/custom.gguf.
             name="Qwen3-ASR-1.7B-q5_k.zip",
             url="https://github.com/HaujetZhao/CapsWriter-Offline/releases/download/models/Qwen3-ASR-1.7B-q5_k.zip",
             sha256="f40040fe62a5ef0c09f8699fdbcb30f18bb8ae2bcd515ed4954e1f62b8b0e88f",
-            target_dir=Path("models") / "Qwen3-ASR",
+            target_dir=ModelPaths.qwen3_asr_gguf_dir,
+            archive_subdir="Qwen3-ASR-1.7B",
             required_files=[
                 ModelPaths.qwen3_asr_gguf_encoder_frontend,
                 ModelPaths.qwen3_asr_gguf_encoder_backend,
@@ -840,18 +863,108 @@ def _model_backup_path(target_dir: Path) -> Path:
     return target_dir.with_name(f".{target_dir.name}.capswriter-backup")
 
 
+def _recover_legacy_qwen_directory() -> None:
+    """Older installers swapped the whole Qwen3-ASR directory under the lock."""
+    parent = LOCAL_MODEL_PATH.parent
+    backup = _model_backup_path(parent)
+    if not _path_lexists(backup):
+        return
+    backup_fd = _open_directory_nofollow(backup)
+    try:
+        if not _path_lexists(parent):
+            require_model_volume_path(backup)
+            require_model_volume_path(parent)
+            os.replace(backup, parent)
+        elif not _path_lexists(LOCAL_MODEL_PATH):
+            # A crash after the old installer's second rename may leave the
+            # operator's local model only in the backup. Preserve its inode.
+            name = LOCAL_MODEL_PATH.name
+            try:
+                os.close(_open_regular_file_at(backup_fd, Path(name)))
+            except FileNotFoundError:
+                return
+            require_model_volume_path(backup / name)
+            require_model_volume_path(LOCAL_MODEL_PATH)
+            parent_fd = _open_directory_nofollow(parent)
+            try:
+                os.link(name, name, src_dir_fd=backup_fd, dst_dir_fd=parent_fd,
+                        follow_symlinks=False)
+                os.unlink(name, dir_fd=backup_fd)
+            finally:
+                os.close(parent_fd)
+    finally:
+        os.close(backup_fd)
+
+
+def _publish_checkpoint_files(source: Path, target: Path, relative_files: List[Path]) -> None:
+    """Link verified bytes into the active directory without replacing operator files.
+
+    The caller supplies the readiness marker last. Keeping the source intact
+    until publication completes allows an interrupted restore to retry offline.
+    """
+    for relative in relative_files:
+        require_model_volume_path(source / relative)
+        require_model_volume_path(target / relative)
+    for relative in relative_files:
+        src = _open_directory_nofollow((source / relative).parent)
+        try:
+            dst = _open_directory_nofollow((target / relative).parent, create=True)
+            try:
+                if os.path.samestat(os.fstat(src), os.fstat(dst)):
+                    raise ValueError(f"Checkpoint source and destination coincide: {target}")
+                name = relative.name
+                os.close(_open_regular_file_at(src, Path(name)))
+                try:
+                    os.unlink(name, dir_fd=dst)
+                except FileNotFoundError:
+                    pass
+                os.link(name, name, src_dir_fd=src, dst_dir_fd=dst, follow_symlinks=False)
+            finally:
+                os.close(dst)
+        finally:
+            os.close(src)
+
+
+def _recover_official_checkpoint(asset: Asset, backup: Path) -> None:
+    if not _path_lexists(backup):
+        return
+    if not asset.is_ready() and asset.is_ready_at(backup, allow_legacy=True):
+        if asset.target_dir.is_symlink():
+            remove_model_path(asset.target_dir)
+        files = asset.required_relative_paths()
+        if _path_lexists(backup / MODEL_READY_MARKER):
+            files.append(Path(MODEL_READY_MARKER))
+        else:
+            # Pre-marker backups are valid when their full manifests match.
+            remove_model_path(asset.ready_marker_path)
+        _publish_checkpoint_files(backup, asset.target_dir, files)
+        print(f"已恢复上次中断的模型目录: {asset.target_dir}")
+    for path in official_checkpoint_paths(asset, root=backup):
+        remove_model_path(path)
+
+
 def _recover_model_backup(asset: Asset) -> None:
     backup_path = _model_backup_path(asset.target_dir)
+    if asset.archive_subdir:
+        _recover_official_checkpoint(asset, backup_path)
+        return
     if not _path_lexists(backup_path):
         return
-    if _path_lexists(asset.target_dir):
-        _remove_path(backup_path)
-        return
-    if asset.is_ready_at(backup_path, allow_legacy=True):
+    if not asset.is_ready() and asset.is_ready_at(backup_path, allow_legacy=True):
+        remove_model_path(asset.target_dir, recursive=True)
         os.replace(backup_path, asset.target_dir)
         print(f"已恢复上次中断的模型目录: {asset.target_dir}")
         return
-    _remove_path(backup_path)
+    remove_model_path(backup_path, recursive=True)
+
+
+def _recover_legacy_checkpoint(asset: Asset) -> None:
+    """Recover verified weights from before installers swapped only the checkpoint."""
+    if not asset.archive_subdir:
+        return
+    family = asset.target_dir.parent
+    backup_checkpoint = _model_backup_path(family) / asset.target_dir.name
+    _recover_official_checkpoint(asset, backup_checkpoint)
 
 
 def _write_model_ready_marker(
@@ -887,9 +1000,9 @@ def _promote_model_directory(staging_dir: Path, target_dir: Path) -> None:
         _remove_path(backup_path)
 
 
-def _install_model_asset(asset: Asset, archive: Path | BinaryIO) -> None:
+def _install_model_asset(asset: Asset, archive: Path | BinaryIO, *, extract=None) -> None:
     target_parent = asset.target_dir.parent
-    target_parent.mkdir(parents=True, exist_ok=True)
+    os.close(_open_directory_nofollow(target_parent, create=True))
     staging_dir = Path(
         tempfile.mkdtemp(
             prefix=f".{asset.target_dir.name}.capswriter-staging-",
@@ -897,14 +1010,20 @@ def _install_model_asset(asset: Asset, archive: Path | BinaryIO) -> None:
         )
     )
     try:
-        _extract(archive, staging_dir)
-        manifest = asset.artifact_manifest(staging_dir)
+        (extract or _extract)(archive, staging_dir)
+        checkpoint = staging_dir / asset.archive_subdir if asset.archive_subdir else staging_dir
+        manifest = asset.artifact_manifest(checkpoint)
         if manifest is None:
             raise FileNotFoundError(f"解压完成后仍缺少或损坏模型文件: {asset.name}")
-        _write_model_ready_marker(asset, staging_dir, manifest)
-        if not asset.is_ready_at(staging_dir, allow_legacy=False):
+        _write_model_ready_marker(asset, checkpoint, manifest)
+        if not asset.is_ready_at(checkpoint, allow_legacy=False):
             raise ValueError(f"模型完成标记验证失败: {asset.name}")
-        _promote_model_directory(staging_dir, asset.target_dir)
+        if asset.archive_subdir:
+            _publish_checkpoint_files(
+                checkpoint, asset.target_dir, [*asset.required_relative_paths(), Path(MODEL_READY_MARKER)]
+            )
+        else:
+            _promote_model_directory(checkpoint, asset.target_dir)
     finally:
         if _path_lexists(staging_dir):
             _remove_path(staging_dir)
@@ -1488,6 +1607,282 @@ def _resolve_model_type() -> str:
     )
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _hugging_face_digest(url: str) -> tuple[str, int]:
+    # Read the publisher checksum from Hub metadata before following the CDN
+    # redirect. The downloaded bytes must match this checksum before promotion.
+    request = urllib.request.Request(url, method="HEAD")
+    opener = urllib.request.build_opener(_NoRedirect())
+    try:
+        response = opener.open(request, timeout=_download_timeout_seconds())
+    except urllib.error.HTTPError as exc:
+        if exc.code not in {301, 302, 303, 307, 308}:
+            raise
+        response = exc
+    with response:
+        digest = response.headers.get("X-Linked-Etag", "").strip('"').lower()
+        size = response.headers.get("X-Linked-Size", "")
+    if not re.fullmatch("[0-9a-f]{64}", digest) or not size.isdecimal():
+        raise ValueError("Hugging Face did not publish a file checksum; set CAPSWRITER_QWEN_GGUF_SHA256")
+    return digest, int(size)
+
+
+def _override_ready(
+    source: QwenOverride,
+    cache_dir: Path | None = None,
+    *,
+    local_path: Path | None = None,
+) -> bool:
+    if source.url == "local":
+        path = source.model_path if local_path is None else local_path
+        try:
+            root = _open_directory_nofollow(path.parent)
+            try:
+                fd = _open_regular_file_at(root, Path(path.name))
+                try:
+                    _check_gguf_header(fd)
+                    if source.sha256:
+                        manifest = _regular_file_manifest_from_descriptor(fd)
+                        if not manifest or manifest["sha256"] != source.sha256:
+                            raise ValueError("Local Qwen GGUF SHA-256 does not match")
+                finally:
+                    os.close(fd)
+            finally:
+                os.close(root)
+        except OSError as exc:
+            raise ValueError(f"Place the full-audio Qwen GGUF at {source.model_path} or model-imports/custom.gguf") from exc
+        return True
+
+    try:
+        root = _open_directory_nofollow(source.cache_dir if cache_dir is None else cache_dir)
+    except (OSError, ValueError):
+        return False
+    try:
+        marker = _read_bounded_json_marker_at(root, QWEN_OVERRIDE_MARKER, 4096)
+        if not isinstance(marker, dict) or marker.get("url") != source.url:
+            return False
+        digest, size = marker.get("sha256"), marker.get("size")
+        if (not isinstance(digest, str) or not re.fullmatch("[0-9a-f]{64}", digest)
+                or type(size) is not int or not 24 <= size <= MAX_MODEL_BYTES
+                or (source.sha256 is not None and digest != source.sha256)
+                or (source.size is not None and size != source.size)):
+            return False
+        return _regular_file_manifest_at(root, Path(MODEL_FILENAME)) == {"sha256": digest, "size": size}
+    finally:
+        os.close(root)
+
+
+def _check_gguf_header(descriptor: int) -> None:
+    header = os.pread(descriptor, 8, 0)
+    if (header[:4] != b"GGUF" or int.from_bytes(header[4:8], "little") not in {2, 3}
+            or not 24 <= os.fstat(descriptor).st_size <= MAX_MODEL_BYTES):
+        raise ValueError("Expected a little-endian GGUF v2 or v3 model within the size limit")
+
+
+def _verified_gguf_manifest(
+    directory: int, filename: str, sha256: str, size: int | None,
+) -> dict[str, int | str] | None:
+    try:
+        fd = _open_regular_file_at(directory, Path(filename))
+    except (OSError, ValueError):
+        return None
+    try:
+        try:
+            _check_gguf_header(fd)
+        except ValueError:
+            return None
+        if size is not None and os.fstat(fd).st_size != size:
+            return None
+        manifest = _regular_file_manifest_from_descriptor(fd)
+        return manifest if manifest and manifest["sha256"] == sha256 else None
+    finally:
+        os.close(fd)
+
+
+def _publish_override(source: QwenOverride, staging: Path, digest: str, size: int | None) -> bool:
+    directory = _open_directory_nofollow(staging)
+    try:
+        manifest = _verified_gguf_manifest(directory, MODEL_FILENAME, digest, size)
+    finally:
+        os.close(directory)
+    if manifest is None:
+        return False
+    marker = {"url": source.url, **manifest}
+    (staging / QWEN_OVERRIDE_MARKER).write_text(json.dumps(marker), encoding="utf-8")
+    _publish_checkpoint_files(staging, source.cache_dir, [Path(MODEL_FILENAME), Path(QWEN_OVERRIDE_MARKER)])
+    return True
+
+
+def _prepare_override_model(source: QwenOverride) -> None:
+    if source.sha256 is None:
+        digest, expected_size = _hugging_face_digest(source.url)
+    else:
+        digest, expected_size = source.sha256, source.size
+    if expected_size is not None and not 24 <= expected_size <= MAX_MODEL_BYTES:
+        raise ValueError("Qwen GGUF file size is outside the supported range")
+
+    cache_parent = source.cache_dir.parent
+    require_model_volume_path(source.cache_dir)
+    os.close(_open_directory_nofollow(cache_parent, create=True))
+    with tempfile.TemporaryDirectory(prefix=".model-", dir=cache_parent) as temp:
+        staging = Path(temp)
+        model = staging / MODEL_FILENAME
+        _download(source.url, model, max_bytes=MAX_MODEL_BYTES, expected_bytes=expected_size)
+        if not _publish_override(source, staging, digest, expected_size):
+            raise ValueError("Qwen GGUF file SHA-256 mismatch or invalid GGUF")
+
+
+def _reuse_cached_override(source: QwenOverride) -> bool:
+    """The same GGUF may have been installed from a mirror or an older preset."""
+    parent = source.cache_dir.parent
+    try:
+        parent_fd = _open_directory_nofollow(parent)
+    except FileNotFoundError:
+        return False
+    try:
+        names = os.listdir(parent_fd)
+    finally:
+        os.close(parent_fd)
+    for name in names:
+        if not re.fullmatch(r"[0-9a-f]{64}|\.[0-9a-f]{64}\.capswriter-backup", name):
+            continue
+        try:
+            directory = _open_directory_nofollow(parent / name)
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+        try:
+            marker = _read_bounded_json_marker_at(directory, QWEN_OVERRIDE_MARKER, 4096)
+            if source.sha256:
+                digest = source.sha256
+                if isinstance(marker, dict) and marker.get("sha256") not in (None, digest):
+                    continue
+            else:
+                if not isinstance(marker, dict) or marker.get("url") != source.url:
+                    continue
+                digest = marker.get("sha256")
+                if not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest):
+                    continue
+            with tempfile.TemporaryDirectory(prefix=".model-", dir=parent) as temp:
+                staging = Path(temp)
+                try:
+                    info = os.stat(MODEL_FILENAME, dir_fd=directory, follow_symlinks=False)
+                    if not stat.S_ISREG(info.st_mode):
+                        continue
+                    os.link(MODEL_FILENAME, staging / MODEL_FILENAME, src_dir_fd=directory, follow_symlinks=False)
+                except FileNotFoundError:
+                    continue
+                if _publish_override(source, staging, digest, source.size):
+                    return True
+        finally:
+            os.close(directory)
+    return False
+
+
+def _reuse_imported_override(source: QwenOverride) -> bool:
+    path = local_checkpoint_source()
+    if not source.sha256 or not _path_lexists(path):
+        return False
+    parent = source.cache_dir.parent
+    directory = _open_directory_nofollow(path.parent)
+    try:
+        if not _verified_gguf_manifest(directory, path.name, source.sha256, source.size):
+            return False
+        require_model_volume_path(source.cache_dir)
+        os.close(_open_directory_nofollow(parent, create=True))
+        with tempfile.TemporaryDirectory(prefix=".model-", dir=parent) as temp:
+            staging = Path(temp)
+            fd = _open_regular_file_at(directory, Path(path.name))
+            with os.fdopen(fd, "rb") as src, (staging / MODEL_FILENAME).open("xb") as dst:
+                shutil.copyfileobj(src, dst, length=DOWNLOAD_BLOCK_SIZE)
+            return _publish_override(source, staging, source.sha256, source.size)
+    finally:
+        os.close(directory)
+
+
+def _extract_crisp_runtime(archive: BinaryIO, staging: Path, *, root: str, asset: Asset) -> None:
+    required = {
+        f"{root}/{file.name}": (file, size)
+        for file, size in zip(asset.required_files, asset.required_sizes, strict=True)
+    }
+    # Consume the large compressed CUDA bundle once, in its native file order.
+    with tarfile.open(fileobj=archive, mode="r|gz") as tar:
+        for member in tar:
+            if member.name not in required:
+                continue
+            file, size = required[member.name]
+            name = file.name
+            if not member.isfile() or member.size != size:
+                raise ValueError(f"Unexpected CrispASR runtime file: {name}")
+            with tar.extractfile(member) as infile, (staging / name).open("xb") as outfile:
+                shutil.copyfileobj(infile, outfile, length=DOWNLOAD_BLOCK_SIZE)
+    missing = [file.name for file, _ in required.values() if not (staging / file.name).is_file()]
+    if missing:
+        raise ValueError(f"Missing CrispASR runtime files: {', '.join(missing)}")
+    (staging / "crispasr").chmod(0o755)
+
+
+def _crisp_ready(asset: Asset) -> bool:
+    return asset.is_ready() and os.access(asset.target_dir / "crispasr", os.X_OK)
+
+
+def _weight_volume_clean(assets: List[Asset], source: QwenOverride | None = None) -> bool:
+    local_selected = source is not None and source.url == "local"
+    return (
+        not local_checkpoint_needs_reconciliation(local_selected)
+        and next(stale_model_paths(ASSETS, assets, source, keep_selected_archives=False), None) is None
+    )
+
+
+def _prune_stale_weights(
+    assets: List[Asset], source: QwenOverride | None, *, keep_selected_archives: bool,
+) -> None:
+    for path in stale_model_paths(ASSETS, assets, source, keep_selected_archives=keep_selected_archives):
+        print(f"Removing superseded ASR asset: {path}")
+        remove_model_path(path)
+
+
+def _prepare_qwen_override(source: QwenOverride, lock_timeout: float, remove_archives: bool) -> int:
+    if sys.platform != "linux" or platform.machine().lower() not in {"x86_64", "amd64"}:
+        raise ValueError("Qwen GGUF override currently requires a Linux x86-64 container")
+    archive_root, runtime_asset = _crisp_asset(crisp_runtime_variant())
+    if (not remove_archives and _weight_volume_clean([], source)
+            and _crisp_ready(runtime_asset) and _override_ready(source)):
+        print("Qwen GGUF override and CrispASR runtime are ready")
+        return 0
+    with _model_bootstrap_lock(lock_timeout):
+        _recover_legacy_qwen_directory()
+        if source.url == "local":
+            local_path = local_checkpoint_source()
+            _override_ready(source, local_path=local_path)
+            _prune_stale_weights([], source, keep_selected_archives=False)
+            reconcile_local_checkpoint(True)
+            if local_path != source.model_path:
+                _override_ready(source)
+        else:
+            reconcile_local_checkpoint(False)
+            ready = _override_ready(source) or _reuse_cached_override(source)
+            _prune_stale_weights([], source, keep_selected_archives=False)
+            if not ready:
+                for path in override_checkpoint_paths(source.cache_dir):
+                    remove_model_path(path)
+                if not _reuse_imported_override(source):
+                    _prepare_override_model(source)
+        _recover_model_backup(runtime_asset)
+        if not _crisp_ready(runtime_asset):
+            def extract(archive, staging):
+                _extract_crisp_runtime(archive, staging, root=archive_root, asset=runtime_asset)
+            with _ensure_verified_archive(runtime_asset) as (_, archive):
+                _install_model_asset(runtime_asset, archive, extract=extract)
+        if remove_archives:
+            _remove_model_archive_cache()
+    print("Qwen GGUF override and CrispASR runtime are ready")
+    return 0
+
+
 def _runtime_assets_ready(model_type: str, assets: List[Asset]) -> bool:
     if not all(asset.is_ready() for asset in assets):
         return False
@@ -1506,21 +1901,29 @@ def _remove_model_archives_requested() -> bool:
 
 
 def _remove_model_archive_cache() -> None:
-    downloads_dir = Path("models") / ".downloads"
-    if _path_lexists(downloads_dir):
-        _remove_path(downloads_dir)
-        print("已清理模型压缩包缓存")
+    # Model ZIPs are removed after installation regardless of this flag.
+    # The optional cleanup also releases the downloader's native runtime archives.
+    runtimes = list(LLAMA_CPP_ASSETS.values())
+    runtimes.extend(_crisp_asset(variant)[1] for variant in _CRISP_RELEASE)
+    for runtime in runtimes:
+        archive = runtime.archive_path
+        for path in (archive, archive.with_name(archive.name + ".part")):
+            if _path_lexists(path):
+                remove_model_path(path)
 
 
 def _prepare_runtime_assets_locked(model_type: str, assets: List[Asset]) -> int:
     """Run every mutating recovery/download/promotion while holding the lock."""
 
     for asset in assets:
-        _recover_model_backup(asset)
         if asset.is_ready():
             print(f"模型已就绪，跳过下载: {asset.name}")
             continue
 
+        # A corrupt or obsolete checkpoint in the selected path can also
+        # consume several GiB. Release it before fetching the replacement.
+        for path in official_checkpoint_paths(asset):
+            remove_model_path(path)
         try:
             with _ensure_verified_archive(asset) as (archive_source, archive_file):
                 if archive_source == "cached":
@@ -1545,6 +1948,7 @@ def _prepare_runtime_assets_locked(model_type: str, assets: List[Asset]) -> int:
 
         print(f"模型已准备完成: {asset.name}")
 
+    _prune_stale_weights(assets, None, keep_selected_archives=False)
     if model_type in {"qwen_asr", "fun_asr_nano"}:
         result = _prepare_llama_binaries()
         if result != 0:
@@ -1557,20 +1961,12 @@ def _prepare_runtime_assets_locked(model_type: str, assets: List[Asset]) -> int:
 
 
 def main() -> int:
-    model_type = _resolve_model_type()
-    assets = ASSETS.get(model_type)
-    if not assets:
-        print(
-            f"本 fork 只支援這幾個 ASR 模型: {SUPPORTED_MODELS}; 但 "
-            f"CAPSWRITER_MODEL_TYPE={model_type!r}",
-            file=sys.stderr,
-        )
-        print(
-            "上游 release 仍有其他模型 (sensevoice / paraformer / 等), 但本 "
-            "fork 容器化路徑不自動下載這些, 也未經測試; 如需使用請改用上游裸機部署。",
-            file=sys.stderr,
-        )
+    try:
+        model_type = require_supported_model(_resolve_model_type(), "CAPSWRITER_MODEL_TYPE")
+    except ValueError as error:
+        print(error, file=sys.stderr)
         return 1
+    assets = ASSETS[model_type]
 
     try:
         lock_timeout = _bootstrap_lock_timeout_seconds()
@@ -1579,24 +1975,37 @@ def main() -> int:
         return 1
 
     remove_archives = _remove_model_archives_requested()
-    # A fully warm runtime performs no filesystem mutation and never creates a
-    # lock file. This keeps repeated probes and read-only warm deployments viable.
-    if not remove_archives and _runtime_assets_ready(model_type, assets):
-        print(f"模型与 llama.cpp runtime 已就绪，跳过 bootstrap: {model_type}")
-        return 0
+    if model_type == "qwen_asr":
+        try:
+            override = configured_qwen_override()
+            if override is not None:
+                full_gguf_decode_options()
+                return _prepare_qwen_override(override, lock_timeout, remove_archives)
+        except (OSError, RuntimeError, TimeoutError, ValueError, tarfile.TarError, KeyError) as error:
+            print(f"Qwen GGUF override preparation failed: {error}", file=sys.stderr)
+            return 1
 
     try:
+        # An already verified, exclusive selection can start on a read-only volume.
+        if not remove_archives and _weight_volume_clean(assets) and _runtime_assets_ready(model_type, assets):
+            print(f"模型与 llama.cpp runtime 已就绪，跳过 bootstrap: {model_type}")
+            return 0
         with _model_bootstrap_lock(lock_timeout):
-            # Another container may have completed bootstrap while this process
-            # waited. Re-read every marker under the lock before mutating state.
+            _recover_legacy_qwen_directory()
+            reconcile_local_checkpoint(False)
+            for asset in assets:
+                _recover_legacy_checkpoint(asset)
+                _recover_model_backup(asset)
+            _prune_stale_weights(assets, None, keep_selected_archives=True)
             if _runtime_assets_ready(model_type, assets):
+                _prune_stale_weights(assets, None, keep_selected_archives=False)
                 print(f"模型与 llama.cpp runtime 已由其他进程准备完成: {model_type}")
                 if remove_archives:
                     _remove_model_archive_cache()
                 return 0
             return _prepare_runtime_assets_locked(model_type, assets)
     except (OSError, RuntimeError, TimeoutError, ValueError) as error:
-        print(f"无法取得安全的模型 bootstrap lock: {error}", file=sys.stderr)
+        print(f"模型准备失败: {error}", file=sys.stderr)
         return 1
 
 

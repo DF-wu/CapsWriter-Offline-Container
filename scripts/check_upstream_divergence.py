@@ -27,6 +27,12 @@ ALLOWED_UPSTREAM_DIVERGENCE = frozenset(
         "core/client/app.py",
         "core/client/transcribe/result_handler.py",
         "core/logger.py",
+        # Issue #29: retire the legacy native recognition engines.
+        "core/server/engines/factory.py",
+        "docs/文件转录功能如何使用.md",
+        "docs/模型下载的若干问题.md",
+        "docs/热词功能如何使用.md",
+        "docs/识别语言如何配置.md",
         "core/server/engines/qwen_asr_gguf/inference/asr.py",
         "core/server/engines/qwen_asr_gguf/inference/schema.py",
         "core/server/worker/check_model.py",
@@ -45,6 +51,8 @@ ALLOWED_UPSTREAM_DIVERGENCE = frozenset(
         "core/client/global_hotkey/global_hotkey.py",
         "core/client/hotword/hotword_standalone.ipynb",
         "core/client/hotword/hotword_standalone.py",
+        # Issue #29: guard selection and retain recording ownership through cleanup.
+        "core/client/llm/llm_get_selection.py",
         "core/client/llm/llm_output_typing.py",
         "core/client/manager/file_runner.py",
         "core/client/manager/mic_runner.py",
@@ -52,10 +60,12 @@ ALLOWED_UPSTREAM_DIVERGENCE = frozenset(
         "core/client/output/result_processor.py",
         "core/client/output/text_output.py",
         "core/client/shortcut/emulator.py",
+        "core/client/shortcut/event_handler.py",
         "core/client/shortcut/key_mapper.py",
         # Issue #8: share canonical chord syntax and restore only singleton locks.
         "core/client/shortcut/shortcut_config.py",
         "core/client/shortcut/shortcut_manager.py",
+        "core/client/shortcut/task.py",
         "core/client/state.py",
         "core/client/transcribe/file_transcriber.py",
         "core/client/transcribe/media_tool.py",
@@ -78,6 +88,10 @@ ALLOWED_UPSTREAM_DIVERGENCE = frozenset(
         # Keep all GGUF bindings on the verified b7798 native ABI together.
         "core/server/engines/llama/llama.py",
         "core/server/engines/llama/bin/llama.cpp二进制下载到这里.txt",
+        # Restore the caller's working directory even if native binding fails.
+        "core/server/engines/force_aligner_gguf/inference/llama.py",
+        "core/server/engines/fun_asr_gguf/inference/llama.py",
+        "core/server/engines/qwen_asr_gguf/inference/llama.py",
         # Issue #18: never swallow the selected CUDA runtime's import failure.
         "core/server/engines/qwen_asr_gguf/inference/__init__.py",
         "core/server/engines/fun_asr_gguf/inference/__init__.py",
@@ -94,13 +108,17 @@ ALLOWED_UPSTREAM_DIVERGENCE = frozenset(
         "core/client/llm/llm_watcher.py",
         "core/ui/hotword_menu_handler.py",
         "core/server/worker/__init__.py",
+        # Issue #29: include short terminal audio in the reported duration.
+        "core/server/worker/audio.py",
         "core/server/worker/gpu_boost.py",
         "core/server/worker/pipeline.py",
+        "core/server/worker/model_loader.py",
         "core/server/worker/process_manager.py",
         "core/server/worker/task_handler.py",
         "core/server/worker/worker.py",
         "core/tools/window_detector.py",
         "core/ui/tray.py",
+        "core/ui/toast_manager.py",
         "docs/text_merge_algorithm.md",
         "docs/显卡加速的若干问题.md",
         "docs/角色功能如何使用.md",

@@ -14,6 +14,8 @@ from unittest.mock import Mock, patch
 import config_server
 from fork_server import env_config
 from fork_server.http_api.runtime_config import ConfigError
+from fork_server.model_policy import require_supported_model
+from fork_server.qwen_override import configured_qwen_override
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -82,7 +84,11 @@ class QwenOverridesReviewTest(unittest.TestCase):
             ENGINE_ROOT / "qwen_asr_gguf/inference/asr.py", {"QwenASREngine"},
             os=os, llama=llama, QwenAudioEncoder=Mock(),
         )
-        factory = load_classes(ENGINE_ROOT / "factory.py", {"EngineFactory"}).EngineFactory
+        factory = load_classes(
+            ENGINE_ROOT / "factory.py", {"EngineFactory"},
+            require_supported_model=require_supported_model,
+            configured_qwen_override=configured_qwen_override,
+        ).EngineFactory
         # Preserve the real factory's public-attribute collection and dataclass
         # construction; replace only lazy importing the asset-loading adapter.
         factory._ASR_LOADERS["qwen_asr"] = lambda: (

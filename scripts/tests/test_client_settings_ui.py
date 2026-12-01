@@ -4,8 +4,9 @@ from __future__ import annotations
 import os
 from pathlib import Path
 import tempfile
+import threading
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from config_client import ClientConfig
 from fork_client.settings import load_overrides
@@ -83,6 +84,154 @@ class ClientSettingsUITest(unittest.TestCase):
         self.window.variables["input_device"].set(label)
         self.window.save()
         self.assertEqual(load_overrides(self.path)["input_device"], selection)
+
+    def test_practice_uses_unsaved_settings_and_displays_result_in_window(self):
+        self.window.variables["addr"].set("test-host")
+        self.window.variables["input_device"].set("USB Microphone")
+        finished = threading.Event()
+
+        async def transcribe(values, sample, started, cancelled):
+            self.assertEqual(values["addr"], "test-host")
+            self.assertEqual(values["input_device"], "USB Microphone")
+            self.assertEqual(sample, b"test-pcm")
+            return "這是語音輸入測試"
+
+        original_put = self.window.pending.put
+
+        def queue_event(event):
+            original_put(event)
+            if event[0] == "practice" and event[1][1] != "recognizing":
+                finished.set()
+
+        with patch("fork_client.settings_ui.microphone_sample", return_value=b"test-pcm") as record, \
+                patch("fork_client.settings_ui.transcribe_sample", side_effect=transcribe), \
+                patch.object(self.window.pending, "put", side_effect=queue_event):
+            self.window.start_practice()
+            self.window.start_practice()
+            self.assertTrue(finished.wait(3))
+            self.window.poll()
+        record.assert_called_once()
+        self.assertEqual(self.window.practice_text.get("1.0", "end-1c"), "這是語音輸入測試")
+        self.assertIn("試講成功", self.window.practice_status.get())
+        self.assertFalse(self.path.exists())
+
+    def test_practice_cancellation_prevents_audio_submission(self):
+        recording = threading.Event()
+        stopped = threading.Event()
+        finished = threading.Event()
+
+        def record(_device, cancel, _level):
+            recording.set()
+            if cancel.wait(3):
+                stopped.set()
+            return b"already-buffered"
+
+        original_put = self.window.pending.put
+
+        def queue_event(event):
+            original_put(event)
+            if event[0] == "practice" and event[1][1] != "recognizing":
+                finished.set()
+
+        with patch("fork_client.settings_ui.microphone_sample", side_effect=record), \
+                patch("fork_client.settings_ui.transcribe_sample") as transcribe, \
+                patch.object(self.window.pending, "put", side_effect=queue_event):
+            self.window.start_practice()
+            self.assertTrue(recording.wait(3))
+            self.window.variables["addr"].set("changed-host")
+            self.assertTrue(finished.wait(3))
+            self.window.poll()
+        self.assertTrue(stopped.is_set())
+        transcribe.assert_not_called()
+        self.assertEqual(self.window.practice_status.get(), "已停止試講。")
+        self.assertIsNone(self.window.practice_cancel)
+
+    def test_microphone_only_works_with_an_unconfigured_server(self):
+        self.window.variables["addr"].set("")
+        self.window.practice_text.insert("1.0", "上次結果")
+        finished = threading.Event()
+        original_put = self.window.pending.put
+
+        def queue_event(event):
+            original_put(event)
+            if event[0] == "practice":
+                finished.set()
+
+        with patch("fork_client.settings_ui.microphone_sample", return_value=b"test-pcm"), \
+                patch("fork_client.settings_ui.transcribe_sample") as transcribe, \
+                patch.object(self.window.pending, "put", side_effect=queue_event):
+            self.window.start_practice(microphone_only=True)
+            self.assertTrue(finished.wait(3))
+            self.window.poll()
+
+        transcribe.assert_not_called()
+        self.assertIn("麥克風測試成功", self.window.practice_status.get())
+        self.assertEqual(self.window.practice_text.get("1.0", "end-1c"), "上次結果")
+
+    def test_local_replay_failure_can_be_retried_without_contacting_server(self):
+        self.window.variables["addr"].set("")
+        self.window.practice_text.insert("1.0", "上次結果")
+        self.window.replay_microphone.set(True)
+        # Run each button's worker synchronously, then process its queued Tk events.
+        def inline_worker(*, target, **_kwargs):
+            return Mock(start=target)
+
+        with patch("fork_client.settings_ui.threading.Thread", side_effect=inline_worker), \
+                patch("fork_client.settings_ui.microphone_sample", return_value=b"captured"), \
+                patch("fork_client.settings_ui.replay_sample", side_effect=[OSError(), None]) as replay, \
+                patch("fork_client.settings_ui.transcribe_sample") as transcribe:
+            self.window.microphone_button.invoke()
+            self.window.poll()
+            self.assertIn("喇叭", self.window.practice_status.get())
+            self.assertTrue(self.window.microphone_button.instate(["!disabled"]))
+            self.window.microphone_button.invoke()
+            self.window.poll()
+
+        self.assertEqual([c.args[0] for c in replay.call_args_list], [b"captured", b"captured"])
+        transcribe.assert_not_called()
+        self.assertIn("回放完成", self.window.practice_status.get())
+        self.assertEqual(self.window.practice_text.get("1.0", "end-1c"), "上次結果")
+        self.assertFalse(self.path.exists())
+
+    def test_connection_result_tracks_edited_endpoint_and_ignores_late_probe(self):
+        workers = []
+        def queued_worker(*, target, **_kwargs):
+            return Mock(start=lambda: workers.append(target))
+
+        async def probe(host, _port):
+            if host == "new-host":
+                raise OSError("offline")
+
+        with patch("fork_client.settings_ui.threading.Thread", side_effect=queued_worker), \
+                patch("fork_client.settings_ui.probe_connection", side_effect=probe):
+            self.window.test_button.invoke()
+            self.window.variables["addr"].set("new-host")
+            self.assertTrue(self.window.test_button.instate(["!disabled"]))
+            self.window.test_button.invoke()
+            self.assertEqual(len(workers), 2)
+            workers[1]()
+            workers[0]()
+            self.window.poll()
+
+        self.assertIn("無法連線", self.window.connection_status.get())
+        self.assertIn("new-host", self.window.connection_status.get())
+        self.window.variables["port"].set("6018")
+        self.assertIn("重新測試", self.window.connection_status.get())
+
+    def test_first_run_save_and_launch_requires_no_practice(self):
+        import tkinter as tk
+
+        from fork_client.settings_ui import SettingsWindow
+
+        root = tk.Toplevel(self.root)
+        first_run = SettingsWindow(root, ClientConfig, first_run=True)
+        selected = first_run.notebook.select()
+        self.assertEqual(selected, str(first_run.pages["試講與檢查"]))
+        self.assertIn("Caps Lock", first_run.practice_summary.get())
+        first_run.save_and_close()
+        self.assertTrue(first_run.saved)
+        self.assertEqual(load_overrides(self.path), {})
+        self.assertFalse(root.winfo_exists())
 
     def capture_events(self, keys):
         self.window.record_shortcut()
@@ -174,6 +323,8 @@ class ClientSettingsUITest(unittest.TestCase):
         self.assertEqual(self.window.key.get(), "f1+f2")
 
     def test_record_both_modifier_sides(self):
+        if self.root.tk.call("tk", "windowingsystem") == "win32":
+            self.skipTest("Windows Tk event_generate cannot synthesize Control_R")
         self.capture_events(("Control_L", "Control_R"))
         self.assertEqual(self.window.key.get(), "ctrl_l+ctrl_r")
 

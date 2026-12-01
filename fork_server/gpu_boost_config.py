@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from fork_server.http_api.runtime_config import (
     ConfigError, parse_bool, parse_float_range, parse_int_range,
 )
+from fork_server.qwen_override import configured_qwen_override, full_gguf_backend
 
 
 @dataclass(frozen=True)
@@ -52,10 +53,7 @@ def gpu_boost_shutdown_timeout(environment: Mapping[str, str]) -> float:
 
 def _loaded_gpu_backend_active(model_type: str, recognizer) -> bool:
     """只读取各引擎明确拥有的会话，不递归探测任意对象。"""
-    if model_type == "sensevoice":
-        sessions = (recognizer.engine.encoder.session, recognizer.engine.decoder.session)
-        llm_gpu = False
-    elif model_type == "qwen_asr":
+    if model_type == "qwen_asr":
         encoder = recognizer.engine.encoder
         sessions = (encoder.sess_fe, encoder.sess_be)
         # 当前 GGUF binding 不暴露已加载模型的实际卸载层数；保留加载时的选择。
@@ -63,9 +61,6 @@ def _loaded_gpu_backend_active(model_type: str, recognizer) -> bool:
     elif model_type == "fun_asr_nano":
         sessions = (recognizer.models.encoder.sess, recognizer.models.ctc_decoder.sess)
         llm_gpu = bool(recognizer.config.llm_use_gpu and recognizer.models.model is not None)
-    elif model_type == "paraformer":
-        # Sherpa 的 OfflineRecognizer 不暴露内部 ORT session，使用实例的加载配置。
-        return str(recognizer.config.provider).upper() in {"CUDA", "DML", "TRT", "TENSORRT"}
     else:
         return False
 
@@ -75,26 +70,27 @@ def _loaded_gpu_backend_active(model_type: str, recognizer) -> bool:
 
 def configure_gpu_boost_backend(target, environment: Mapping[str, str], *, recognizer=None) -> None:
     """启动前按配置判断；worker 加载后用实例更新，在接收 mic hint／音频前完成。"""
+    model_type = getattr(target, "model_type", "qwen_asr").strip().lower()
     if str(environment.get("CAPSWRITER_INFERENCE_HARDWARE", "")).strip().lower() == "cpu":
         target.gpu_boost_backend_active = False
         return
+    if model_type == "qwen_asr" and configured_qwen_override(environment) is not None:
+        # A loaded full-GGUF engine only returns from startup after confirming CUDA.
+        backend = full_gguf_backend(environment) if recognizer is None else getattr(recognizer, "backend", None)
+        target.gpu_boost_backend_active = backend == "cuda"
+        return
 
-    model_type = getattr(target, "model_type", "qwen_asr").lower()
     if recognizer is not None:
         target.gpu_boost_backend_active = _loaded_gpu_backend_active(model_type, recognizer)
         return
 
-    from config_server import (
-        FunASRNanoGGUFArgs, ParaformerArgs, Qwen3ASRGGUFArgs, SenseVoiceArgs,
-    )
+    from config_server import FunASRNanoGGUFArgs, Qwen3ASRGGUFArgs
 
     args = {
         "qwen_asr": Qwen3ASRGGUFArgs,
         "fun_asr_nano": FunASRNanoGGUFArgs,
-        "sensevoice": SenseVoiceArgs,
-        "paraformer": ParaformerArgs,
     }.get(model_type)
-    provider = str(getattr(args, "onnx_provider", getattr(args, "provider", "CPU"))).upper()
+    provider = str(getattr(args, "onnx_provider", "CPU")).upper()
     target.gpu_boost_backend_active = (
         bool(getattr(args, "llm_use_gpu", False))
         or provider in {"CUDA", "DML", "TRT", "TENSORRT"}

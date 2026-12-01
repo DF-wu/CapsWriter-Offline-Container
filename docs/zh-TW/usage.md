@@ -5,7 +5,7 @@
 這份教學假設 Server 已經啟動（還沒有的話，請先看[開始使用](getting-started.md)）。
 內容依「每天會做的事」排列，每一節都可以單獨閱讀。
 
-![CapsWriter v2 架構：桌面、Web、CLI、TUI、OpenAI SDK 五種 Client 連到本機的 CapsWriter Server](../assets/overview.svg)
+![CapsWriter V3 架構：桌面、Web、CLI、TUI、OpenAI SDK 五種 Client 連到本機的 CapsWriter Server](../assets/overview.svg)
 
 - [1. 確認 Server 已就緒](#1-確認-server-已就緒)
 - [2. 語音打字（桌面 Client）](#2-語音打字桌面-client)
@@ -105,6 +105,7 @@ Client 視窗會顯示每一次的錄音長度、轉錄延遲與結果，例如�
 | **開機自動啟動** | 勾選／取消登入 Windows 時自動啟動 Client |
 | **日誌** | 開啟日誌資料夾（`client_latest.log`） |
 | 複製結果 | 把最後一次辨識結果放進剪貼簿 |
+| 最近逐字稿 | 選取最近十筆聽寫之一，檢查辨識原文，編輯後複製結果 |
 | 日記 | 用檔案總管打開本月的日記資料夾 |
 | 上下文 | 編輯送給模型的提示詞（人名、術語），幫助辨識 |
 | 熱詞 | 直接開啟 `user/hot.txt` |

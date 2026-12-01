@@ -7,7 +7,7 @@ This guide assumes a server is already running (if not, start with
 section stands on its own. Screenshots show the Traditional Chinese UI; the text
 explains each label.
 
-![CapsWriter v2 architecture: desktop, Web, CLI, TUI and OpenAI SDK clients connect to a local CapsWriter Server](../assets/overview.svg)
+![CapsWriter V3 architecture: desktop, Web, CLI, TUI and OpenAI SDK clients connect to a local CapsWriter Server](../assets/overview.svg)
 
 - [1. Check that the server is ready](#1-check-that-the-server-is-ready)
 - [2. Dictation (desktop client)](#2-dictation-desktop-client)
@@ -111,6 +111,7 @@ put only the values you change in `user/config_client.py`, using the names from
 | **開機自動啟動 (Start at login)** | Tick/untick starting the client when you sign in to Windows |
 | **日誌 (Logs)** | Open the log folder (`client_latest.log`) |
 | 复制结果 (copy result) | Copy the last recognition result |
+| 最近逐字稿 (recent transcripts) | Reopen one of the last ten dictations, inspect the original, edit the result and copy it |
 | 日记 (diary) | Open this month's diary folder |
 | 上下文 (context) | Edit the prompt sent to the model (names, jargon) |
 | 热词 (hotwords) | Open `user/hot.txt` |

@@ -17,6 +17,7 @@ def start_worker(
     stdin_fn: int,
     active_inference=None,
     gpu_boost_config=None,
+    model_idle_unload_seconds: int = 0,
 ):
     """识别子进程启动入口"""
     if gpu_boost_config is not None:
@@ -33,6 +34,7 @@ def start_worker(
         sockets_id,
         stdin_fn,
         active_inference=active_inference,
+        model_idle_unload_seconds=model_idle_unload_seconds,
     )
     worker.run()
 

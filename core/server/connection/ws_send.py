@@ -1,7 +1,3 @@
-import json
-import asyncio
-from multiprocessing import Queue
-
 from ..state import console
 from ..schema import Result
 from core.protocol import RecognitionMessage
@@ -47,10 +43,7 @@ async def ws_send(app):
                 )
 
                 # 获得 socket
-                websocket = next(
-                    (ws for ws in sockets.values() if str(ws.id) == result.socket_id),
-                    None,
-                )
+                websocket = sockets.get(result.socket_id)
 
                 if not websocket:
                     logger.warning(f"客户端 {result.socket_id} 不存在，跳过发送结果，任务ID: {result.task_id}")

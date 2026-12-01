@@ -6,8 +6,11 @@ import ast
 import asyncio
 import math
 import os
+import sys
 from pathlib import Path
 import threading
+import time
+from types import SimpleNamespace
 import unittest
 import uuid
 from unittest.mock import patch
@@ -15,6 +18,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 STATE_PATH = ROOT / "core" / "client" / "state.py"
+SHORTCUT_TASK_PATH = ROOT / "core" / "client" / "shortcut" / "task.py"
 STREAM_PATH = ROOT / "core" / "client" / "audio" / "stream.py"
 RECORDER_PATH = ROOT / "core" / "client" / "audio" / "recorder.py"
 WEBSOCKET_PATH = ROOT / "core" / "client" / "connection" / "websocket_manager.py"
@@ -40,7 +44,13 @@ def _load_ingress_state():
         "CLIENT_AUDIO_QUEUE_CONTROL_HEADROOM",
     }
     methods = {
-        "reserve_audio_chunk",
+        "claim_recording",
+        "start_recording",
+        "stop_recording",
+        "release_recording",
+        "owns_recording",
+        "reserve_recording_chunk",
+        "schedule_recording_chunk",
         "release_audio_chunk",
         "mark_audio_input_overflow",
         "consume_audio_input_overflow",
@@ -75,6 +85,33 @@ def _load_ingress_state():
     namespace = {"threading": threading}
     exec(compile(module, str(STATE_PATH), "exec"), namespace)
     return namespace
+
+
+def _new_ingress_state(namespace):
+    state = namespace["IngressState"]()
+    state._audio_ingress_lock = threading.Lock()
+    state._audio_owner = None
+    state._audio_reserved_chunks = 0
+    state._audio_input_overflow = False
+    state.recording = False
+    state.queue_in = asyncio.Queue(maxsize=namespace["CLIENT_AUDIO_QUEUE_MAX_CHUNKS"] + 8)
+    return state
+
+
+def _load_shortcut_task():
+    tree = ast.parse(SHORTCUT_TASK_PATH.read_text(encoding="utf-8"))
+    body = [tree.body[1], next(node for node in tree.body if isinstance(node, ast.ClassDef))]
+    module = ast.Module(body=body, type_ignores=[])
+    namespace = {
+        "asyncio": asyncio,
+        "time": time,
+        "Event": threading.Event,
+        "Lock": threading.Lock,
+        "Status": lambda *_a, **_kw: SimpleNamespace(start=lambda: None, stop=lambda: None),
+        "logger": SimpleNamespace(info=lambda *_a: None, warning=lambda *_a: None),
+    }
+    exec(compile(module, str(SHORTCUT_TASK_PATH), "exec"), namespace)
+    return namespace["ShortcutTask"]
 
 
 def _load_transcribe_method():
@@ -131,21 +168,111 @@ def _load_file_result_timeout_parser():
 class ClientAudioIngressTest(unittest.TestCase):
     def test_callback_reservations_have_a_hard_cap_and_sticky_overflow(self) -> None:
         namespace = _load_ingress_state()
-        state = namespace["IngressState"]()
-        state._audio_ingress_lock = threading.Lock()
-        state._audio_reserved_chunks = 0
-        state._audio_input_overflow = False
+        state = _new_ingress_state(namespace)
+        owner = object()
+        self.assertTrue(state.claim_recording(owner))
+        state.start_recording(1.0)
         limit = namespace["CLIENT_AUDIO_QUEUE_MAX_CHUNKS"]
 
-        self.assertTrue(all(state.reserve_audio_chunk() for _ in range(limit)))
-        self.assertFalse(state.reserve_audio_chunk())
+        for _ in range(limit):
+            self.assertIs(state.reserve_recording_chunk(input_overflow=False), owner)
+        self.assertIsNone(state.reserve_recording_chunk(input_overflow=False))
         self.assertEqual(state.pending_audio_chunks, limit)
         self.assertTrue(state.consume_audio_input_overflow())
         self.assertFalse(state.consume_audio_input_overflow())
 
         state.release_audio_chunk()
-        self.assertTrue(state.reserve_audio_chunk())
+        self.assertIs(state.reserve_recording_chunk(input_overflow=False), owner)
         self.assertEqual(state.pending_audio_chunks, limit)
+
+    def test_reserved_callback_cannot_cross_a_capture_boundary(self) -> None:
+        state = _new_ingress_state(_load_ingress_state())
+        first, second = object(), object()
+        self.assertTrue(state.claim_recording(first))
+        state.start_recording(1.0)
+        self.assertIs(state.reserve_recording_chunk(input_overflow=False), first)
+        state.stop_recording()
+
+        self.assertFalse(state.claim_recording(second))
+        self.assertFalse(state.schedule_recording_chunk(first, None, None))
+        state.release_recording(first)
+        self.assertTrue(state.claim_recording(second))
+        state.start_recording(2.0)
+        self.assertFalse(state.schedule_recording_chunk(first, None, None))
+        state.release_audio_chunk()
+        self.assertEqual(state.pending_audio_chunks, 0)
+        self.assertFalse(state.consume_audio_input_overflow())
+        self.assertIsNone(state.reserve_recording_chunk(input_overflow=True))
+        self.assertTrue(state.consume_audio_input_overflow())
+
+    def test_shortcut_owner_survives_finish_and_cancel_cleanup(self) -> None:
+        async def scenario():
+            state = _new_ingress_state(_load_ingress_state())
+            app = SimpleNamespace(state=state, loop=asyncio.get_running_loop())
+            key = SimpleNamespace(key="test", suppress=True, is_toggle_key=lambda: False)
+            entered = asyncio.Event()
+            allow_finish = asyncio.Event()
+            cleaning_up = asyncio.Event()
+            allow_cleanup = asyncio.Event()
+            observed = []
+
+            class Recorder:
+                def __init__(self, _app):
+                    pass
+
+                async def record_and_send(self):
+                    await state.queue_in.get()
+                    state.queue_in.task_done()
+                    entered.set()
+                    try:
+                        await allow_finish.wait()
+                        event = await state.queue_in.get()
+                        state.queue_in.task_done()
+                        observed.append(event["type"])
+                    except asyncio.CancelledError:
+                        cleaning_up.set()
+                        await allow_cleanup.wait()
+                        raise
+
+            shortcut_task = _load_shortcut_task()
+            first = shortcut_task(app, key, Recorder)
+            second = shortcut_task(app, key, Recorder)
+            with patch.dict(sys.modules, {
+                "core.tools.window_detector": SimpleNamespace(get_foreground_window_identity=lambda: None),
+            }):
+                self.assertTrue(first.launch())
+                await entered.wait()
+                first.finish()
+                self.assertFalse(second.launch())
+                allow_finish.set()
+                await first.task
+                await asyncio.sleep(0)
+                self.assertEqual(observed, ["finish"])
+                self.assertEqual(state.queue_in.qsize(), 0)
+
+                entered.clear()
+                allow_finish.clear()
+                self.assertTrue(second.launch())
+                await entered.wait()
+                second.cancel()
+                await cleaning_up.wait()
+                self.assertFalse(first.launch())
+                allow_cleanup.set()
+                with self.assertRaises(asyncio.CancelledError):
+                    await second.task
+                await asyncio.sleep(0)
+
+                self.assertTrue(first.launch())
+                first.cancel()
+                await asyncio.sleep(0)
+                await asyncio.sleep(0)
+                await asyncio.sleep(0)
+                self.assertIsNone(first.task)
+                self.assertTrue(state.queue_in.empty())
+                self.assertTrue(second.launch())
+                second.cancel()
+
+        asyncio.run(asyncio.wait_for(scenario(), timeout=2))
 
     def test_portaudio_callback_never_schedules_blocking_queue_put_coroutines(self) -> None:
         callback = _class_method(STREAM_PATH, "AudioStreamManager", "_audio_callback")
@@ -156,8 +283,10 @@ class ClientAudioIngressTest(unittest.TestCase):
             and isinstance(node.func, ast.Attribute)
         }
 
-        self.assertIn("reserve_audio_chunk", calls)
-        self.assertIn("call_soon_threadsafe", calls)
+        self.assertIn("reserve_recording_chunk", calls)
+        self.assertIn("schedule_recording_chunk", calls)
+        schedule = _class_method(STATE_PATH, "ClientState", "schedule_recording_chunk")
+        self.assertIn("call_soon_threadsafe", ast.unparse(schedule))
         self.assertIn("put_nowait", calls)
         self.assertNotIn("run_coroutine_threadsafe", calls)
 

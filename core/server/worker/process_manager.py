@@ -165,7 +165,10 @@ class ProcessManager:
                       state.sockets_id,
                       stdin_fn,
                       state.recognizer_active_inference),
-                kwargs={"gpu_boost_config": gpu_boost_config},
+                kwargs={
+                    "gpu_boost_config": gpu_boost_config,
+                    "model_idle_unload_seconds": ServerConfig.model_idle_unload_seconds,
+                },
                 daemon=True
             )
             self._process = process

@@ -9,7 +9,7 @@
 
 import re
 import time
-from core.server.state import WorkerState, console, session_key
+from core.server.state import WorkerState, console
 from core.server.schema import Task, Result
 from core.server.formatter import TextFormatter
 from core.tools.token_sync import sync_tokens_from_text
@@ -62,120 +62,27 @@ class TaskPipeline:
             return self._process(task)
 
     def _process(self, task: Task) -> Result:
-        """
-        处理单个音频任务片段并返回识别结果
-        """
+        """处理音频片段，并在终止消息到达时完成会话。"""
         try:
             logger.info(f"任务 {task.task_id[:8]}, 语言={task.language}, 类型={task.type}")
-            is_first_segment = session_key(
-                task.socket_id,
-                task.task_id,
-            ) not in self.state.sessions
             session = self.state.get_session(task.task_id, task.socket_id, task.type)
             result = session.result
-
-            # 2. 预处理音频并获取采样点
             samples = process_audio_task(task, result)
 
-            # 空音频或极短音频，跳过推理直接返回
-            if samples is None:
-                result.time_start, result.time_submit = task.time_start, task.time_submit
-                result.time_complete = time.time()
-                result.is_final = task.is_final
-                return result
+            if samples is not None:
+                self._recognize_segment(task, result, samples)
+            if task.is_final:
+                self._finalize(result)
 
-            # 3. 执行识别推理
-            stream = self.recognizer.create_stream()
-            stream.accept_waveform(task.samplerate, samples)
-            self.recognizer.decode_stream(stream, context=task.context, language=task.language)
-
-            # 更新基础时序
-            result.time_start, result.time_submit = task.time_start, task.time_submit
+            result.time_start = task.time_start
+            result.time_submit = task.time_submit
             result.time_complete = time.time()
-
-            # 4. 路径 A: 简单文本拼接 (主要用于实时回显)
-            asr_raw_text = stream.result.text
-            if transcript_logging_enabled():
-                logger.info(f'模型输出：{asr_raw_text}')
-                console.print(f'\033[0G  模型输出：[cyan]{asr_raw_text}', soft_wrap=True)
-            else:
-                logger.info(f'模型输出：[redacted], 字符数={len(asr_raw_text)}')
-                console.print('\033[0G  模型输出：[dim]<redacted>', soft_wrap=True)
-            self._process_simple_merge(result, asr_raw_text)
-
-            # 5. 路径 B: 对齐增强 (仅针对文件任务)
-            # 门控：仅在“文件任务”且“引擎不支持时间戳”时，才调用外部 Aligner
-            caps = self.recognizer.capabilities
-            if (task.type == 'file'
-                and EngineCapabilities.TIMESTAMPS not in caps 
-                and self.aligner 
-                and stream.result.text.strip()):
-                
-                logger.debug(f"🚩 [Pipeline] 正在对文件分片执行对齐补齐...")
-                align_res = self.aligner.align(audio=samples, text=stream.result.text, language=task.language, offset_sec=0.0)
-                if align_res and align_res.items:
-                    stream.result.tokens = [it.text for it in align_res.items]
-                    stream.result.timestamps = [it.start_time for it in align_res.items]
-
-
-            # 6. 精确 Token 级拼接 (即便没有对齐器，原生支持时间戳的模型也会走这里)
-            new_tokens = process_tokens_safely(stream.result.tokens)
-            new_timestamps = list(stream.result.timestamps)
-            
-            result.tokens, result.timestamps = merge_tokens_by_sequence_matcher(
-                prev_tokens=result.tokens,
-                prev_timestamps=result.timestamps,
-                new_tokens=new_tokens,
-                new_timestamps=new_timestamps,
-                offset=task.offset,
-                overlap=task.overlap,
-                is_first_segment=is_first_segment
-            )
-            
-            # 7. 生成精确文本结果 (text_accu)
-            result.text_accu = tokens_to_text(result.tokens)
-
-            # 8. 最终阶段处理 (任务结束时的格式化)
-            if not task.is_final:
-                return result
-
-            # 任务结束清理与最终格式化
-            raw_text = result.text
-            result.text = self.formatter.format(result.text)
-            result.text_accu = self.formatter.format(result.text_accu)
-            if transcript_logging_enabled():
-                console.print(f'  片段拼接：[purple]{raw_text}', soft_wrap=True)
-                console.print(f'  格式化后：[green]{result.text}\n', soft_wrap=True)
-                logger.debug(f'格式调整：{raw_text} --> {result.text}')
-            else:
-                console.print('  片段拼接：[dim]<redacted>', soft_wrap=True)
-                console.print('  格式化后：[dim]<redacted>\n', soft_wrap=True)
-                logger.debug(
-                    f'格式调整：[redacted], '
-                    f'原字符数={len(raw_text)}, 格式化字符数={len(result.text)}'
+            result.is_final = task.is_final
+            if result.is_final:
+                logger.info(
+                    f"任务完成: {task.task_id[:8]}, 时长={result.duration:.2f}s, "
+                    f"最终片段耗时={result.time_complete - task.time_submit:.3f}s"
                 )
-
-            # 将格式化引入的标点同步回 token 序列
-            if result.tokens and result.text_accu:
-                result.tokens, result.timestamps = sync_tokens_from_text(
-                    result.tokens, result.timestamps, result.text_accu
-                )
-            
-            # 如果依然没有 tokens (麦克风跳过了对齐)，则用 text 回退
-            if not result.tokens and result.text:
-                result.text_accu = result.text
-                chars = list(result.text_accu.replace(' ', ''))
-                if chars and result.duration > 0:
-                    t_per_char = result.duration / len(chars)
-                    result.tokens, result.timestamps = chars, [i * t_per_char for i in range(len(chars))]
-            
-            result.is_final = True
-            
-            # 打印统计
-            process_time = result.time_complete - task.time_submit
-            rtf = process_time / result.duration if result.duration > 0 else 0
-            logger.info(f"任务完成: {task.task_id[:8]}, 时长={result.duration:.2f}s, 耗时={process_time:.3f}s, RTF={rtf:.3f}")
-
             return result
 
         except Exception as e:
@@ -184,3 +91,80 @@ class TaskPipeline:
             else:
                 logger.error("推理管线错误: [details redacted]", exc_info=False)
             raise
+
+    def _recognize_segment(self, task: Task, result: Result, samples) -> None:
+        stream = self.recognizer.create_stream()
+        stream.accept_waveform(task.samplerate, samples)
+        self.recognizer.decode_stream(stream, context=task.context, language=task.language)
+
+        segment = stream.result
+        if transcript_logging_enabled():
+            logger.info(f'模型输出：{segment.text}')
+            console.print(f'\033[0G  模型输出：[cyan]{segment.text}', soft_wrap=True)
+        else:
+            logger.info(f'模型输出：[redacted], 字符数={len(segment.text)}')
+            console.print('\033[0G  模型输出：[dim]<redacted>', soft_wrap=True)
+        self._process_simple_merge(result, segment.text)
+
+        tokens = segment.tokens
+        timestamps = segment.timestamps
+        if (
+            task.type == 'file'
+            and EngineCapabilities.TIMESTAMPS not in self.recognizer.capabilities
+            and self.aligner
+            and segment.text.strip()
+        ):
+            logger.debug("正在对文件分片执行对齐补齐")
+            alignment = self.aligner.align(
+                audio=samples,
+                text=segment.text,
+                language=task.language,
+                offset_sec=0.0,
+            )
+            if alignment and alignment.items:
+                tokens = [item.text for item in alignment.items]
+                timestamps = [item.start_time for item in alignment.items]
+
+        # Token 拼接器会在尚无历史 token 时直接采用本片段。
+        result.tokens, result.timestamps = merge_tokens_by_sequence_matcher(
+            prev_tokens=result.tokens,
+            prev_timestamps=result.timestamps,
+            new_tokens=process_tokens_safely(tokens),
+            new_timestamps=list(timestamps),
+            offset=task.offset,
+            overlap=task.overlap,
+        )
+        result.text_accu = tokens_to_text(result.tokens)
+
+    def _finalize(self, result: Result) -> None:
+        raw_text = result.text
+        result.text = self.formatter.format(raw_text)
+        if result.text_accu == raw_text:
+            result.text_accu = result.text
+        else:
+            result.text_accu = self.formatter.format(result.text_accu)
+
+        if transcript_logging_enabled():
+            console.print(f'  片段拼接：[purple]{raw_text}', soft_wrap=True)
+            console.print(f'  格式化后：[green]{result.text}\n', soft_wrap=True)
+            logger.debug(f'格式调整：{raw_text} --> {result.text}')
+        else:
+            console.print('  片段拼接：[dim]<redacted>', soft_wrap=True)
+            console.print('  格式化后：[dim]<redacted>\n', soft_wrap=True)
+            logger.debug(
+                f'格式调整：[redacted], '
+                f'原字符数={len(raw_text)}, 格式化字符数={len(result.text)}'
+            )
+
+        if result.tokens and result.text_accu:
+            result.tokens, result.timestamps = sync_tokens_from_text(
+                result.tokens, result.timestamps, result.text_accu
+            )
+
+        if not result.tokens and result.text:
+            result.text_accu = result.text
+            chars = list(result.text_accu.replace(' ', ''))
+            if chars and result.duration > 0:
+                seconds_per_char = result.duration / len(chars)
+                result.tokens = chars
+                result.timestamps = [i * seconds_per_char for i in range(len(chars))]

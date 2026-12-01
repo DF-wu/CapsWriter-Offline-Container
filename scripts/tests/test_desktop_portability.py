@@ -263,7 +263,7 @@ class DesktopPortabilityTest(unittest.TestCase):
     def test_universal_entrypoint_changes_only_http_settings(self):
         class DesktopConfig:
             enable_tray = True
-            model_type = "sensevoice"
+            model_type = "fun_asr_nano"
             addr = "0.0.0.0"
 
         settings = start_server_universal.configure_http_api(
@@ -282,10 +282,28 @@ class DesktopPortabilityTest(unittest.TestCase):
         self.assertEqual(DesktopConfig.http_api_port, 6027)
         self.assertEqual(DesktopConfig.http_api_cors_origins, ["http://localhost:5173"])
         self.assertTrue(DesktopConfig.enable_tray)
-        self.assertEqual(DesktopConfig.model_type, "sensevoice")
+        self.assertEqual(DesktopConfig.model_type, "fun_asr_nano")
         self.assertEqual(DesktopConfig.addr, "0.0.0.0")
         self.assertEqual(DesktopConfig.max_websocket_connections, 11)
         self.assertEqual(DesktopConfig.max_websocket_task_seconds, 7200.5)
+
+    def test_native_idle_unload_setting_and_environment_override(self):
+        class DesktopConfig:
+            model_idle_unload_seconds = 300
+
+        start_server_universal.configure_http_api({}, DesktopConfig)
+        self.assertEqual(DesktopConfig.model_idle_unload_seconds, 300)
+        start_server_universal.configure_http_api(
+            {"CAPSWRITER_MODEL_IDLE_UNLOAD_SECONDS": "0"}, DesktopConfig
+        )
+        self.assertEqual(DesktopConfig.model_idle_unload_seconds, 0)
+
+    def test_native_idle_unload_rejects_invalid_python_setting(self):
+        class DesktopConfig:
+            model_idle_unload_seconds = -5
+
+        with self.assertRaisesRegex(ConfigError, "CAPSWRITER_MODEL_IDLE_UNLOAD_SECONDS"):
+            start_server_universal.configure_http_api({}, DesktopConfig)
 
     def test_universal_entrypoint_rejects_invalid_http_environment(self):
         with self.assertRaises(ConfigError):

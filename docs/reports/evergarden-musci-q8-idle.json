@@ -1,0 +1,229 @@
+{
+  "schema_version": 1,
+  "date": "2026-12-01",
+  "hardware": {
+    "host": "Evergarden",
+    "gpu": "NVIDIA GeForce RTX 3080",
+    "gpu_memory_mib": 10240,
+    "driver": "620.73.04",
+    "docker_cpu_quota": 6,
+    "asr_threads": 4
+  },
+  "server": {
+    "image_dependency_base": "ghcr.io/df-wu/capswriter-offline-server@sha256:bf89b717c4f7ed992de55d7a021a8eea4fc9c14282572a3f59025c8ea65b65fd",
+    "base_revision": "5b9d8a6f5eaba56f6e68b1b58c515ba4ff8856c9",
+    "app_parent_revision": "42c50dce330748f0394acfbb0df8efe4e5307d5b",
+    "runtime_hashes_sha256": {
+      "config_server.py": "e1d249a15f14b4376f821ee4a788bd6a600e221432fc05e802da9582e99758eb",
+      "start_server_universal.py": "85382c64f477097c97136434ce6cb3d20e7300d5fedddeb2aef777575efb8de9",
+      "fork_server/env_config.py": "1766c5c071ab5230169b4589ad140998b22497099fe82d1cf537abeeca8c7560",
+      "fork_server/runtime_limits.py": "4370ef72f38594e42b2600ef66be564a8137d3983972e156daaaf728c0f0edf7",
+      "fork_server/settings_bootstrap.py": "fedbbff243f180553a77e58918e5d265af02629c50d78b4178792ed23987b19e",
+      "fork_server/gpu_boost_config.py": "0eb65a4bf637432bec5d639efbd0cb725a8d58484811b79e757cee7fd365e8a4",
+      "fork_server/qwen_override.py": "fbd1ad976787086ed51f6269da797ae522aebc4f8dad8f06d74de5fe96dc69d9",
+      "core/server/engines/factory.py": "afe261bb6f5e6cc2c46f393bb024ee53edf9ee0bf6ba1f0f63d99091269db8b0",
+      "core/server/engines/qwen_full_gguf.py": "139c7bd5d5e0c27a0629a4ef7934b724e8d362caf20f03c88f66cee707af4518",
+      "core/server/worker/__init__.py": "31d35da01a23d6c2de031bf7b77e80cf33a4404ddac554d24f963fde8c7b8093",
+      "core/server/worker/process_manager.py": "d87f0d8cf07f63ac82aaf2c35402c77ac39daa4f3af53e95e9f065c568af660c",
+      "core/server/worker/worker.py": "dd4152c32c0fad7948b49088de5b98c739bd258243a06d39111f7626ce1bab28",
+      "core/server/worker/model_loader.py": "352c532885c0580184f2a36f48d0194522319aa7285d03aae5b8c5fd2e070786",
+      "core/server/worker/task_handler.py": "af864d2b235bfe4360135ebe385e0f90bd6eb97aaeba4cff14b1c830ad84a3ee",
+      "core/server/engines/llama/llama.py": "7e21a1d412748355f40fe365bb8ae742e49aefb55b4ff61cac8b82ae5b4d4efb",
+      "core/server/engines/fun_asr_gguf/inference/llama.py": "1122987cbc5bc396a4c3904a9bedbe0df5f022c21924b947f9bb391b15dad216",
+      "core/server/engines/force_aligner_gguf/inference/llama.py": "1122987cbc5bc396a4c3904a9bedbe0df5f022c21924b947f9bb391b15dad216",
+      "core/server/engines/qwen_asr_gguf/inference/llama.py": "1122987cbc5bc396a4c3904a9bedbe0df5f022c21924b947f9bb391b15dad216",
+      "docker/server/download_models.py": "9b1c7db7cb0bde3026faef5103ca179e72bc0db97018a597e2defa07f1381e4e",
+      "docker/server/entrypoint.sh": "de1270e5aa5d075c4691499a93b9ada3e00d8da2dc2d1895c8467aba4b833caf",
+      "docker/server/Dockerfile.musci-cuda": "16a091500eb1f7a74c2dd8bdcbffe03db8e9035775b85fcb78ccc25d1c0b7102",
+      "requirements/crisp-cuda.lock": "b57aa4861134c19afd0f1217e2ac72a2b0f36b54aaa86d7f1fb0bcb0124dbce1"
+    },
+    "image_id": "sha256:dfb18852a76649d0f65f9d225a6b1f3a28d01843fa30657e7a4a110711f711d0",
+    "assembly": "Reused the released image dependency layers, replaced /app with the candidate checkout, built docker/server/Dockerfile.musci-cuda with its pinned wheels. No application bind mount. Ran stock tini, entrypoint, bootstrap, worker, HTTP and WebSocket health check.",
+    "gpu_passthrough": "Docker --device for the NVIDIA device nodes and read-only host driver library mounts. The Docker daemon had no NVIDIA container runtime configured."
+  },
+  "model": {
+    "name": "musci-q8_0",
+    "runtime": "CrispASR 0.8.55",
+    "backend": "cuda",
+    "model_size_bytes": 2506723200,
+    "sha256": "9ae6398b9c84765ca7f0df34ade7aae3dfc8fb05ae6dcdd24e4e83b3fc075971",
+    "preset_download": "https://huggingface.co/cstr/musci-asr-qwen-1019-GGUF/resolve/b6b266e1b268b6ed1234eacd585f8ea4dc50508f/musci-asr-qwen-1019-q8_0.gguf",
+    "temperature": 0,
+    "language_request_parameter": "omitted (automatic)"
+  },
+  "audio": {
+    "dataset": "ASCEND",
+    "benchmark_id": "mix-0009",
+    "duration_s": 4.03,
+    "channels": 1,
+    "sample_rate_hz": 16000,
+    "format": "WAV PCM S16LE",
+    "wav_sha256": "58bdacc301f9d6d746561bbfb83a87e493378f425bb2f0a739597682251b4c0b",
+    "source_wav_sha256": "7317a4752e95039e6f6c345ef5b15fdd18fc7f48353cc893e6f99218a682c9a3"
+  },
+  "method": {
+    "request": "Stock capswriter_cli transcribe_file over loopback TCP to POST /v1/audio/transcriptions, verbose_json. Timed upload through full result.",
+    "timing": "monotonic wall time",
+    "vram": "nvidia-smi --query-compute-apps=pid,process_name,used_gpu_memory, filtered by container cgroup",
+    "release": "Poll until no GPU process in the test container; elapsed is measured after the response and GPU snapshot.",
+    "health_probes_after_idle": [
+      "GET /ready: 200",
+      "GET /health: 200",
+      "docker/server/healthcheck.py: exit 0",
+      "No container GPU process after 1 further second."
+    ],
+    "concurrency": "Two clients released by a threading.Barrier, sampled NVIDIA PIDs from both submissions until completion.",
+    "cold_test": "Wait for complete release, send a single request, send another warm request with the same audio, repeat three times.",
+    "scope": "One code-switching clip, one GPU, model cached on disk for reloads. No host reboot or OS cache flush."
+  },
+  "trials": {
+    "downloaded_weights_native_runtime_already_cached": {
+      "scenario": "default",
+      "container_start_to_ready_s": 60.1703778639785,
+      "initial_gpu": {
+        "748683": {
+          "process": "crispasr",
+          "allocated_mib": 2840
+        }
+      },
+      "first": {
+        "latency_s": 0.46529033000115305,
+        "result_text": "那我专业是那个 ISM，Information Systems Management。"
+      },
+      "after_first": {
+        "748683": {
+          "process": "crispasr",
+          "allocated_mib": 3796
+        }
+      },
+      "after_6s": {
+        "748683": {
+          "process": "crispasr",
+          "allocated_mib": 3796
+        }
+      },
+      "second": {
+        "latency_s": 0.19819746300345287,
+        "result_text": "那我专业是那个 ISM，Information Systems Management。"
+      }
+    },
+    "cached_weights_default": {
+      "scenario": "default",
+      "container_start_to_ready_s": 3.799251254997216,
+      "initial_gpu": {
+        "751620": {
+          "process": "crispasr",
+          "allocated_mib": 2840
+        }
+      },
+      "first": {
+        "latency_s": 0.4682571140001528,
+        "result_text": "那我专业是那个 ISM，Information Systems Management。"
+      },
+      "after_first": {
+        "751620": {
+          "process": "crispasr",
+          "allocated_mib": 3796
+        }
+      },
+      "after_6s": {
+        "751620": {
+          "process": "crispasr",
+          "allocated_mib": 3796
+        }
+      },
+      "second": {
+        "latency_s": 0.1999165730085224,
+        "result_text": "那我专业是那个 ISM，Information Systems Management。"
+      }
+    },
+    "cached_weights_idle_unload_seconds_3": {
+      "scenario": "enabled",
+      "container_start_to_ready_s": 3.7993903769529425,
+      "initial_gpu": {
+        "749624": {
+          "process": "crispasr",
+          "allocated_mib": 2840
+        }
+      },
+      "first": {
+        "latency_s": 0.4709125080262311,
+        "result_text": "那我专业是那个 ISM，Information Systems Management。"
+      },
+      "after_first": {
+        "749624": {
+          "process": "crispasr",
+          "allocated_mib": 3796
+        }
+      },
+      "release_s": 2.9926183450152166,
+      "ready_while_unloaded": 200,
+      "health_while_unloaded": 200,
+      "wake_requests": [
+        {
+          "latency_s": 1.4059414039948024,
+          "result_text": "那我专业是那个 ISM，Information Systems Management。"
+        },
+        {
+          "latency_s": 1.5518030530074611,
+          "result_text": "那我专业是那个 ISM，Information Systems Management。"
+        }
+      ],
+      "native_pids_during_wake": [
+        "750086"
+      ],
+      "after_wake": {
+        "750086": {
+          "process": "crispasr",
+          "allocated_mib": 3814
+        }
+      },
+      "second_release_s": 3.152567898039706,
+      "after_second_release": {},
+      "solo_reloads": [
+        {
+          "latency_s": 1.442383183981292,
+          "result_text": "那我专业是那个 ISM，Information Systems Management。",
+          "gpu_after": {
+            "750391": {
+              "process": "crispasr",
+              "allocated_mib": 3796
+            }
+          },
+          "warm_latency_s": 0.2003288790001534,
+          "release_s": 3.029081992979627
+        },
+        {
+          "latency_s": 1.4511058770003729,
+          "result_text": "那我专业是那个 ISM，Information Systems Management。",
+          "gpu_after": {
+            "750633": {
+              "process": "crispasr",
+              "allocated_mib": 3796
+            }
+          },
+          "warm_latency_s": 0.20195037900703028,
+          "release_s": 3.0317112580523826
+        },
+        {
+          "latency_s": 1.5486476169899106,
+          "result_text": "那我专业是那个 ISM，Information Systems Management。",
+          "gpu_after": {
+            "750875": {
+              "process": "crispasr",
+              "allocated_mib": 3796
+            }
+          },
+          "warm_latency_s": 0.19242494797799736,
+          "release_s": 3.03442099300446
+        }
+      ]
+    }
+  },
+  "summary": {
+    "cold_single_request_median_s": 1.4511058770003729,
+    "warm_single_request_median_s": 0.2003288790001534,
+    "after_request_release_median_s": 3.0317112580523826,
+    "test_harness_sha256": "65e66acab49023e5b0818d95d4f0fee811140578ddac944aabfe51e2bb9878fa"
+  }
+}

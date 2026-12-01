@@ -54,7 +54,7 @@ class ClientConfig:
 ```python
 # user/config_server.py
 class ServerConfig:
-    model_type = 'sensevoice'
+    model_type = 'qwen_asr'
 
 class Qwen3ASRGGUFArgs:
     llm_use_gpu = False
@@ -66,6 +66,11 @@ not valid Python stops startup with the file name and the error. Only the
 assigned attribute changes: values that the shipped file derives from another
 attribute (for example model paths built from `ModelPaths.model_dir`) must be
 set explicitly as well.
+
+V3 supports `qwen_asr` and `fun_asr_nano`. Replace any saved
+`sensevoice` or `paraformer` selection in `user/config_server.py`, the
+server settings JSON, or `CAPSWRITER_MODEL_TYPE` before restarting. To use
+the default Qwen3-ASR, you can also remove the old model selection.
 
 ## Order of precedence
 

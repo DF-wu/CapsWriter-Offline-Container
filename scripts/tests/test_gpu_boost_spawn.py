@@ -9,7 +9,7 @@ from unittest.mock import patch
 from config_server import ServerConfig
 
 
-def _spawn_probe(output, snapshot):
+def _spawn_probe(output, snapshot, model_idle_unload_seconds):
     """Run the production entrypoint in a fresh interpreter with a fake model worker."""
     source = Path(__file__).resolve().parents[2] / "core/server/worker/__init__.py"
     tree = ast.parse(source.read_text(encoding="utf-8"))
@@ -18,17 +18,19 @@ def _spawn_probe(output, snapshot):
     before = ServerConfig.gpu_boost_enabled
 
     class Worker:
-        def __init__(self, *_args, **_kwargs):
+        def __init__(self, *_args, model_idle_unload_seconds, **_kwargs):
+            self.model_idle_unload_seconds = model_idle_unload_seconds
             self.controls = {
                 name: getattr(ServerConfig, name, True) for name in snapshot
             }
 
         def run(self):
-            output.put((before, self.controls))
+            output.put((before, self.controls, self.model_idle_unload_seconds))
 
     namespace = {"Queue": object, "ListProxy": object, "RecognizerWorker": Worker}
     exec(compile(ast.Module(body=[entry], type_ignores=[]), str(source), "exec"), namespace)
-    namespace["start_worker"](None, None, [], None, gpu_boost_config=snapshot)
+    namespace["start_worker"](None, None, [], None, gpu_boost_config=snapshot,
+                              model_idle_unload_seconds=model_idle_unload_seconds)
 
 
 class GpuBoostSpawnTest(unittest.TestCase):
@@ -45,16 +47,17 @@ class GpuBoostSpawnTest(unittest.TestCase):
             }
             with self.subTest(enabled=enabled):
                 output = context.Queue()
-                process = context.Process(target=_spawn_probe, args=(output, snapshot))
+                process = context.Process(target=_spawn_probe, args=(output, snapshot, 300))
                 try:
                     # Deliberately different from config_server's fresh-import default.
                     with patch.object(ServerConfig, "gpu_boost_enabled", True):
                         process.start()
-                    before, observed = output.get(timeout=10)
+                    before, observed, observed_idle_seconds = output.get(timeout=10)
                     process.join(timeout=10)
                     self.assertEqual(process.exitcode, 0)
                     self.assertFalse(before)
                     self.assertEqual(observed, snapshot)
+                    self.assertEqual(observed_idle_seconds, 300)
                 finally:
                     if process.is_alive():
                         process.terminate()

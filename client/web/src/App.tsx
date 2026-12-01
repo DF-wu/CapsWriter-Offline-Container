@@ -120,6 +120,8 @@ export default function App() {
   const [models, setModels] = useState<string[]>([]);
   const [currentAudio, setCurrentAudio] = useState<BrowserAudio | null>(null);
   const [transcript, setTranscript] = useState<TranscriptionResult | null>(null);
+  const [editedText, setEditedText] = useState<string | null>(null);
+  const editorText = editedText ?? transcript?.text ?? null;
   const [history, setHistory] = useState<TranscriptRecord[]>(() => loadHistory());
   const [recordingState, setRecordingState] = useState<RecordingState>("idle");
   const [recordingSeconds, setRecordingSeconds] = useState(0);
@@ -213,6 +215,7 @@ export default function App() {
       return audio;
     });
     setTranscript(null);
+    setEditedText(null);
     setStatusKind(audio ? "ok" : "idle");
     setStatusText(audio ? `已載入 ${audio.name}` : "未載入音訊");
   };
@@ -499,6 +502,7 @@ export default function App() {
       );
       if (!mountedRef.current || runId !== transcriptionRunRef.current) return;
       setTranscript(result);
+      setEditedText(null);
       setTtsText(result.text);
       setHistory(addHistory(makeRecord(result, audio)));
       setStatusKind("ok");
@@ -530,14 +534,14 @@ export default function App() {
   };
 
   const copyTranscript = async () => {
-    if (!transcript) return;
+    if (editorText === null) return;
     if (!navigator.clipboard?.writeText) {
       setStatusKind("error");
       setStatusText("此瀏覽器不支援剪貼簿");
       return;
     }
     try {
-      await navigator.clipboard.writeText(transcript.text);
+      await navigator.clipboard.writeText(editorText);
       if (!mountedRef.current) return;
       setStatusKind("ok");
       setStatusText("已複製");
@@ -555,6 +559,7 @@ export default function App() {
   };
 
   const useHistoryRecord = (record: TranscriptRecord) => {
+    setEditedText(null);
     setTranscript({
       text: record.text,
       format: record.format,
@@ -861,30 +866,37 @@ export default function App() {
               <h2 id="transcript-title">轉錄</h2>
             </div>
             <div className="toolbar">
-              <button type="button" onClick={copyTranscript} disabled={!transcript} title="複製" aria-label="複製">
+              <button type="button" onClick={copyTranscript} disabled={editorText === null} title="複製" aria-label="複製">
                 <Copy size={18} aria-hidden="true" />
               </button>
-              <button type="button" onClick={downloadTranscript} disabled={!transcript} title="下載" aria-label="下載">
-                <Download size={18} aria-hidden="true" />
+              <button type="button" disabled={editorText === null}
+                title="下載編輯框文字（TXT）" aria-label="下載編輯框文字（TXT）"
+                onClick={() => {
+                  if (editorText !== null) downloadText(`capswriter-${timestampSlug()}.txt`, editorText);
+                }}>
+                <Download size={16} aria-hidden="true" /> TXT
               </button>
+              {transcript && (transcript.format !== "text" || transcript.raw !== editorText) && (
+                <button type="button" onClick={downloadTranscript} title="下載原始辨識結果" aria-label="下載原始辨識結果">
+                  原始檔
+                </button>
+              )}
             </div>
           </div>
           <textarea
             className="transcript-output"
             aria-label="轉錄內容"
-            value={transcript?.text ?? ""}
+            value={editorText ?? ""}
             onChange={(event) => {
               const text = event.target.value;
-              setTranscript((current) =>
-                current ? { ...current, text } : { text, format: "text", raw: text, contentType: "text/plain" },
-              );
+              setEditedText(text);
               setTtsText(text);
             }}
             rows={12}
           />
           <div className="result-meta">
-            <span>{transcript ? transcript.format : "no result"}</span>
-            <span>{transcript ? `${transcript.text.length} chars` : "0 chars"}</span>
+            <span>{transcript?.format ?? (editorText === null ? "no result" : "text")}</span>
+            <span>{editorText?.length ?? 0} chars</span>
           </div>
           </section>
         </div>

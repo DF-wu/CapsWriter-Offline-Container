@@ -74,6 +74,8 @@ class FakeState:
     def __init__(self) -> None:
         self.queue_in = asyncio.Queue()
         self.audio_files = {}
+        self.output_targets = {}
+        self.websocket = object()
         self.released_chunks = 0
 
     def release_audio_chunk(self) -> None:
@@ -84,6 +86,12 @@ class FakeState:
 
     def register_audio_file(self, task_id: str, path: Path) -> None:
         self.audio_files[task_id] = path
+
+    def register_output_target(self, task_id, target):
+        self.output_targets[task_id] = target
+
+    def pop_output_target(self, task_id):
+        return self.output_targets.pop(task_id, None)
 
     def pop_audio_file(self, task_id: str):
         return self.audio_files.pop(task_id, None)
@@ -294,6 +302,32 @@ class ClientRecorderCleanupTest(unittest.TestCase):
         self.assertEqual(manager.finish_calls, 1)
         self.assertIsNone(manager.file_handle)
         self.assertEqual(state.audio_files, {})
+
+    def test_reconnect_does_not_send_or_close_the_new_connection(self) -> None:
+        recorder_class = load_recorder_class()
+
+        async def scenario():
+            state = FakeState()
+
+            class ReconnectingManager(FakeWebSocketManager):
+                async def send(self, message):
+                    self.messages.append(message)
+                    state.websocket = object()
+                    return True
+
+            ws = ReconnectingManager()
+            recorder = recorder_class(SimpleNamespace(state=state, ws=ws))
+            await state.queue_in.put({"type": "begin", "time": 1.0, "output_target": (123, 456)})
+            await state.queue_in.put({"type": "data", "time": 2.0, "data": FakeArray()})
+            await state.queue_in.put({"type": "finish", "time": 3.0})
+            await recorder.record_and_send()
+            self.assertEqual(len(ws.messages), 1)
+            self.assertFalse(ws.messages[0].is_final)
+            self.assertEqual(ws.close_calls, 0)
+            self.assertEqual(state.output_targets, {})
+            self.assertEqual(state.audio_files, {})
+
+        asyncio.run(scenario())
 
     def test_normal_finish_is_not_repeated_by_finally(self) -> None:
         recorder_class = load_recorder_class()
