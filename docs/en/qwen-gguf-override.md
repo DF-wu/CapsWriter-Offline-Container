@@ -28,26 +28,27 @@ The model volume holds one active checkpoint. Keeping the same selection reuses 
 
 ## Run Musci on NVIDIA
 
-From the `fork-v3.0.0` Git checkout, build the CUDA 12 variant using the matching published server image as its base.
-
-```sh
-release_commit=$(git rev-parse HEAD)
-docker build -f docker/server/Dockerfile.musci-cuda \
-  --build-arg "BASE_IMAGE=ghcr.io/df-wu/capswriter-offline-server:sha-$release_commit" \
-  -t capswriter-server:musci-cuda .
-```
-
-Enable the NVIDIA device block in `docker-compose.yml` and set these values in `.env`. This example selects Q8_0 and releases its model allocation after five idle minutes.
+The standard Linux amd64 server image includes the CUDA 12 libraries used by CrispASR. The same image runs compatible full Qwen3-ASR GGUF checkpoints on CPU or CUDA. Set the following in the Compose `.env` to use Musci Q8_0 on NVIDIA. The example uses the rolling `:latest` tag. For a reproducible deployment, keep the image pinned by the V3.0.1 quick start.
 
 ```dotenv
-CAPSWRITER_SERVER_IMAGE=capswriter-server:musci-cuda
+CAPSWRITER_SERVER_IMAGE=ghcr.io/df-wu/capswriter-offline-server:latest
 CAPSWRITER_MODEL_TYPE=qwen_asr
 CAPSWRITER_QWEN_GGUF_SOURCE=musci-q8_0
 CAPSWRITER_QWEN_GGUF_BACKEND=cuda
-CAPSWRITER_MODEL_IDLE_UNLOAD_SECONDS=300
 ```
 
-Recreate the service with `docker compose up -d --force-recreate capswriter-server`. Leave the client's language on automatic for mixed Mandarin and English. Use `CAPSWRITER_MODEL_IDLE_UNLOAD_SECONDS=0` to keep the model resident between requests. [Server deployment](deployment.md#release-model-memory-while-idle)
+On a host configured with NVIDIA Container Toolkit, uncomment the lines between `BEGIN NVIDIA` and `END NVIDIA` under `capswriter-server` in `docker-compose.yml`. This reserves a GPU for the container. Pull the image and recreate the service.
+
+```sh
+docker compose pull capswriter-server
+docker compose up -d --force-recreate capswriter-server
+```
+
+In a Portainer Docker Standalone stack, enable the same NVIDIA block in the stack's Compose file, set the four variables above under **Environment variables**, and redeploy with image pulling enabled. First startup downloads the selected GGUF and CrispASR executable to the model volume.
+
+WebSocket dictation and the optional HTTP transcription API use the checkpoint selected at startup. Leave the client language on automatic for mixed Mandarin and English. To change weights, update the source and recreate the server. For CPU inference with the same weights, set the backend to `cpu` and disable the NVIDIA device reservation on CPU-only hosts.
+
+To release GPU memory after five idle minutes, set `CAPSWRITER_MODEL_IDLE_UNLOAD_SECONDS=300`. The default `0` keeps the model resident. [Server deployment](deployment.md#release-model-memory-while-idle)
 
 ### Verify idle unloading and wake-up
 
@@ -101,7 +102,7 @@ Start with a short sentence. Then use the [ASR benchmark](asr-benchmark.md) on m
 
 ### Repeat the container acceptance test
 
-Use a short WAV with known speech and a phrase you expect in the transcript. From the `fork-v3.0.0` checkout, pull the matching image and substitute your file and phrase.
+Use a short WAV with known speech and a phrase you expect in the transcript. From the `fork-v3.0.1` checkout, pull the matching image and substitute your file and phrase.
 
 ```sh
 image="ghcr.io/df-wu/capswriter-offline-server:sha-$(git rev-parse HEAD)"

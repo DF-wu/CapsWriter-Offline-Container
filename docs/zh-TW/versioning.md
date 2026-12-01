@@ -70,9 +70,9 @@ v1 server／容器／API 行為、通過獨立 v1 檢查，並經自己的 PR �
 
 ### 目前版本與發布邊界
 
-`fork-v3.0.0` 的套件與伺服器版本均為 `3.0.0`。`/health`、`/ready` 會回傳 `fork_version: "3.0.0"` 及上游的 `version: "2.6"`。V2.2.0 的 `fork_version` 為 `2.2.0`。[V3 發行說明](release-notes.md) · [從 V2 升級與回復](migration-v2-to-v3.md)
+`fork-v3.0.1` 的套件與伺服器版本均為 `3.0.1`。`/health`、`/ready` 會回傳 `fork_version: "3.0.1"` 及上游的 `version: "2.6"`。V2.2.0 的 `fork_version` 為 `2.2.0`。[V3 發行說明](release-notes.md) · [從 V2 升級與回復](migration-v2-to-v3.md)
 
-合併到 `master` 就會啟動兩個 GHCR 映像的發布工作。需要部署指定版本時，請使用發行頁列出的固定映像。附件 `VALIDATION.md` 記錄標籤所指的提交、CI、打包流程、ZIP 校驗碼及映像 digest。外部 Portainer stack 需另行部署。[正式版下載](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v3.0.0) · [發布流程](releasing.md)
+合併到 `master` 就會啟動兩個 GHCR 映像的發布工作。需要部署指定版本時，請使用發行頁列出的固定映像。附件 `VALIDATION.md` 記錄標籤所指的提交、CI、打包流程、ZIP 校驗碼及映像 digest。外部 Portainer stack 需另行部署。[正式版下載](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v3.0.1) · [發布流程](releasing.md)
 
 ## 從 v1 移轉至 v2
 

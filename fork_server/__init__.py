@@ -15,6 +15,6 @@ fork_server — Linux container 化貼皮層 (sidecar)
 同步時參見 docs/upstream-sync-guide.md。
 """
 
-__version__ = "3.0.0"
+__version__ = "3.0.1"
 
 __all__ = ["bootstrap"]

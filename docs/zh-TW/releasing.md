@@ -43,8 +43,8 @@ Immutable releases**：公開後 GitHub 會拒絕任何附件變更。
 2. 在 merge commit 上打 tag 並推送：
 
    ```bash
-   git tag -a fork-v3.0.0 -m "fork-v3.0.0" <master-commit>
-   git push origin fork-v3.0.0
+   git tag -a fork-v3.0.1 -m "fork-v3.0.1" <master-commit>
+   git push origin fork-v3.0.1
    ```
 
 3. 等 `release` workflow 完成。要重建既有 tag 的 draft（例如 runner 偶發失敗），

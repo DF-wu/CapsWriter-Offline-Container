@@ -46,6 +46,12 @@ COPY requirements/server-docker.txt requirements/server-docker.lock /app/require
 
 RUN python -m pip install --require-hashes --no-build-isolation -r /app/requirements/server-docker.lock
 
+# Only the full-GGUF CrispASR subprocess adds these CUDA 12 libraries to its
+# search path. The split-model decoder and ONNX Runtime use CUDA 11.8.
+COPY requirements/crisp-cuda.lock /app/requirements/
+RUN python -m pip install --no-deps --only-binary=:all: --require-hashes \
+        --target /opt/capswriter/crisp-cuda -r /app/requirements/crisp-cuda.lock
+
 COPY . /app
 
 RUN mkdir -p /app/logs /app/models /app/model-imports /app/settings \

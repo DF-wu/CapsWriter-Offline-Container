@@ -18,7 +18,7 @@
 
 **開始使用 V3** · [在 Windows 聽寫](docs/zh-TW/getting-started.md#路徑-awindows-desktop) · [架設 Linux 伺服器](docs/zh-TW/getting-started.md#路徑-c-linux-container-server) · [用 NVIDIA 執行 Musci](docs/zh-TW/qwen-gguf-override.md#在-nvidia-執行-musci)
 
-Windows x64 套件與 SHA-256 校驗碼可從 [V3.0.0 正式版](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v3.0.0)下載。已在使用 V2，請依 [V2 → V3 升級指南](docs/zh-TW/migration-v2-to-v3.md)備份並升級。
+Windows x64 套件與 SHA-256 校驗碼可從 [V3.0.1 正式版](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v3.0.1)下載。已在使用 V2，請依 [V2 → V3 升級指南](docs/zh-TW/migration-v2-to-v3.md)備份並升級。
 
 <details>
 <summary>展開完整目錄</summary>
@@ -95,7 +95,7 @@ Server 提供兩個介面，給不同的 Client 使用：
 
 ### 1. 下載並解壓
 
-到 [V3.0.0 發行頁](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v3.0.0)
+到 [V3.0.1 發行頁](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v3.0.1)
 下載 `CapsWriter-Offline-windows-x86_64.zip`，**整個資料夾**解壓到一般路徑（例如
 `D:\CapsWriter-Offline`）。可先用附帶的 `SHA256SUMS` 驗證檔案。
 
@@ -178,7 +178,7 @@ Qwen3-ASR 需要兩個檔案（都有固定 SHA-256）：
 需求：`linux/amd64`、Docker Engine 與 Compose plugin，以及數 GB 的模型空間。GPU 為選用。
 
 ```bash
-git clone --branch fork-v3.0.0 --depth 1 https://github.com/DF-wu/CapsWriter-Offline-Container.git
+git clone --branch fork-v3.0.1 --depth 1 https://github.com/DF-wu/CapsWriter-Offline-Container.git
 cd CapsWriter-Offline-Container
 cp .env.example .env
 release_commit=$(git rev-parse HEAD)
@@ -382,8 +382,8 @@ Server 的 `CAPSWRITER_HTTP_API_KEY` 相同。
 
 ## 版本、Upstream 與授權
 
-- 發行標籤為 `fork-v3.0.0`。`/health` 與 `/ready` 回報 `fork_version: "3.0.0"` 與上游版本 `version: "2.6"`。[版本政策](docs/zh-TW/versioning.md)
-- Linux 伺服器與 Web 映像在 GHCR 使用 `sha-<完整提交雜湊>` 標籤。要讓每次部署都使用相同映像，可固定 [V3.0.0 發行頁](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v3.0.0)列出的 digest。
+- 發行標籤為 `fork-v3.0.1`。`/health` 與 `/ready` 回報 `fork_version: "3.0.1"` 與上游版本 `version: "2.6"`。[版本政策](docs/zh-TW/versioning.md)
+- Linux 伺服器與 Web 映像在 GHCR 使用 `sha-<完整提交雜湊>` 標籤。要讓每次部署都使用相同映像，可固定 [V3.0.1 發行頁](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v3.0.1)列出的 digest。
 - 本 fork 基於 [HaujetZhao/CapsWriter-Offline](https://github.com/HaujetZhao/CapsWriter-Offline)，
   模型、推論演算法與桌面體驗來自 upstream；fork 增加的是跨平台部署、HTTP API、
   多種 Client、安全邊界與發行流程。喜歡這個專案，也請支持
