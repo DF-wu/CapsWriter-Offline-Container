@@ -7,7 +7,7 @@ This guide assumes a server is already running (if not, start with
 section stands on its own. Screenshots show the Traditional Chinese UI; the text
 explains each label.
 
-![CapsWriter v2 architecture: desktop, Web, CLI, TUI and OpenAI SDK clients connect to a local CapsWriter Server](../assets/overview.svg)
+![CapsWriter V3 architecture: desktop, Web, CLI, TUI and OpenAI SDK clients connect to a local CapsWriter Server](../assets/overview.svg)
 
 - [1. Check that the server is ready](#1-check-that-the-server-is-ready)
 - [2. Dictation (desktop client)](#2-dictation-desktop-client)

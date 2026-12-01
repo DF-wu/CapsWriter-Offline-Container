@@ -18,7 +18,7 @@
 
 **開始使用 V3** · [在 Windows 聽寫](docs/zh-TW/getting-started.md#路徑-awindows-desktop) · [架設 Linux 伺服器](docs/zh-TW/getting-started.md#路徑-c-linux-container-server) · [用 NVIDIA 執行 Musci](docs/zh-TW/qwen-gguf-override.md#在-nvidia-執行-musci)
 
-V3 預覽版來自 [PR 分支](https://github.com/DF-wu/CapsWriter-Offline-Container/pull/30)。需要已發布的 Windows 安裝包可下載 [fork-v2.2.0](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v2.2.0)。部署、使用教學及疑難排解收在[文件首頁](docs/zh-TW/README.md)。
+V3 預覽版來自 [PR 分支](https://github.com/DF-wu/CapsWriter-Offline-Container/pull/30)。需要已發布的 Windows 安裝包可下載 [fork-v2.2.0](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v2.2.0)。已在使用 V2，請先閱讀 [V2 → V3 升級指南](docs/zh-TW/migration-v2-to-v3.md)。
 
 <details>
 <summary>展開完整目錄</summary>
@@ -58,7 +58,7 @@ V3 預覽版來自 [PR 分支](https://github.com/DF-wu/CapsWriter-Offline-Conta
 
 ## 先搞懂兩個角色：Server 與 Client
 
-![CapsWriter v2 架構：桌面、Web、CLI、TUI、OpenAI SDK 五種 Client 連到本機的 CapsWriter Server](docs/assets/overview.svg)
+![CapsWriter V3 架構：桌面、Web、CLI、TUI、OpenAI SDK 五種 Client 連到本機的 CapsWriter Server](docs/assets/overview.svg)
 
 CapsWriter 一定由兩個程式合作：
 
@@ -315,17 +315,17 @@ diarization。完整範圍見 [OpenAI 相容 API](docs/zh-TW/openai-api.md)。
 
 ## 模型怎麼選
 
-| 模型（`model_type`） | 大小 | 特色 | Docker 自動下載 |
+| 模型（`model_type`） | 模型 ZIP 下載量 | 特色 | Docker 自動下載 |
 |---|---:|---|:---:|
-| **Qwen3-ASR 1.7B**（`qwen_asr`，預設） | 1.3–1.8 GB | 優先維護，適用中英混合聽寫，可用 Vulkan／CUDA 加速 | ✅ |
-| **Fun-ASR-Nano**（`fun_asr_nano`） | 約 0.8 GB | 次要維護，適用資源較少的機器與服務端熱詞 | ✅ |
+| **Qwen3-ASR 1.7B**（`qwen_asr`，預設） | 1.95 GB | 優先維護，適用中英混合聽寫，可用 Vulkan／CUDA 加速 | ✅ |
+| **Fun-ASR-Nano**（`fun_asr_nano`） | 0.83 GB | 次要維護，適用資源較少的機器與服務端熱詞 | ✅ |
 
 Docker 以 `CAPSWRITER_MODEL_TYPE` 選模型。Windows 版在 `user/config_server.py` 設定
 `ServerConfig.model_type`。[模型下載](https://github.com/HaujetZhao/CapsWriter-Offline/releases/tag/models) ·
 [顯卡加速](docs/显卡加速的若干问题.md)
 
 SenseVoice 與 Paraformer 已在 V3 退役。原本使用這兩個模型的部署請在啟動前改選
-`qwen_asr` 或 `fun_asr_nano`。如需回退至舊版，可以保留原模型檔案。
+`qwen_asr` 或 `fun_asr_nano`。V3 會清除模型卷中已替換的受管權重。升級前請保留 V2 原卷或獨立備份，供回復使用。
 
 ## 文件導覽
 
@@ -338,7 +338,7 @@ SenseVoice 與 Paraformer 已在 V3 退役。原本使用這兩個模型的部�
 | Client | [Web Console](docs/zh-TW/web-console.md) · [CLI](docs/zh-TW/cli-client.md) · [TUI](docs/zh-TW/tui.md) · [OpenAI 相容 API](docs/zh-TW/openai-api.md) |
 | 版本與發行 | [Release notes](docs/zh-TW/release-notes.md) · [v1／v2 維護政策](docs/zh-TW/versioning.md) · [驗證](docs/verification.md) |
 | V3 審閱者 | [V3 設計與驗收](docs/zh-TW/v3-readiness.md) |
-| 開發者 | [開發流程](docs/development.md) · [架構](docs/architecture.md) · [上游同步](docs/upstream-sync-guide.md) · [文件首頁](docs/zh-TW/README.md) |
+| 開發者 | [開發流程](docs/development.md) · [V3 系統架構](docs/zh-TW/architecture.md) · [上游同步](docs/upstream-sync-guide.md) · [文件首頁](docs/zh-TW/README.md) |
 
 ## 常見問題
 

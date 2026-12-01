@@ -2,6 +2,8 @@
 
 > [文件首頁](README.md) · [English](../en/release-notes.md) · [開始使用](getting-started.md)
 
+從已發布的 V2 移到 V3 預覽版，請依 [V2 → V3 升級指南](migration-v2-to-v3.md) 操作。
+
 ## fork-v2.2.0 — 穩定版
 
 已於 **2026-11-16** [正式發布](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v2.2.0)，tag 指向 `90f9c66`。

@@ -18,7 +18,7 @@ English · [繁體中文](README.zh-TW.md)
 
 **Try V3** · [Dictate on Windows](docs/en/getting-started.md#path-a-windows-desktop) · [Run a Linux server](docs/en/getting-started.md#path-c-linux-container-server) · [Use Musci on NVIDIA](docs/en/qwen-gguf-override.md#run-musci-on-nvidia)
 
-The V3 preview comes from the [PR branch](https://github.com/DF-wu/CapsWriter-Offline-Container/pull/30). For the published Windows package, use [fork-v2.2.0](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v2.2.0). For setup, usage and troubleshooting, open the [documentation](docs/en/README.md).
+The V3 preview comes from the [PR branch](https://github.com/DF-wu/CapsWriter-Offline-Container/pull/30). For the published Windows package, use [fork-v2.2.0](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v2.2.0). Already running V2? Start with the [V2 → V3 migration guide](docs/en/migration-v2-to-v3.md).
 
 <details>
 <summary>Browse the full README</summary>
@@ -58,7 +58,7 @@ The V3 preview comes from the [PR branch](https://github.com/DF-wu/CapsWriter-Of
 
 ## Two roles: Server and Client
 
-![CapsWriter v2 architecture: desktop, Web, CLI, TUI and OpenAI SDK clients connect to a local CapsWriter Server](docs/assets/overview.svg)
+![CapsWriter V3 architecture: desktop, Web, CLI, TUI and OpenAI SDK clients connect to a local CapsWriter Server](docs/assets/overview.svg)
 
 <sub>Diagrams and screenshots use the Traditional Chinese UI; every label is explained in the text.</sub>
 
@@ -327,18 +327,17 @@ Tray menu: **Settings**, copy result, diary, context, hotwords, clear memory, re
 
 ## Choosing a model
 
-| Model (`model_type`) | Size | Notes | Docker auto-download |
+| Model (`model_type`) | Model ZIP download | Notes | Docker auto-download |
 |---|---:|---|:---:|
-| **Qwen3-ASR 1.7B** (`qwen_asr`, default) | 1.3–1.8 GB | Primary engine for mixed-language dictation, with Vulkan/CUDA acceleration | ✅ |
-| **Fun-ASR-Nano** (`fun_asr_nano`) | ~0.8 GB | Secondary engine for lower-resource systems and server hotwords | ✅ |
+| **Qwen3-ASR 1.7B** (`qwen_asr`, default) | 1.95 GB | Primary engine for mixed-language dictation, with Vulkan/CUDA acceleration | ✅ |
+| **Fun-ASR-Nano** (`fun_asr_nano`) | 0.83 GB | Secondary engine for lower-resource systems and server hotwords | ✅ |
 
 Docker selects with `CAPSWRITER_MODEL_TYPE`. Windows uses `ServerConfig.model_type` in
 `user/config_server.py`. Models come from the
 [upstream model release](https://github.com/HaujetZhao/CapsWriter-Offline/releases/tag/models).
 
 When upgrading a SenseVoice or Paraformer deployment, replace its model selection
-with `qwen_asr` or `fun_asr_nano` before starting V3. Keep any previous model files
-if you need them for a rollback.
+with `qwen_asr` or `fun_asr_nano` before starting V3. Keep the V2 model volume or a separate backup for rollback. V3 removes superseded managed weights from its active volume.
 
 ## Documentation map
 
@@ -350,7 +349,7 @@ if you need them for a rollback.
 | Clients | [Web Console](docs/en/web-console.md) · [CLI](docs/en/cli-client.md) · [TUI](docs/en/tui.md) · [OpenAI-compatible API](docs/en/openai-api.md) |
 | Releases | [Release notes](docs/en/release-notes.md) · [v1/v2 policy](docs/en/versioning.md) · [Verification](docs/verification.md) |
 | V3 reviewers | [V3 design and readiness](docs/en/v3-readiness.md) |
-| Developers | [Development](docs/development.md) · [Architecture](docs/architecture.md) · [Upstream sync](docs/upstream-sync-guide.md) · [Docs home](docs/en/README.md) |
+| Developers | [Development](docs/development.md) · [V3 system architecture](docs/en/architecture.md) · [Upstream sync](docs/upstream-sync-guide.md) · [Docs home](docs/en/README.md) |
 
 Upstream's own guides for hotwords, LLM roles and file transcription are in
 Simplified Chinese under [`docs/`](docs/).

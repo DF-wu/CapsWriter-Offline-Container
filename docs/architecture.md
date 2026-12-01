@@ -1,5 +1,7 @@
 # Fork 架構：Sidecar + Audited Touchpoints
 
+V3 的用戶端、語音資料流、推論與持久化請見[繁體中文系統架構](zh-TW/architecture.md)或 [English architecture guide](en/architecture.md)。
+
 > 本文件解釋 fork 如何把 Linux container 部署、OpenAI HTTP API、Web Console 與 no-GUI CLI 放在可審查的低漂移架構中，同時清楚列出刻意 diverge 的 upstream-tracked 檔案。
 
 ## 1. 設計原則
@@ -54,8 +56,9 @@ fork_server/                            ← Sidecar 套件 (上游無此目錄)
 ├── bootstrap.py                        ← ForkedCapsWriterServer 子類
 └── http_api/
     ├── __init__.py
-    ├── api.py                          ← FastAPI app + 5 endpoints
+    ├── api.py                          ← FastAPI app、健康檢查、模型列表與轉錄端點
     ├── task_router.py                  ← HTTP task ↔ asyncio.Future routing
+    ├── settings_routes.py              ← 選用的讀取／更新服務設定端點
     ├── audio_decoder.py                ← ffmpeg → PCM
     ├── openai_formatter.py             ← Result → 5 種 response_format
     ├── ws_send_with_http.py            ← 上游 ws_send + HTTP try_resolve
@@ -66,6 +69,8 @@ docker/                                 ← Container 構建 (上游無此目錄
 │   ├── Dockerfile                      ← CUDA 11.8 + Python 3.10 + tini
 │   ├── entrypoint.sh                   ← GPU 偵測 + env defaults
 │   ├── download_models.py              ← 模型 + llama.cpp .so 下載
+│   ├── model_volume.py                 ← 盤點與清除已替換的受管權重
+│   ├── local_checkpoint.py             ← 跨持久卷保存使用者的 GGUF
 │   ├── probe_backend.py                ← 啟動前 GPU smoke test
 │   └── healthcheck.py                  ← WebSocket probe + optional HTTP /ready
 docker-compose.yml                      ← 主 compose
@@ -91,7 +96,7 @@ start_server_docker.py                  ← Fork 入口 (與上游 start_server.
 | 使用者設定與熱詞持久化（7） | `config_client.py`、`config_server.py`、`LLM/__init__.py`、`core/client/hotword/manager.py`、`core/client/llm/{llm_role_loader.py,llm_watcher.py}`、`core/ui/hotword_menu_handler.py` | 保留 `user/` 覆寫載入、熱詞 fallback 與角色熱重載，並檢查托盤寫入及 debounce 流程。 |
 | Desktop portability、bounded audio、lifecycle 與組合快捷鍵（30） | `core/client/audio/{file_manager.py,recorder.py,stream.py}`、`core/client/clipboard/clipboard.py`、`core/client/connection/websocket_manager.py`、`core/client/global_hotkey/{__init__.py,global_hotkey.py}`、`core/client/hotword/{hotword_standalone.py,hotword_standalone.ipynb}`、`core/client/llm/{llm_get_selection.py,llm_output_typing.py}`、`core/client/manager/{file_runner.py,mic_runner.py,tray_manager.py}`、`core/client/output/{result_processor.py,text_output.py}`、`core/client/shortcut/{emulator.py,event_handler.py,key_mapper.py,shortcut_config.py,shortcut_manager.py,task.py}`、`core/client/state.py`、`core/client/transcribe/{file_transcriber.py,media_tool.py,srt_adjuster.py}`、`core/tools/window_detector.py`、`core/ui/{tray.py,toast_manager.py}`、`start_client.py` | 保留 Windows 行為與 artifact self-check，同時讓 headless／pure Wayland 啟動不需載入 `pynput`，並提供 X11/unsupported-session detection、Windows `keyboard.write`／Linux non-root `pynput` text injection、bounded callback/queue/WebSocket、ordered audio、UUID4 task identity、concurrent file receive/deadline，共用 Tk 事件迴圈開啟逐字稿面板，以及所有外部 desktop/media process 的 timeout、detached stdio 與 cleanup guard |
 | Protocol 與安全錯誤傳遞（3） | `core/protocol.py`、`core/server/connection/ws_send.py`、`core/server/schema.py` | 在不破壞成功訊息相容性的前提下，傳遞安全的 worker error，並在 `Task` 尾端加入 HTTP privacy/deadline metadata |
-| WebSocket ingress 與 transport controls（2） | `core/server/connection/{server_manager.py,ws_recv.py}` | 依 configured bind 解析 IPv4/IPv6 family；限制 frame/prefetch，嚴格驗證 metadata/PCM/單一 active stream，並在 executor thread 對 bounded worker queue 施加 backpressure |
+| WebSocket ingress 與 transport controls（2） | `core/server/connection/{server_manager.py,ws_recv.py}` | 依 configured bind 解析 IPv4/IPv6 family；限制 frame/prefetch，嚴格驗證 metadata/PCM/單一 active stream，並在 event loop 以 put_nowait 重試，對有界 worker queue 施加背壓 |
 | Worker/service resource controls（10） | `core/server/app.py`、`core/server/state.py`、`core/server/worker/{__init__.py,audio.py,gpu_boost.py,model_loader.py,pipeline.py,process_manager.py,task_handler.py,worker.py}` | Task-local transcript privacy、bounded result dispatch/fair scheduling/shutdown、cross-process deadline、safe error result、GPU/stop timeout，閒置卸載與喚醒，以及 parent inference watchdog/fail-stop |
 | Engine export I/O（3） | `core/server/engines/{force_aligner_gguf,fun_asr_gguf,qwen_asr_gguf}/export/gguf/utility.py` | Remote safetensor `GET`/`HEAD` 使用 bounded timeout |
 | Engine audio decode I/O（4） | `core/server/engines/{force_aligner_gguf,fun_asr_gguf,qwen_asr_gguf,sensevoice_onnx}/inference/audio.py` | Direct file decode 的 `ffmpeg` 使用 bounded timeout、kill cleanup 與 stderr preview |

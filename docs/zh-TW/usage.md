@@ -5,7 +5,7 @@
 這份教學假設 Server 已經啟動（還沒有的話，請先看[開始使用](getting-started.md)）。
 內容依「每天會做的事」排列，每一節都可以單獨閱讀。
 
-![CapsWriter v2 架構：桌面、Web、CLI、TUI、OpenAI SDK 五種 Client 連到本機的 CapsWriter Server](../assets/overview.svg)
+![CapsWriter V3 架構：桌面、Web、CLI、TUI、OpenAI SDK 五種 Client 連到本機的 CapsWriter Server](../assets/overview.svg)
 
 - [1. 確認 Server 已就緒](#1-確認-server-已就緒)
 - [2. 語音打字（桌面 Client）](#2-語音打字桌面-client)
