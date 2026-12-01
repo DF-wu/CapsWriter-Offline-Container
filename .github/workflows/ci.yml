@@ -97,7 +97,7 @@ jobs:
           python -m pip install --require-hashes --only-binary=:all: -r requirements/lifecycle-test.lock
           sudo apt-get update
           sudo apt-get install -y xvfb xauth
-      - name: Verify shutdown races, native settings UI and ASR adapter without skips
+      - name: Verify shutdown races, idle model unloading, native settings UI and ASR adapter without skips
         env:
           CAPSWRITER_LOG_DIR: ${{ runner.temp }}/capswriter-lifecycle-logs
         run: |
@@ -106,6 +106,7 @@ jobs:
           suite = unittest.defaultTestLoader.loadTestsFromNames([
               "scripts.tests.test_startup_shutdown_races",
               "scripts.tests.test_lifecycle_review",
+              "scripts.tests.test_worker_model_idle",
               "scripts.tests.test_client_settings_ui",
               "scripts.tests.test_client_settings.MicrophonePracticeTest",
               "scripts.tests.test_transcript_history",

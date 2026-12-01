@@ -79,6 +79,18 @@ Image 有 Mesa Vulkan ICD，host driver、device nodes、group access 仍須具�
 原 CPU／Vulkan 路徑失敗需通過完整 CPU fallback probe；選定 P4 CUDA 後失敗直接
 拒絕啟動。每次 probe timeout 為 `CAPSWRITER_BACKEND_PROBE_TIMEOUT`，預設300、>0..1800秒。
 
+### 閒置時釋放模型顯存
+
+若辨識服務與其他程式共用 GPU，可在 server 的 Compose `.env` 設定閒置秒數。例如，連續五分鐘沒有辨識工作就釋放模型佔用的顯存：
+
+```dotenv
+CAPSWRITER_MODEL_IDLE_UNLOAD_SECONDS=300
+```
+
+執行 `docker compose up -d --force-recreate capswriter-server` 套用。填 `0`（預設值）讓模型常駐。服務啟動時會先載入模型，確認能正常使用。達到閒置時間後，worker 會釋放模型資源。下一筆音訊請求會從本機儲存空間重新載入模型，接著完成原本的請求，因此第一筆結果會多等一次載入時間。模型休眠期間可以繼續查詢 HTTP readiness。熱詞和對齊資源會按需恢復。
+
+直接執行 `start_server_universal.py` 時也能使用同一個環境變數，或在 `config_server.py` 設定 `ServerConfig.model_idle_unload_seconds`。環境變數優先。使用 NVIDIA 跑中英混說時可沿用自動語言偵測。 [Musci Q8_0 的 CUDA 部署步驟](qwen-gguf-override.md#在-nvidia-執行-musci)
+
 ### Qwen prefill 與音訊長度
 
 Batch／micro-batch／context 對速度、顯存及辨識結果的影響見

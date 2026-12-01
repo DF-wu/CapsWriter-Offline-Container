@@ -26,6 +26,7 @@ from fork_server.model_policy import require_supported_model
 from fork_server.runtime_limits import (
     parse_max_websocket_connections,
     parse_max_websocket_task_seconds,
+    parse_model_idle_unload_seconds,
 )
 
 
@@ -240,6 +241,9 @@ def _apply() -> None:
         ServerConfig,
         "max_websocket_task_seconds",
         parse_max_websocket_task_seconds(_environment()),
+    )
+    ServerConfig.model_idle_unload_seconds = parse_model_idle_unload_seconds(
+        _environment(), ServerConfig.model_idle_unload_seconds
     )
     if _env_str("CAPSWRITER_LOG_LEVEL") is not None:
         _set(

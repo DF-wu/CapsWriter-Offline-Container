@@ -416,18 +416,20 @@ def init():
     lib_dir = Path(__file__).parent / 'bin'
 
     # 跳转到 dll 所在目录，并将其加到 Path
+    original_path = os.environ['PATH']
     os.chdir(lib_dir)
-    os.environ['PATH'] = os.getcwd() + os.pathsep + os.environ['PATH']
-    if hasattr(os, 'add_dll_directory'):
-        os.add_dll_directory(os.getcwd())
-    logger.info(f"初始化 llama.cpp，跳转至：{Path.cwd()}")
-
-    # 绑定 llama api
-    bind_llama_lib()
-    
-    # 跳回到原来目录
-    os.chdir(original_cwd)
-    logger.info(f"恢复至目录：{Path.cwd()}")
+    try:
+        os.environ['PATH'] = os.getcwd() + os.pathsep + original_path
+        if hasattr(os, 'add_dll_directory'):
+            os.add_dll_directory(os.getcwd())
+        logger.info(f"初始化 llama.cpp，跳转至：{Path.cwd()}")
+        bind_llama_lib()
+    except BaseException:
+        os.environ['PATH'] = original_path
+        raise
+    finally:
+        os.chdir(original_cwd)
+        logger.info(f"恢复至目录：{Path.cwd()}")
     
     return True
 

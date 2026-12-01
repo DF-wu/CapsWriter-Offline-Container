@@ -85,10 +85,11 @@ class ModelLoader:
 
     def cleanup(self):
         """释放模型资源"""
-        if self.recognizer and hasattr(self.recognizer, 'cleanup'):
-            self.recognizer.cleanup()
-        if self.aligner and hasattr(self.aligner, 'cleanup'):
-            self.aligner.cleanup()
-        self.recognizer = None
-        self.punc_model = None
-        self.aligner = None
+        for name in ("recognizer", "aligner", "punc_model"):
+            engine = getattr(self, name)
+            setattr(self, name, None)
+            if engine is not None:
+                try:
+                    engine.cleanup()
+                except Exception:
+                    logger.exception(f"Loader 清理 {name} 时发生异常")

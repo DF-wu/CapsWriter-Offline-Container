@@ -58,29 +58,67 @@ LLAMA_READY_MARKER_SCHEMA = 2
 MAX_LLAMA_READY_MARKER_BYTES = 256 * 1024
 _MISSING_MARKER = object()
 
-CRISP_RUNTIME_FILES = {
+_CRISP_CPU_LIBRARIES = {
     "libgfortran.so.5": (3041224, "1f88b664f788e688d0999b6ef01a0e92afdf2bcfe9955ff0d34447ce86b54624"),
     "libquadmath.so.0": (293488, "aae16e635cf513d7cb1a809b26d7b544a05b44558da271ccc4def7240a295bd4"),
     "libgomp.so.1": (317376, "4427bcbbc6faac6eaa4e8906ea4668e1615c9cfdff442549a8f5b49c3639217f"),
     "libopenblas.so.0": (38433296, "a8bd40c188fa20362bc1d5728a21370211c5203ddb7d689ebffe8aae0c57eb0a"),
     "libc2pa_c.so": (22118968, "903a9d66ac448ef488e3129a5e41807fe849c9d0384623c8881bb7223b683ba8"),
+}
+
+# The CUDA release loads ggml plugins dynamically, including a CPU plugin
+# selected for the host's instruction set.
+_CRISP_CUDA_LIBRARIES = {
+    "libc2pa_c.so": (22118992, "8ac6b5e0e2099027f6174e0da237a2f410f01960738a75a059756940512a42a7"),
+    "libcrispasr.so.1": (27969824, "83f75db996c91fd4105eca7fd3d8e7016de04a9142d4459eee3fb150ad1de48a"),
+    "libgfortran.so.5": (3041240, "489cd322d8de0e6c24339a3d2a3f70e6f96b8ac7243cab45f778bd94321746bb"),
+    "libggml-base.so.0": (983832, "42d108eada98386db7aa1520851b7c273e4604aeec0c8b95e96568cc1f801991"),
+    "libggml-cpu-alderlake.so": (1442288, "e8417fdb75f24a7b21750e5970342239ccad2de50c7205c214663e6ebd5c99c1"),
+    "libggml-cpu-cannonlake.so": (1587576, "b247e97aa5155fdbd7c57ba0836c3e6dc4018c649fad7196aaa74b77978e3100"),
+    "libggml-cpu-cascadelake.so": (1599568, "b63f24ba79fd5ee9187738f1e0afe326f4687d8a838285ad6372204db9b42dff"),
+    "libggml-cpu-cooperlake.so": (1599640, "b1f43d896772079961a4454de89f09ebf01b16f8b5a0bade65563771da69b0cd"),
+    "libggml-cpu-haswell.so": (1446384, "921d4d668db13682e6b2b8409e45657a0f30d05b6e34db442e6d1ca7f755a15f"),
+    "libggml-cpu-icelake.so": (1599568, "bc20e3a04695ba997d46521fcd7fe6fcdd65b7f01cbaac7548a589e3c796f5af"),
+    "libggml-cpu-ivybridge.so": (1373816, "18fcbd5a908d83dff9f29f4de9518c8951ff47a840ecd804cee8c81f04c4ca71"),
+    "libggml-cpu-piledriver.so": (1369728, "c90e016d64e2e2983cff7a625b06ec26a3c76a2038edaabc0fca2afd61d72967"),
+    "libggml-cpu-sandybridge.so": (1360416, "d7209d74a793a91939fd6366a8dc6f9c278a4aefd8c424c1a8e922ab16a2f7d2"),
+    "libggml-cpu-sapphirerapids.so": (1865864, "26fc71e7b7965ed65b8b490c1a3a94ef413d4f6853a86f037cfd618b6c612875"),
+    "libggml-cpu-skylakex.so": (1587576, "13d38f5ac87a61ed9e13f0f618f030715a25e197a885497bdd30f0c531054b60"),
+    "libggml-cpu-sse42.so": (964008, "da0c05291dea3aba03d4e8f3c2281a8065ae9b33cb26c36b63c7c0b7fc445080"),
+    "libggml-cpu-x64.so": (960088, "44d868c2c1efb71bc7a76e3cba16e5412799481ca051a93acfe7d24d401fc5c5"),
+    "libggml-cpu-zen4.so": (1599640, "0bccc797d93c0dab36c4055ba61c60b2efb045bfad5c871cc10c4ee3f00b4d3a"),
+    "libggml-cuda.so": (208869904, "bb8768f20af95a2f909fc6d9d2204a25616ba9ecab985792ac942ae7be183971"),
+    "libggml.so.0": (55184, "3c3475e977a31c7a3e595982413392e79b47240212bac6fe77845b8d98abee4e"),
+    "libgomp.so.1": (317400, "6614be17eb88703ed9cb912926a6fbe04a92ffd13bb3777ca6bd3dd4ad72c351"),
+    "libopenblas.so.0": (38433320, "ed784f384be7a0e865d79901ca7ef6692a129e13148ae2e618471be77d5f26d5"),
+    "libquadmath.so.0": (293504, "d0602793b236634a6b3fad159e1b29f7604b8922eef88d924dd875496a73cd77"),
+}
+
+_CRISP_LICENSE_FILES = {
     "LICENSE": (1184, "aa918fb53ff1948e12cdae8136e045210fb6db222a1f6f0c14bad48e6de2100e"),
     "THIRD_PARTY_NOTICES.txt": (53350, "57ce6c4c433489e76ed9e85b425a1f085a2e3d126d628dc60f9e4d4303b18ae0"),
 }
 QWEN_OVERRIDE_MARKER = ".capswriter-qwen-override.json"
 
-# Archive and executable manifests for CrispASR v0.8.55. Both builds use the
-# same bundled libraries and Ubuntu 22.04 base as the server image.
+# Pinned archive, executable and library manifests for CrispASR v0.8.55.
 _CRISP_RELEASE = {
     "cpu": (
         "crispasr-linux-x86_64",
         45184598, "93fae68ebd8d22e705447ce01d4953003628ec6b42fddf446ea6892a9c6899ed",
         33090400, "1c218ab76bf4687e286b2e7225eb653d7d82fc30cd46729c4ebeee8ba0a49f36",
+        _CRISP_CPU_LIBRARIES,
     ),
     "cpu-legacy": (
         "crispasr-linux-x86_64-cpu-legacy",
         44860230, "2842be2d72131124b984ab2fbefaec0dca4c73f89b67bf5d55cd5e34d8a3d8e4",
         32585200, "922d2ff6413e9f8e31ad4adb4bad1aa370eca24a776f1a44245c36fe85ef69b7",
+        _CRISP_CPU_LIBRARIES,
+    ),
+    "cuda": (
+        "crispasr-linux-x86_64-cuda",
+        226607438, "e731f76acf13303a18c4dd9939b1c63f97700621fcc1c0741d03f971938b02e1",
+        5215344, "44510761289c7ce26d970b2860764acc437a631926384e03107e1810e65ff18c",
+        _CRISP_CUDA_LIBRARIES,
     ),
 }
 
@@ -401,9 +439,9 @@ class Asset:
 
 
 def _crisp_asset(variant: str):
-    archive_root, archive_size, digest, executable_size, executable_digest = _CRISP_RELEASE[variant]
+    archive_root, archive_size, digest, executable_size, executable_digest, libraries = _CRISP_RELEASE[variant]
     runtime_path = crisp_runtime_path(variant)
-    required = {"crispasr": (executable_size, executable_digest), **CRISP_RUNTIME_FILES}
+    required = {"crispasr": (executable_size, executable_digest), **libraries, **_CRISP_LICENSE_FILES}
     return archive_root, Asset(
         name=f"crispasr-{CRISP_VERSION}-{variant}.tar.gz",
         url=f"https://github.com/CrispStrobe/CrispASR/releases/download/v{CRISP_VERSION}/{archive_root}.tar.gz",
@@ -1682,14 +1720,24 @@ def _prepare_override_model(source: QwenOverride) -> None:
 
 
 def _extract_crisp_runtime(archive: BinaryIO, staging: Path, *, root: str, asset: Asset) -> None:
-    with tarfile.open(fileobj=archive, mode="r:gz") as tar:
-        for file, size in zip(asset.required_files, asset.required_sizes, strict=True):
+    required = {
+        f"{root}/{file.name}": (file, size)
+        for file, size in zip(asset.required_files, asset.required_sizes, strict=True)
+    }
+    # Consume the large compressed CUDA bundle once, in its native file order.
+    with tarfile.open(fileobj=archive, mode="r|gz") as tar:
+        for member in tar:
+            if member.name not in required:
+                continue
+            file, size = required[member.name]
             name = file.name
-            member = tar.getmember(f"{root}/{name}")
             if not member.isfile() or member.size != size:
                 raise ValueError(f"Unexpected CrispASR runtime file: {name}")
             with tar.extractfile(member) as infile, (staging / name).open("xb") as outfile:
                 shutil.copyfileobj(infile, outfile, length=DOWNLOAD_BLOCK_SIZE)
+    missing = [file.name for file, _ in required.values() if not (staging / file.name).is_file()]
+    if missing:
+        raise ValueError(f"Missing CrispASR runtime files: {', '.join(missing)}")
     (staging / "crispasr").chmod(0o755)
 
 

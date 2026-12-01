@@ -4,6 +4,7 @@ import hashlib
 import io
 import os
 from pathlib import Path
+import tarfile
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -11,12 +12,31 @@ import zipfile
 
 from docker.server import download_models
 from fork_server.qwen_override import (
-    MAX_TOKENS_ENV, SHA256_ENV, SOURCE_ENV, TEMPERATURE_ENV,
-    configured_qwen_override, crisp_runtime_variant, full_gguf_decode_options,
+    BACKEND_ENV, MAX_TOKENS_ENV, SHA256_ENV, SOURCE_ENV, TEMPERATURE_ENV,
+    configured_qwen_override, crisp_runtime_path, crisp_runtime_variant,
+    full_gguf_backend, full_gguf_decode_options,
 )
 
 
 class OverrideConfigTest(unittest.TestCase):
+    def test_cuda_uses_separately_pinned_release_and_cache(self):
+        self.assertEqual(full_gguf_backend({}), "cpu")
+        self.assertEqual(full_gguf_backend({BACKEND_ENV: " CUDA "}), "cuda")
+        with self.assertRaisesRegex(ValueError, "conflicts with CPU-only"):
+            full_gguf_backend({BACKEND_ENV: "cuda", "CAPSWRITER_INFERENCE_HARDWARE": " CPU "})
+        with self.assertRaisesRegex(ValueError, BACKEND_ENV):
+            full_gguf_backend({BACKEND_ENV: "auto"})
+        with patch.dict(os.environ, {BACKEND_ENV: "cuda"}):
+            self.assertEqual(crisp_runtime_variant(), "cuda")
+            root, asset = download_models._crisp_asset("cuda")
+            self.assertEqual(asset.target_dir, crisp_runtime_path().parent)
+            self.assertNotEqual(asset.target_dir, crisp_runtime_path("cpu").parent)
+        self.assertTrue(asset.url.endswith(f"/{root}.tar.gz"))
+        self.assertEqual(asset.archive_size, 226607438)
+        self.assertEqual(asset.sha256, "e731f76acf13303a18c4dd9939b1c63f97700621fcc1c0741d03f971938b02e1")
+        self.assertIn("libggml-cuda.so", [file.name for file in asset.required_files])
+        self.assertEqual(len(asset.required_files), len(asset.required_sha256))
+
     def test_cpu_runtime_checks_every_visible_cpu(self):
         with patch("fork_server.qwen_override.sys.platform", "linux"), patch.object(
             Path, "read_text", return_value="flags : avx2 fma f16c\nflags : avx2 fma f16c\n",
@@ -83,6 +103,36 @@ class OverrideCacheTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.addCleanup(os.chdir, Path.cwd())
         os.chdir(tmp.name)
+
+    def test_runtime_extraction_accepts_arbitrary_member_order_and_rejects_missing_files(self):
+        def archive_with(files):
+            output = io.BytesIO()
+            with tarfile.open(fileobj=output, mode="w:gz") as archive:
+                for name, data in files:
+                    member = tarfile.TarInfo(f"bundle/{name}")
+                    member.size = len(data)
+                    archive.addfile(member, io.BytesIO(data))
+            output.seek(0)
+            return output
+
+        source = {"crispasr": b"binary", "libggml-cuda.so": b"gpu"}
+        _, asset = download_models._crisp_asset("cuda")
+        output = Path("staging")
+        output.mkdir()
+        with patch.object(asset, "required_files", [Path(name) for name in source]), patch.object(
+            asset, "required_sizes", list(map(len, source.values())),
+        ):
+            download_models._extract_crisp_runtime(
+                archive_with(reversed(source.items())), output, root="bundle", asset=asset,
+            )
+            for name, data in source.items():
+                self.assertEqual((output / name).read_bytes(), data)
+            other = Path("incomplete")
+            other.mkdir()
+            with self.assertRaisesRegex(ValueError, "Missing.*libggml-cuda.so"):
+                download_models._extract_crisp_runtime(
+                    archive_with([("crispasr", b"binary")]), other, root="bundle", asset=asset,
+                )
 
     def test_switch_local_to_official_and_back_after_install_and_repair(self):
         local = configured_qwen_override({SOURCE_ENV: "local"})

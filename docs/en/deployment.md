@@ -83,6 +83,18 @@ access are still required. Legacy CPU/Vulkan GPU failures require a verified
 full-CPU fallback probe; selected P4 CUDA failures instead refuse startup.
 Each probe uses `CAPSWRITER_BACKEND_PROBE_TIMEOUT` (default 300, range >0..1800).
 
+### Release model memory while idle
+
+For a shared GPU, set the number of idle seconds in the server's Compose `.env`. For example, this gives other applications access to model memory after five minutes without transcription work.
+
+```dotenv
+CAPSWRITER_MODEL_IDLE_UNLOAD_SECONDS=300
+```
+
+Recreate the service with `docker compose up -d --force-recreate capswriter-server`. Use `0` (the default) to keep the model resident. The server loads the model at startup to verify that it works. When the idle interval expires, the worker releases its model resources. The next audio request reloads the model from local storage and continues automatically, so allow extra time for that first result. HTTP readiness checks can continue while the model sleeps. Hotword and alignment resources are recreated as needed.
+
+When running `start_server_universal.py` directly, use the same environment variable or set `ServerConfig.model_idle_unload_seconds` in `config_server.py`. The environment variable takes precedence. For mixed Mandarin and English on NVIDIA, keep automatic language detection enabled. [Musci Q8_0 CUDA deployment](qwen-gguf-override.md#run-musci-on-nvidia)
+
 ### Qwen prefill and audio length
 
 See the [Qwen tuning guide](../qwen-tuning.md) and its English summary for batch,

@@ -317,10 +317,12 @@ class ServerProcessManagerTest(unittest.TestCase):
         with patch.multiple(
             ServerConfig, gpu_boost_enabled=True, gpu_boost_cmd=["boost", "1"],
             gpu_unboost_cmd=["reset", "1"], gpu_unboost_timeout=2.5,
-            gpu_boost_backend_active=True, create=True,
+            gpu_boost_backend_active=True, model_idle_unload_seconds=300, create=True,
         ), patch.object(manager, "_start_watchdog"):
             manager.start()
-        self.assertEqual(factory.call_args.kwargs["kwargs"]["gpu_boost_config"], {
+        worker_kwargs = factory.call_args.kwargs["kwargs"]
+        self.assertEqual(worker_kwargs["model_idle_unload_seconds"], 300)
+        self.assertEqual(worker_kwargs["gpu_boost_config"], {
             "gpu_boost_enabled": True, "gpu_boost_cmd": ["boost", "1"],
             "gpu_unboost_cmd": ["reset", "1"], "gpu_unboost_timeout": 2.5,
             "gpu_boost_backend_active": True,

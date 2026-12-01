@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import io
 import importlib.util
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -87,6 +88,45 @@ class FullGGUFEngineTest(unittest.TestCase):
         engine.decode_stream(stream)
         self.assertEqual(stream.result.text, "recovered")
         self.assertEqual(self.popen.call_count, 2)
+
+    def test_cuda_requires_native_gpu_init_and_keeps_mixed_language_auto(self):
+        import numpy as np
+
+        for suffix in (b"\n", b" (via registry 'CUDA')\n"):
+            with self.subTest(suffix=suffix):
+                self.process.stderr = io.BytesIO(
+                    b"discovery log\ncrispasr_init_gpu_backend: using preferred GPU backend: CUDA0" + suffix
+                )
+                self.request.return_value = self.models
+                with patch.dict(os.environ, {"LD_LIBRARY_PATH": "/split-llama"}):
+                    engine = self.make_engine(backend="cuda")
+                argv = self.popen.call_args.args[0]
+                self.assertNotIn("--no-gpu", argv)
+                self.assertEqual(argv[argv.index("--gpu-backend") + 1], "cuda")
+                self.assertEqual(argv[argv.index("--device") + 1], "0")
+                self.assertEqual(argv[argv.index("--language") + 1], "auto")
+                if self.adapter.sys.platform.startswith("linux"):
+                    paths = self.popen.call_args.kwargs["env"]["LD_LIBRARY_PATH"].split(":")
+                    self.assertEqual(paths[0], str(self.runtime.parent))
+                    self.assertIn("/opt/capswriter/crisp-cuda/nvidia/cublas/lib", paths)
+                    self.assertNotIn("/split-llama", paths)
+                stream = engine.create_stream()
+                stream.accept_waveform(16000, np.array([0.1], dtype=np.float32))
+                self.request.return_value = {"text": "測試 CUDA"}
+                engine.decode_stream(stream)
+                self.assertIn(b'name="language"\r\n\r\nauto\r\n', self.request.call_args.kwargs["body"])
+                self.assertEqual(stream.result.text, "測試 CUDA")
+                engine.cleanup()
+
+    def test_cuda_rejects_discovery_or_fallback_and_reaps_process(self):
+        # Device discovery can succeed while the backend itself falls back to CPU.
+        self.process.stderr = io.BytesIO(
+            b"ggml_cuda_init: found 1 CUDA devices\nwarning: using preferred GPU backend: CUDA0\n"
+        )
+        with self.assertRaisesRegex(RuntimeError, "did not initialize CUDA0"):
+            self.make_engine(backend="cuda", startup_timeout=0.3)
+        self.process.terminate.assert_called_once()
+        self.process.wait.assert_called_once()
 
     def test_unexpected_model_stops_process_before_transmitting_audio(self):
         self.request.return_value = {"data": [{"id": "different.gguf", "backend": "qwen3"}]}

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import gc
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -173,7 +174,7 @@ class WorkerGpuBoostTest(unittest.TestCase):
         tree = ast.parse(WORKER_PATH.read_text(encoding="utf-8"))
         cls = next(node for node in tree.body
                    if isinstance(node, ast.ClassDef) and node.name == "RecognizerWorker")
-        namespace = {"Queue": object, "ListProxy": object, "logger": Mock()}
+        namespace = {"Queue": object, "ListProxy": object, "logger": Mock(), "gc": gc}
         exec(compile(ast.Module(body=[cls], type_ignores=[]), str(WORKER_PATH), "exec"), namespace)
         worker = namespace["RecognizerWorker"].__new__(namespace["RecognizerWorker"])
         worker._is_running = True

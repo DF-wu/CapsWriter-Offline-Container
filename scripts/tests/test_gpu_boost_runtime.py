@@ -110,13 +110,18 @@ class LoadedGpuBoostTest(unittest.TestCase):
                 configure_gpu_boost_backend(config, {"CAPSWRITER_INFERENCE_HARDWARE": " CPU "}, recognizer=recognizer)
                 self.assertFalse(config.gpu_boost_backend_active)
 
-    def test_full_qwen_gguf_override_skips_gpu_eligibility_in_both_processes(self):
+    def test_full_qwen_gguf_boost_uses_selected_backend_and_loaded_runtime(self):
         config = self.config("qwen_asr")
         environment = {"CAPSWRITER_QWEN_GGUF_SOURCE": "musci-q4_k"}
-        for recognizer in (None, object()):
-            with self.subTest(recognizer=recognizer):
-                configure_gpu_boost_backend(config, environment, recognizer=recognizer)
-                self.assertFalse(config.gpu_boost_backend_active)
+        for backend in ("cpu", "cuda"):
+            environment["CAPSWRITER_QWEN_GGUF_BACKEND"] = backend
+            for recognizer, expected in (
+                (None, backend == "cuda"), (SimpleNamespace(backend=backend), backend == "cuda"),
+                (SimpleNamespace(backend="cpu"), False),
+            ):
+                with self.subTest(backend=backend, recognizer=recognizer):
+                    configure_gpu_boost_backend(config, environment, recognizer=recognizer)
+                    self.assertEqual(config.gpu_boost_backend_active, expected)
 
     def test_runtime_ineligibility_preserves_owned_reset(self):
         for partial in (False, True):

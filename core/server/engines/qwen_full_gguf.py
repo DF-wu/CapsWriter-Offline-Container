@@ -11,7 +11,9 @@ import secrets
 import socket
 import subprocess
 import sys
+import threading
 import time
+from typing import BinaryIO
 import wave
 
 import numpy as np
@@ -24,6 +26,13 @@ from .language import ENGINE_QWEN_ASR, get_language
 LOOPBACK = "127.0.0.1"
 SAMPLE_RATE = 16000
 MAX_RESPONSE_BYTES = 1024 * 1024
+_CUDA_INIT_LINE = b"crispasr_init_gpu_backend: using preferred GPU backend: CUDA0"
+_CUDA_LIBRARY_DIRS = (
+    "/opt/capswriter/crisp-cuda/nvidia/cuda_runtime/lib",
+    "/opt/capswriter/crisp-cuda/nvidia/cublas/lib",
+    "/usr/local/nvidia/lib64",
+    "/usr/local/nvidia/lib",
+)
 # A timed-out or force-stopped CapsWriter worker must also release the model
 # process. Set Linux's parent-death signal before exec, without preexec_fn in the
 # multiprocessing worker. The PID check covers a parent exit before prctl.
@@ -46,6 +55,22 @@ class _CrispHTTPError(RuntimeError):
     def __init__(self, status: int):
         super().__init__(f"Qwen3-ASR runtime returned HTTP {status}")
         self.status = status
+
+
+def _confirm_cuda_init(stderr: BinaryIO, confirmed: threading.Event) -> None:
+    """CrispASR 0.8.55 can fall back even with an explicit CUDA preference."""
+    with stderr:
+        at_line_start = True
+        while fragment := stderr.readline(4096):
+            if at_line_start and fragment in (
+                _CUDA_INIT_LINE + b"\n", _CUDA_INIT_LINE + b" (via registry 'CUDA')\n",
+            ):
+                confirmed.set()
+                break
+            at_line_start = fragment.endswith(b"\n")
+        # Discard all later output, including request logs, without filling the pipe.
+        while stderr.read(65536):
+            pass
 
 
 class _FullAudioStream(RecognitionStream):
@@ -90,13 +115,14 @@ def _multipart(fields: dict[str, str], audio: bytes) -> tuple[str, bytes]:
 
 
 class QwenFullGGUFEngine(BaseASREngine):
-    """Persistent CPU runtime for GGUFs that contain the complete audio model."""
+    """Persistent runtime for GGUFs that contain the complete audio model."""
 
     def __init__(
         self,
         model_path: Path,
         runtime_path: Path,
         *,
+        backend: str = "cpu",
         chunk_size: float = 30.0,
         startup_timeout: float = 180.0,
         request_timeout: float = 300.0,
@@ -110,6 +136,9 @@ class QwenFullGGUFEngine(BaseASREngine):
             raise FileNotFoundError(f"Full-audio Qwen3-ASR GGUF missing: {self.model_path}")
         if not self.runtime_path.is_file():
             raise FileNotFoundError(f"CrispASR executable missing: {self.runtime_path}")
+        if backend not in {"cpu", "cuda"}:
+            raise ValueError("CrispASR backend must be cpu or cuda")
+        self.backend = backend
         if not math.isfinite(chunk_size) or not 1 <= chunk_size <= MAX_TASK_AUDIO_SECONDS:
             raise ValueError(f"CrispASR chunk size must be 1 to {MAX_TASK_AUDIO_SECONDS:g} seconds")
         if not all(math.isfinite(value) and value > 0 for value in (startup_timeout, request_timeout)):
@@ -174,6 +203,7 @@ class QwenFullGGUFEngine(BaseASREngine):
             reservation.bind((LOOPBACK, 0))
             self._port = reservation.getsockname()[1]
         self._api_key = secrets.token_hex(32)
+        cuda_init = threading.Event() if self.backend == "cuda" else None
         argv = [
             str(self.runtime_path),
             "--server",
@@ -181,7 +211,7 @@ class QwenFullGGUFEngine(BaseASREngine):
             "-m", str(self.model_path),
             "--host", LOOPBACK,
             "--port", str(self._port),
-            "--no-gpu",
+            *(["--gpu-backend", "cuda", "--device", "0"] if cuda_init else ["--no-gpu"]),
             "--lid-backend", "off",
             "--language", "auto",
         ]
@@ -194,17 +224,25 @@ class QwenFullGGUFEngine(BaseASREngine):
         environment["CRISPASR_API_KEYS"] = self._api_key
         if sys.platform.startswith("linux"):
             # Avoid loading an ABI-incompatible ggml selected for split Qwen.
-            environment["LD_LIBRARY_PATH"] = str(self.runtime_path.parent)
+            library_dirs = [str(self.runtime_path.parent)]
+            if cuda_init:
+                library_dirs.extend(_CUDA_LIBRARY_DIRS)
+            environment["LD_LIBRARY_PATH"] = os.pathsep.join(library_dirs)
         self._process = subprocess.Popen(
             argv,
             env=environment,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
+            stderr=subprocess.PIPE if cuda_init else subprocess.DEVNULL,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
         deadline = time.monotonic() + self.startup_timeout
         try:
+            if cuda_init:
+                threading.Thread(
+                    target=_confirm_cuda_init, args=(self._process.stderr, cuda_init),
+                    name="crispasr-stderr", daemon=True,
+                ).start()
             while (remaining := deadline - time.monotonic()) > 0:
                 status = self._process.poll()
                 if status is not None:
@@ -227,6 +265,11 @@ class QwenFullGGUFEngine(BaseASREngine):
                     "backend": "qwen3",
                 }]:
                     raise RuntimeError("CrispASR reported an unexpected Qwen3-ASR model")
+                if cuda_init and not cuda_init.wait(min(1.0, max(0.0, deadline - time.monotonic()))):
+                    raise RuntimeError(
+                        "CrispASR did not initialize CUDA0. Check the Musci CUDA image, "
+                        "NVIDIA driver and container GPU access."
+                    )
                 return
             raise TimeoutError(f"CrispASR did not load the Qwen3-ASR model within {self.startup_timeout:g}s")
         except BaseException:

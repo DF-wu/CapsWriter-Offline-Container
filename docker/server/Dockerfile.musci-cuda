@@ -1,0 +1,9 @@
+# Optional CUDA 12 libraries for the full-audio GGUF runtime on Linux x86_64.
+ARG BASE_IMAGE=capswriter-server:v3-local
+FROM ${BASE_IMAGE}
+USER root
+COPY requirements/crisp-cuda.lock /tmp/crisp-cuda.lock
+RUN python -m pip install --no-deps --only-binary=:all: --require-hashes \
+        --target /opt/capswriter/crisp-cuda -r /tmp/crisp-cuda.lock \
+    && rm /tmp/crisp-cuda.lock
+USER appuser

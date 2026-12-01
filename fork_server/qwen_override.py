@@ -15,6 +15,7 @@ from urllib.parse import unquote, urlsplit
 from fork_server.http_api.runtime_config import ConfigError
 
 SOURCE_ENV = "CAPSWRITER_QWEN_GGUF_SOURCE"
+BACKEND_ENV = "CAPSWRITER_QWEN_GGUF_BACKEND"
 SHA256_ENV = "CAPSWRITER_QWEN_GGUF_SHA256"
 TEMPERATURE_ENV = "CAPSWRITER_QWEN_GGUF_TEMPERATURE"
 MAX_TOKENS_ENV = "CAPSWRITER_QWEN_GGUF_MAX_TOKENS"
@@ -25,8 +26,21 @@ LOCAL_MODEL_PATH = Path("models") / "Qwen3-ASR" / "custom.gguf"
 MAX_MODEL_BYTES = 8 * 1024**3
 
 
+def full_gguf_backend(environ: Mapping[str, str] | None = None) -> str:
+    env = os.environ if environ is None else environ
+    backend = env.get(BACKEND_ENV, "").strip().lower() or "cpu"
+    if backend not in {"cpu", "cuda"}:
+        raise ConfigError(f"{BACKEND_ENV} must be cpu or cuda")
+    hardware = env.get("CAPSWRITER_INFERENCE_HARDWARE", "").strip() or env.get("CAPSWRITER_GPU_MODE", "")
+    if backend == "cuda" and hardware.strip().lower() == "cpu":
+        raise ConfigError("CrispASR CUDA conflicts with CPU-only inference hardware")
+    return backend
+
+
 def crisp_runtime_variant() -> str:
-    """Use the optimised binary only if every visible Linux CPU supports it."""
+    """Use the selected CUDA release or a CPU release all visible cores support."""
+    if full_gguf_backend() == "cuda":
+        return "cuda"
     if sys.platform == "linux":
         try:
             lines = Path("/proc/cpuinfo").read_text(encoding="ascii").splitlines()

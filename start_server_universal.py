@@ -24,6 +24,7 @@ from fork_server.http_api.runtime_config import (
 from fork_server.runtime_limits import (
     parse_max_websocket_connections,
     parse_max_websocket_task_seconds,
+    parse_model_idle_unload_seconds,
 )
 
 
@@ -115,6 +116,9 @@ def configure_http_api(
         config_cls,
         "max_websocket_task_seconds",
         parse_max_websocket_task_seconds(selected_environ),
+    )
+    config_cls.model_idle_unload_seconds = parse_model_idle_unload_seconds(
+        selected_environ, getattr(config_cls, "model_idle_unload_seconds", 0)
     )
     settings = parse_http_api_env(selected_environ)
     apply_http_api_settings(settings, config_cls)

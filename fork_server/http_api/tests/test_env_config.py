@@ -36,6 +36,7 @@ CLASS_ATTRS = {
         "gpu_unboost_timeout",
         "max_websocket_connections",
         "max_websocket_task_seconds",
+        "model_idle_unload_seconds",
         "http_api_enable",
         "http_api_bind",
         "http_api_port",
@@ -151,6 +152,9 @@ class EnvConfigTest(unittest.TestCase):
             ("CAPSWRITER_SERVER_MAX_WEBSOCKET_TASK_SECONDS", "0"),
             ("CAPSWRITER_SERVER_MAX_WEBSOCKET_TASK_SECONDS", "86401"),
             ("CAPSWRITER_SERVER_MAX_WEBSOCKET_TASK_SECONDS", "nan"),
+            ("CAPSWRITER_MODEL_IDLE_UNLOAD_SECONDS", "-1"),
+            ("CAPSWRITER_MODEL_IDLE_UNLOAD_SECONDS", "0.5"),
+            ("CAPSWRITER_MODEL_IDLE_UNLOAD_SECONDS", "true"),
             ("CAPSWRITER_QWEN_N_CTX", "abc"),
             ("CAPSWRITER_QWEN_N_CTX", "0"),
             ("CAPSWRITER_QWEN_LLAMA_N_BATCH", "0"),
@@ -178,6 +182,10 @@ class EnvConfigTest(unittest.TestCase):
             self.assertEqual(Qwen3ASRGGUFArgs.n_batch, value)
         else:
             self.assertFalse(hasattr(Qwen3ASRGGUFArgs, "n_batch"))
+
+    def test_idle_unload_disabled_by_default(self) -> None:
+        self.apply_env({})
+        self.assertEqual(ServerConfig.model_idle_unload_seconds, 0)
 
     def test_gpu_boost_environment_reaches_worker_config(self):
         self.apply_env({
@@ -256,6 +264,7 @@ class EnvConfigTest(unittest.TestCase):
                 "CAPSWRITER_SERVER_PORT": "16016",
                 "CAPSWRITER_SERVER_MAX_WEBSOCKET_CONNECTIONS": "13",
                 "CAPSWRITER_SERVER_MAX_WEBSOCKET_TASK_SECONDS": "7200.5",
+                "CAPSWRITER_MODEL_IDLE_UNLOAD_SECONDS": "300",
                 "CAPSWRITER_LOG_LEVEL": "warning",
                 "CAPSWRITER_ENABLE_TRAY": "yes",
                 "CAPSWRITER_QWEN_PRESET": "cpu_only",
@@ -282,6 +291,7 @@ class EnvConfigTest(unittest.TestCase):
         self.assertEqual(ServerConfig.port, "16016")
         self.assertEqual(ServerConfig.max_websocket_connections, 13)
         self.assertEqual(ServerConfig.max_websocket_task_seconds, 7200.5)
+        self.assertEqual(ServerConfig.model_idle_unload_seconds, 300)
         self.assertEqual(ServerConfig.log_level, "WARNING")
         self.assertTrue(ServerConfig.enable_tray)
         self.assertEqual(Qwen3ASRGGUFArgs.onnx_provider, "CPU")

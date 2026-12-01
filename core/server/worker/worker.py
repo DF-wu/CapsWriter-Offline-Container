@@ -10,6 +10,7 @@ import os
 import sys
 import signal
 import atexit
+import gc
 from multiprocessing import Queue
 from multiprocessing.managers import ListProxy
 from platform import system
@@ -34,6 +35,7 @@ class RecognizerWorker:
         stdin_fn: int = None,
         *,
         active_inference=None,
+        model_idle_unload_seconds=0,
     ):
         # 1. 初始化核心状态
         self.state = WorkerState()
@@ -46,6 +48,9 @@ class RecognizerWorker:
             sockets_id,
             self.state,
             active_inference=active_inference,
+            model_idle_unload_seconds=model_idle_unload_seconds,
+            load_models=self._load_models,
+            unload_models=self._unload_models,
         )
         
         # 3. 状态追踪
@@ -75,26 +80,35 @@ class RecognizerWorker:
         atexit.register(self.stop)
         logger.debug("Worker 运行环境配置完成")
 
-    def initialize(self):
-        """执行识别子进程环境初始化与模型加载"""
-        # 1. 系统环境配置
-        self._setup_environment()
-
-        # 2. 载入核心识别模型
-        logger.info("Worker 正在加载语音识别模型...")
-        self.loader.load()
-
-        # ORT 可能在加载时回退 CPU；进入任务循环前更新 boost 资格。
+    def _load_models(self):
+        """Build a fresh pipeline, including after a previous idle unload."""
         from config_server import ServerConfig
         from fork_server.gpu_boost_config import configure_gpu_boost_backend
-        configure_gpu_boost_backend(ServerConfig, os.environ, recognizer=self.loader.recognizer)
-        
-        # 3. 将加载好的引擎委派给处理器
-        self.handler.set_engine(
-            recognizer=self.loader.recognizer, 
-            punc_model=self.loader.punc_model,
-            aligner=self.loader.aligner
-        )
+
+        logger.info("Worker 正在加载语音识别模型...")
+        try:
+            self.loader.load()
+            # ORT can fall back to CPU on any load, including a cold wake.
+            configure_gpu_boost_backend(ServerConfig, os.environ, recognizer=self.loader.recognizer)
+            self.handler.set_engine(
+                recognizer=self.loader.recognizer,
+                punc_model=self.loader.punc_model,
+                aligner=self.loader.aligner,
+            )
+        except Exception:
+            self._unload_models()
+            raise
+
+    def _unload_models(self):
+        self.handler.pipeline = None
+        self.loader.cleanup()
+        # Native handles can live in cycles long after the worker goes quiet.
+        gc.collect()
+
+    def initialize(self):
+        """执行识别子进程环境初始化与模型加载"""
+        self._setup_environment()
+        self._load_models()
         
         # 4. 通知主进程模型已加载成功
         self.handler.queue_out.put(True)
@@ -134,7 +148,7 @@ class RecognizerWorker:
         try:
             self.handler.gpu_boost.shutdown()
         finally:
-            self.loader.cleanup()
+            self._unload_models()
         logger.info("Worker 资源已完成回收")
 
 
