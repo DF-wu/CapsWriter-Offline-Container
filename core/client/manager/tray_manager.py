@@ -53,6 +53,7 @@ class TrayManager:
         self.app = app
         self._settings_process = None
         self._settings_lock = threading.Lock()
+        self._transcript_ui = None
 
     @property
     def state(self):
@@ -84,6 +85,7 @@ class TrayManager:
                 ('🚀 開機自動啟動', self._toggle_autostart, self._autostart_checked),
                 ('📄 日誌', self._open_logs),
                 ('📋 复制结果', self._copy_last_result),
+                ('最近逐字稿', self._open_transcripts),
                 ('📁 日记', self._open_diary),
                 ('📝 上下文', self._add_context),
                 ('✨ 热词', self._add_hotword),
@@ -104,6 +106,9 @@ class TrayManager:
 
     def stop(self):
         """停止托盘图标"""
+        if self._transcript_ui is not None:
+            from fork_client.transcript_window import close_transcripts
+            self._transcript_ui.request_window(close_transcripts)
         if not Config.enable_tray:
             return
             
@@ -217,12 +222,23 @@ class TrayManager:
         except ImportError as e:
             logger.warning(f"无法导入上下文菜单处理器: {e}")
 
+    def _open_transcripts(self):
+        try:
+            from core.ui.toast_manager import ToastMessageManager
+            from fork_client.transcript_window import show_transcripts
+            from ..clipboard import safe_copy
+            self._transcript_ui = ToastMessageManager()
+            self._transcript_ui.request_window(
+                lambda root: show_transcripts(root, self.state.transcripts, safe_copy)
+            )
+        except Exception:
+            logger.warning("無法開啟最近逐字稿", exc_info=True)
+
     def _copy_last_result(self):
-        """复制最后一次识别结果到剪贴板回调"""
-        text = self.state.recoverable_transcript or self.state.last_output_text
-        if text:
+        entries = self.state.transcripts.snapshot()
+        if entries:
             from ..llm.llm_clipboard import copy_to_clipboard
-            copy_to_clipboard(text)
+            copy_to_clipboard(entries[0].result)
 
     def _request_exit(self, icon=None, item=None):
         """托盘图标引用的退出回调"""

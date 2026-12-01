@@ -107,6 +107,8 @@ jobs:
               "scripts.tests.test_startup_shutdown_races",
               "scripts.tests.test_lifecycle_review",
               "scripts.tests.test_client_settings_ui",
+              "scripts.tests.test_client_settings.MicrophonePracticeTest",
+              "scripts.tests.test_transcript_history",
               "scripts.tests.test_qwen_full_gguf",
           ])
           result = unittest.TextTestRunner(verbosity=2).run(suite)

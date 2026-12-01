@@ -17,6 +17,7 @@ from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from unittest.mock import patch
 
+from fork_client.transcripts import TranscriptHistory
 from scripts.tests.test_upstream_refresh import load_definitions
 
 
@@ -117,7 +118,7 @@ class ClientReviewTests(unittest.TestCase):
 
         async def llm_output(value, *, paste, matched_hotwords):
             self.assertEqual(state.last_output_text, "previous output")
-            self.assertEqual(state.recoverable_transcript, value)
+            self.assertEqual(state.transcripts.snapshot()[0].result, value)
             output_started.set()
             await allow_output.wait()
             await asyncio.to_thread(text_output._type_text, value.upper())
@@ -129,20 +130,14 @@ class ClientReviewTests(unittest.TestCase):
                 self.assertFalse(markup)
 
         console = SimpleNamespace(print=print_console, line=lambda: None)
-        def retain(value):
-            state.recoverable_transcript = value
-            events.append(("recover", value))
-
         def save(value):
             state.last_output_text = value
-            state.recoverable_transcript = None
             events.append(("save", value))
 
         state = SimpleNamespace(
             last_output_text="previous output",
-            recoverable_transcript=None,
+            transcripts=TranscriptHistory(),
             set_output_text=save,
-            set_recoverable_transcript=retain,
             pop_output_target=lambda _task_id: capture_window,
         )
         correction = SimpleNamespace(text=text, matches=[], similars=[])
@@ -200,14 +195,16 @@ class ClientReviewTests(unittest.TestCase):
             processor._cancel_auto_enter()
         if delayed_enter is not None:
             await asyncio.gather(delayed_enter, return_exceptions=True)
+        self.entries = state.transcripts.snapshot()
         return events
 
     def test_auto_enter_occurs_after_matching_app_output(self):
         self.assertEqual(asyncio.run(self._run_result_case()), [
-            ("recover", "hello"), ("paste-mode", True), ("type", "hello"), ("save", "hello"), ("key", "enter"),
+            ("paste-mode", True), ("type", "hello"), ("save", "hello"), ("key", "enter"),
         ])
+        self.assertEqual(self.entries[0].status, "已傳送輸入指令")
         self.assertEqual(asyncio.run(self._run_result_case(process_name="other.exe")), [
-            ("recover", "hello"), ("paste-mode", False), ("type", "hello"), ("save", "hello"),
+            ("paste-mode", False), ("type", "hello"), ("save", "hello"),
         ])
 
     def test_auto_enter_tracks_focus_and_can_be_cancelled(self):
@@ -219,39 +216,49 @@ class ClientReviewTests(unittest.TestCase):
 
     def test_focus_change_preserves_result_without_injection(self):
         events = asyncio.run(self._run_result_case(focus_before=True))
-        self.assertIn(("recover", "hello"), events)
+        self.assertEqual(self.entries[0].result, "hello")
+        self.assertEqual(self.entries[0].status, "無法確認原目標視窗")
         self.assertNotIn(("type", "hello"), events)
         self.assertNotIn(("key", "enter"), events)
 
     def test_async_llm_waits_for_output_and_checks_focus_in_worker(self):
         self.assertEqual(asyncio.run(self._run_result_case(llm=True)), [
-            ("recover", "hello"), ("type", "HELLO"), ("save", "HELLO"), ("key", "enter"),
+            ("type", "HELLO"), ("save", "HELLO"), ("key", "enter"),
         ])
         self.assertEqual(asyncio.run(self._run_result_case(llm=True, focus_after=True)), [
-            ("recover", "hello"), ("save", "HELLO"), ("recover", "HELLO"),
+            ("save", "HELLO"),
         ])
+        self.assertEqual(self.entries[0].original, "hello")
+        self.assertEqual(self.entries[0].result, "HELLO")
+        self.assertEqual(self.entries[0].status, "無法確認原目標視窗")
 
     def test_delivery_failure_keeps_result_and_skips_enter(self):
         with self.assertLogs(level="WARNING"):
             self.assertEqual(asyncio.run(self._run_result_case(delivery_fails=True)), [
-                ("recover", "hello"), ("paste-mode", True), ("recover", "hello"),
+                ("paste-mode", True),
             ])
+        self.assertEqual(self.entries[0].result, "hello")
+        self.assertEqual(self.entries[0].status, "自動輸入失敗")
 
     def test_unknown_windows_target_keeps_result_without_injection(self):
         events = asyncio.run(self._run_result_case(capture_window=None))
-        self.assertEqual(events, [("recover", "hello"), ("paste-mode", True), ("recover", "hello")])
+        self.assertEqual(events, [("paste-mode", True)])
+        self.assertEqual(self.entries[0].status, "無法確認原目標視窗")
         events = asyncio.run(self._run_result_case(capture_window=None, operating_system="Linux"))
         self.assertIn(("key", "enter"), events)
 
     def test_result_recovery_precedes_correction_and_markup_is_literal(self):
         events = asyncio.run(self._run_result_case(correction_fails=True))
-        self.assertEqual(events, [("recover", "hello")])
+        self.assertEqual(events, [])
+        self.assertEqual(self.entries[0].original, "hello")
+        self.assertEqual(self.entries[0].result, "hello")
         events = asyncio.run(self._run_result_case(text="hello [/malformed]"))
         self.assertIn(("type", "hello [/malformed]"), events)
         self.assertIn(("key", "enter"), events)
 
     def test_empty_result_does_not_type_or_send_enter(self):
         self.assertEqual(asyncio.run(self._run_result_case(text=" ")), [])
+        self.assertFalse(self.entries)
 
 
 class ClientClipboardTest(unittest.IsolatedAsyncioTestCase):

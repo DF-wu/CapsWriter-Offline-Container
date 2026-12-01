@@ -253,8 +253,7 @@ class ResultProcessor:
 
         self._cancel_auto_enter()
         capture_window = self.state.pop_output_target(message.task_id)
-        if original_text.strip():
-            self.state.set_recoverable_transcript(original_text)
+        entry_number = self.state.transcripts.begin(original_text)
 
         # 繁体转换
         if Config.traditional_convert:
@@ -337,15 +336,23 @@ class ResultProcessor:
             logger.warning(recovery, exc_info=True)
 
         if output_target.blocked:
-            recovery = "目標視窗已切換"
+            recovery = "無法確認原目標視窗"
+        interrupted = llm_result and llm_result.processed and self.app.llm.monitor.should_stop()
+        result = llm_result.result if llm_result and llm_result.result else text
         if recovery:
-            result = llm_result.result if llm_result and llm_result.result else text
-            self.state.set_recoverable_transcript(result or original_text)
-            message_text = f"{recovery}，已保留結果，可從系統匣選擇「复制结果」。"
+            status = recovery
+        elif interrupted:
+            status = "輸出已中斷"
+        elif output_target.emitted:
+            status = "已傳送輸入指令"
+        else:
+            status = "未傳送輸入指令"
+        self.state.transcripts.finish(entry_number, result, status)
+        if recovery:
+            message_text = f"{recovery}，請核對目標文字，並從系統匣的「最近逐字稿」取回結果。"
             console.print(message_text)
             logger.info(message_text)
 
-        interrupted = llm_result and llm_result.processed and self.app.llm.monitor.should_stop()
         if output_target.emitted and not recovery and not interrupted:
             for app, delay in Config.enter_apps:
                 if app.lower() == process_name.lower():

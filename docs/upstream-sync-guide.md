@@ -1,13 +1,13 @@
 # 對齊上游指南
 
-> 未來要拉上游更新時的標準操作流程。主要功能維持 sidecar，96 個已記錄的 upstream-tracked 接觸點須依群組 review。
+> 未來要拉上游更新時的標準操作流程。主要功能維持 sidecar，97 個已記錄的 upstream-tracked 接觸點須依群組 review。
 
 ## 1. 心智模型
 
 ```
 upstream (HaujetZhao/CapsWriter-Offline)
         │
-        │  fork modifies 96 upstream-tracked files:
+        │  fork modifies 97 upstream-tracked files:
         │    repo/build/release + role/docs safety       (12)
         │    desktop portability, lifecycle and chords  (26)
         │    protocol, WebSocket and worker controls    (13)
@@ -24,7 +24,7 @@ upstream (HaujetZhao/CapsWriter-Offline)
 fork (DF-wu/CapsWriter-Offline-Container) master/feat/*
 ```
 
-主要產品功能優先放在 fork-owned 新路徑。下方 **96 檔**是需要逐組 rebase/merge review 的範圍。
+主要產品功能優先放在 fork-owned 新路徑。下方 **97 檔**是需要逐組 rebase/merge review 的範圍。
 
 | 群組（數量） | Upstream-tracked 路徑 | Merge 時必須保留／重驗 |
 |---|---|---|
@@ -33,7 +33,7 @@ fork (DF-wu/CapsWriter-Offline-Container) master/feat/*
 | Repository、build、release（7） | `.gitignore`、`CLAUDE.md`、`assets/BUILD_GUIDE.md`、`build.spec`、`readme.md`、`requirements-server.txt`、`zip_release.py` | 合併 upstream metadata/dependencies；保留 universal server packaging、fork README、安全 ignore 與 bounded release cleanup |
 | LLM role 安全預設（3） | `LLM/default.py`、`LLM/大助理.py`、`docs/角色功能如何使用.md` | 保留空 key、disabled network role 與相符文件；同步其他 upstream prompt/template 欄位 |
 | 使用者設定與熱詞持久化（7） | `config_client.py`、`config_server.py`、`LLM/__init__.py`、`core/client/hotword/manager.py`、`core/client/llm/{llm_role_loader.py,llm_watcher.py}`、`core/ui/hotword_menu_handler.py` | 保留 `user/` 覆寫載入、熱詞 fallback 與角色熱重載，並檢查托盤寫入及 debounce 流程。 |
-| Desktop portability、bounded audio、lifecycle 與組合快捷鍵（29） | `core/client/audio/{file_manager.py,recorder.py,stream.py}`、`core/client/clipboard/clipboard.py`、`core/client/connection/websocket_manager.py`、`core/client/global_hotkey/{__init__.py,global_hotkey.py}`、`core/client/hotword/{hotword_standalone.py,hotword_standalone.ipynb}`、`core/client/llm/{llm_get_selection.py,llm_output_typing.py}`、`core/client/manager/{file_runner.py,mic_runner.py,tray_manager.py}`、`core/client/output/{result_processor.py,text_output.py}`、`core/client/shortcut/{emulator.py,event_handler.py,key_mapper.py,shortcut_config.py,shortcut_manager.py,task.py}`、`core/client/state.py`、`core/client/transcribe/{file_transcriber.py,media_tool.py,srt_adjuster.py}`、`core/tools/window_detector.py`、`core/ui/tray.py`、`start_client.py` | 先同步 upstream Windows 行為，再重套 artifact self-check、headless／pure Wayland lazy input imports、X11/unsupported-session、Windows `keyboard.write`／Linux non-root `pynput` text injection、bounded callback/queue/WebSocket、ordered stream、UUID4 與 concurrent file deadline contract；跑 desktop portability/backpressure regressions |
+| Desktop portability、bounded audio、lifecycle 與組合快捷鍵（30） | `core/client/audio/{file_manager.py,recorder.py,stream.py}`、`core/client/clipboard/clipboard.py`、`core/client/connection/websocket_manager.py`、`core/client/global_hotkey/{__init__.py,global_hotkey.py}`、`core/client/hotword/{hotword_standalone.py,hotword_standalone.ipynb}`、`core/client/llm/{llm_get_selection.py,llm_output_typing.py}`、`core/client/manager/{file_runner.py,mic_runner.py,tray_manager.py}`、`core/client/output/{result_processor.py,text_output.py}`、`core/client/shortcut/{emulator.py,event_handler.py,key_mapper.py,shortcut_config.py,shortcut_manager.py,task.py}`、`core/client/state.py`、`core/client/transcribe/{file_transcriber.py,media_tool.py,srt_adjuster.py}`、`core/tools/window_detector.py`、`core/ui/{tray.py,toast_manager.py}`、`start_client.py` | 先同步 upstream Windows 行為，再重套 artifact self-check、headless／pure Wayland lazy input imports、X11/unsupported-session、Windows `keyboard.write`／Linux non-root `pynput` text injection、bounded callback/queue/WebSocket、ordered stream、UUID4 與 concurrent file deadline contract；重跑 desktop portability/backpressure、逐字稿面板重開與清空測試 |
 | Protocol 與安全錯誤傳遞（3） | `core/protocol.py`、`core/server/connection/ws_send.py`、`core/server/schema.py` | 保留 optional error fields 與尾端 HTTP task metadata；重跑 protocol 和 `ws_send_with_http` drift tests |
 | WebSocket ingress 與 transport controls（2） | `core/server/connection/{server_manager.py,ws_recv.py}` | 保留 IPv4/IPv6 bind preflight、bounded frame/prefetch、off-loop queue backpressure、嚴格 metadata/PCM/active-stream policy close；跑 server queue/protocol regressions |
 | Worker/service resource controls（9） | `core/server/app.py`、`core/server/state.py`、`core/server/worker/{__init__.py,audio.py,gpu_boost.py,pipeline.py,process_manager.py,task_handler.py,worker.py}` | 保留 privacy、deadline、bounded result dispatch／shutdown、公平排程、安全錯誤、GPU command 及 inference watchdog；同步 upstream service/worker lifecycle 後跑 regressions |
@@ -60,7 +60,7 @@ Fork 有自己的提交，因此在獨立 feature branch 做 merge 並保留雙�
 測試完成後推至自己的 fork，開 PR 到 `master`；v1 的全面更新仍使用獨立
 分支與 PR 到 `maintenance/v1`，詳見 [版本政策](zh-TW/versioning.md)。
 
-依群組處理上方 96 個已知 divergent files 的衝突。其他 upstream-tracked 衝突須查明來源並記錄。
+依群組處理上方 97 個已知 divergent files 的衝突。其他 upstream-tracked 衝突須查明來源並記錄。
 
 跑驗證：
 

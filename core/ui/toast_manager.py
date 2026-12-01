@@ -117,6 +117,7 @@ class ToastMessageManager:
 
         self._initialized = True
         self.message_queue: Queue[ToastMessage] = Queue()
+        self._window_requests: Queue[Callable[[tk.Tk], None]] = Queue()
         self.is_running = False
         self.active_windows: List = []  # 运行时类型，避免循环导入
         self.root: Optional[tk.Tk] = None
@@ -164,6 +165,8 @@ class ToastMessageManager:
     def _process_queue(self) -> None:
         """处理队列中的消息"""
         try:
+            if not self._window_requests.empty():
+                self._window_requests.get_nowait()(self.root)
             if not self.message_queue.empty():
                 msg = self.message_queue.get_nowait()
                 msg_id = getattr(msg, '_id', 'unknown')
@@ -209,6 +212,10 @@ class ToastMessageManager:
         # 继续处理队列
         if self.is_running and self.root:
             self.root.after(QUEUE_POLL_INTERVAL_MS, self._process_queue)
+
+    def request_window(self, callback: Callable[[tk.Tk], None]) -> None:
+        """Dispatch a tray window action to the thread that owns the Tk interpreter."""
+        self._window_requests.put(callback)
 
     def _window_exists(self, window) -> bool:
         """检查窗口是否存在"""

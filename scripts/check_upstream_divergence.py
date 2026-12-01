@@ -113,6 +113,7 @@ ALLOWED_UPSTREAM_DIVERGENCE = frozenset(
         "core/server/worker/worker.py",
         "core/tools/window_detector.py",
         "core/ui/tray.py",
+        "core/ui/toast_manager.py",
         "docs/text_merge_algorithm.md",
         "docs/显卡加速的若干问题.md",
         "docs/角色功能如何使用.md",

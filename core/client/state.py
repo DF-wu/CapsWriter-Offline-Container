@@ -21,6 +21,7 @@ if TYPE_CHECKING:
 
 from rich.console import Console
 from rich.theme import Theme
+from fork_client.transcripts import TranscriptHistory
 
 from . import logger
 
@@ -134,7 +135,7 @@ class ClientState:
     
     # 最近一次输出内容（如果是 LLM 润色，则是润色结果；否则是原始识别结果）
     last_output_text: Optional[str] = None
-    recoverable_transcript: Optional[str] = None
+    transcripts: TranscriptHistory = field(default_factory=TranscriptHistory, init=False, repr=False)
 
     _audio_ingress_lock: Any = field(
         default_factory=threading.Lock,
@@ -309,10 +310,6 @@ class ClientState:
             logger.debug(f"获取音频文件: task_id={task_id}, path={file_path}")
         return file_path
 
-    def set_recoverable_transcript(self, text: str) -> None:
-        """Retain a transcript for the tray while output is pending or fails."""
-        self.recoverable_transcript = text
-
     def set_output_text(self, text: str) -> None:
         """
         设置最近一次输出文本
@@ -321,5 +318,4 @@ class ClientState:
             text: 输出文本内容
         """
         self.last_output_text = text
-        self.recoverable_transcript = None
 
