@@ -10,7 +10,7 @@ Start with one successful dictation. The server runs recognition. The client rec
 |---|---|
 | Upgrade an existing V2 installation | [Back up, migrate, verify and roll back](migration-v2-to-v3.md) |
 | Dictate my first sentence on Windows | [Choose a package, test the microphone, and type into an app](getting-started.md#path-a-windows-desktop) |
-| Run the V3 server on Linux or a NAS | [Build the branch in a container and check readiness](getting-started.md#path-c-linux-container-server) |
+| Run the V3 server on Linux or a NAS | [Deploy the release image and check readiness](getting-started.md#path-c-linux-container-server) |
 | Dictate in Mandarin and English on NVIDIA | [Configure Musci Q8_0, automatic detection, and idle unloading](qwen-gguf-override.md#run-musci-on-nvidia) |
 | Upload, edit, and download in a browser | [Connect the Web Console and export TXT or the original subtitles](web-console.md) |
 | Use a shortcut on a Linux X11 desktop | [Set up the desktop client](getting-started.md#path-b-linux-x11-desktop) |
@@ -54,7 +54,7 @@ API; the desktop client uses WebSocket and normally does not.
 | [Upgrade-safe settings](user-config.md) | Windows users keeping settings, hotwords and LLM roles across upgrades |
 | [Troubleshooting](troubleshooting.md) | Users/operators following a server-first diagnostic ladder |
 | [Verification and cleanup](../verification.md) | Contributors and release operators |
-| [v1/v2 maintenance policy](versioning.md) | Maintainers and users planning upgrades |
+| [Version and maintenance policy](versioning.md) | Maintainers and users planning upgrades |
 | [Fork integration and upstream touchpoints](../architecture.md) | Contributors changing server, sidecar, or routing integration |
 | [Current fork state](../state-of-fork.md) | Reviewers checking implementation and evidence inventory |
 | [Upstream synchronization](../upstream-sync-guide.md) | Maintainers merging released upstream changes |

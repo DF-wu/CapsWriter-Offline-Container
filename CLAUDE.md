@@ -9,7 +9,7 @@
 - **源代码开放**: 入口 [`start_server.py`](start_server.py) / [`start_client.py`](start_client.py) 为冻结入口；核心源码在 [`core/`](core/) 目录，发行版保留为源码供用户修改。
 - **配置化**: [`config_client.py`](config_client.py) / [`config_server.py`](config_server.py) 及 `hot*.txt`、[`LLM/*.py`](LLM/) 位于根目录，为随附默认值。
 - **升级安全的 `user/`**: [`user_config.py`](user_config.py) 让 `user/config_*.py`（只写改动的类属性，于配置模块末尾套用）、`user/hot*.txt`、`user/LLM/`（同名优先）覆盖默认值；发行包永不含 `user/`，首次启动时建立，`--import-config <旧目录>` 迁移旧版。优先序：默认 < `user/` < Client 日常设置 < Server 环境变量。见 [`docs/zh-TW/user-config.md`](docs/zh-TW/user-config.md)。
-- **版本**: 最新已发布 fork-v2.2.0（2026-11-16，tag 指向 `90f9c66`）；上游仍为 v2.6 / `84912d5`。
+- **版本**: fork-v3.0.0，服务状态中的 `fork_version` 为 `3.0.0`，上游 `version` 为 `2.6`（基底 `84912d5`）。见 [V3 架构](docs/zh-TW/architecture.md)与 [V2 升级指南](docs/zh-TW/migration-v2-to-v3.md)。
 
 ### 单一 Compose 部署
 
@@ -18,7 +18,7 @@
 - 模型／P4／settings 用env；models source默认保留named volume，可显式改bind。
 - GUI管理的daily env需明确`KEY=`，删除key会恢复Compose默认。见[指南](docs/compose.md)。
 
-### fork-v2.2.0 发布边界
+### fork-v2.2.0 发布记录（历史）
 
 - `CAPSWRITER_TESLA_P4_OPTIMIZATION` 默认 false；只在开启后使用 CUDA 11.8 SM61
   b7798 decoder，实际 CUDA 装置必须为 Tesla P4。CPU／低显存／明确 backend 优先。

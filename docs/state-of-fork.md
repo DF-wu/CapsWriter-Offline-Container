@@ -1,23 +1,29 @@
 # Fork 現況（State of Fork）
 
-> **更新時間**：2026-11-16
+> **更新時間**：2026-12-01
 >
 > **`master` 上游基底**：`84912d5`（merge `a1cdd45`，PR #4）
 >
-> **最新發布**：`fork-v2.2.0`（2026-11-16，[GitHub Release](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v2.2.0)；見 [release notes](zh-TW/release-notes.md)）
+> **目前版本** `fork-v3.0.0` · [GitHub Release](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v3.0.0) · [繁體中文發行說明](zh-TW/release-notes.md)
 >
 > **歷史 v2 產品合併點**：`afc8c58`（PR #2）；下方既有驗證紀錄屬於該基線
 
-此次 v2 同步已整合上游跨分片 token 拼接吞字修正等變更，並保留 Python
+歷史上的 v2 同步已整合上游跨分片 token 拼接吞字修正等變更，並保留 Python
 3.10–3.12 與固定的 llama.cpp b7798 ABI 相容性，不直接採用上游 Python 3.14／
 b10621 假設。
 
 v1 已透過 PR #5 完成**一次性完整上游同步至 `84912d5`**，包含
 `util/` → `core/` 遷移並保留 v1 server、容器與 API 契約；`archive/v1-legacy` 與
 `fork-pre-reset-20260525-1411` 保持不可變。兩軌發布管道仍然獨立，詳見
-[雙軌維護政策](zh-TW/versioning.md)。
+[世代與維護政策](zh-TW/versioning.md)。
 
-## fork-v2.2.0 發布內容
+## fork-v3.0.0
+
+V3 的 Docker 後端預設選用官方 Qwen3-ASR，支援 Fun-ASR-Nano 與完整 Qwen GGUF。啟動時會核對所選權重，切換時先移除舊的受管模型再下載新權重。從 V2 升級時，請保留舊的 Windows 安裝目錄與 Docker 模型卷，供需要回復時使用。[系統架構](zh-TW/architecture.md) · [V2 → V3 移轉與回復](zh-TW/migration-v2-to-v3.md)
+
+Evergarden 的容器驗證涵蓋模型切換、離線重啟與 NVIDIA GPU 閒置卸載。Windows 套件與實體麥克風驗收各有獨立的測試範圍。[測試情境與結果](releases/validation-fork-v3.0.0.md)
+
+## fork-v2.2.0 發布內容（歷史）
 
 - 新增預設關閉的 `CAPSWRITER_TESLA_P4_OPTIMIZATION`；開啟才選用 P4 CUDA SM61
   decoder，未開啟保留原 CPU／Vulkan。CPU／低顯存／明確 backend 選擇優先。

@@ -11,7 +11,7 @@
 | Docker / Compose / Portainer | Snapshot the running deployment's configuration and storage, select the engine, then use the [container cutover](#docker-and-portainer). |
 | Web, CLI, TUI or SDK against someone else's server | Keep the endpoint and credentials supplied by the operator. Go directly to [acceptance checks](#acceptance-checks). |
 
-**Version scope.** The source reference for V2.2 is `fork-v2.2.0` (`90f9c66`). V2.2 already uses one Compose file. V2.0 and V2.1 may use overlays for GPU, Web, model binds and settings. The V3 examples below target PR #30 at `48aa159`. Use Windows artifacts or images built from that revision to reproduce the guide. For a published release, use the artifacts, documentation and image digest for its tag. [V2.2 source](https://github.com/DF-wu/CapsWriter-Offline-Container/tree/fork-v2.2.0) · [V2.0 and V2.1 release notes](release-notes.md) · [V3 PR and Windows CI artifacts](https://github.com/DF-wu/CapsWriter-Offline-Container/pull/30)
+**Version scope.** The source reference for V2.2 is `fork-v2.2.0` (`90f9c66`). V2.2 already uses one Compose file. V2.0 and V2.1 may use overlays for GPU, Web, model binds and settings. The V3 commands use the `fork-v3.0.0` tag and its published images. Download the matching Windows ZIPs or check the image digests on the release page. [V2.2 source](https://github.com/DF-wu/CapsWriter-Offline-Container/tree/fork-v2.2.0) · [V3.0.0 release](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v3.0.0)
 
 Need to switch back now? [Windows rollback](#windows-rollback) · [Docker rollback](#docker-rollback)
 
@@ -105,23 +105,22 @@ docker cp "$v2_server:/app/settings/." "$backup/settings/"
 
 ### 2. Prepare a separate V3 project
 
-Use an unused project name and a fresh directory. The example pins the PR's default server build. To use a published V3 build, substitute its pinned source and matching image.
+Use an unused project name and a fresh directory. The commands pin both GHCR images to the V3.0.0 release commit.
 
 ```bash
 v3_project=capswriter-v3-trial
 cd ..
-git clone --branch feat/v3-dictation-reliability https://github.com/DF-wu/CapsWriter-Offline-Container.git CapsWriter-V3
+git clone --branch fork-v3.0.0 --depth 1 https://github.com/DF-wu/CapsWriter-Offline-Container.git CapsWriter-V3
 cd CapsWriter-V3
-git checkout --detach 48aa159c70ab4e3fa9c47becedcaaa9dd2b3f666
 cp .env.example .env
+release_commit=$(git rev-parse HEAD)
+sed -i -E "/^CAPSWRITER_(SERVER|WEB)_IMAGE=ghcr[.]io\/df-wu\//s/:latest$/:sha-$release_commit/" .env
 cp "$backup/hot-server.txt" hot-server.txt
-docker build -f docker/server/Dockerfile -t capswriter-server:v3-48aa159 .
 ```
 
 Edit the corresponding keys in the new `.env`. These values select official Qwen and a project-scoped named model volume. Keep `v3_project` different from the old project. Set an independent source for each custom bind or external volume. V3 creates separate settings, logs and `capswriter-server-model-imports` volumes by default.
 
 ```dotenv
-CAPSWRITER_SERVER_IMAGE=capswriter-server:v3-48aa159
 CAPSWRITER_MODELS_SOURCE=capswriter-server-models
 CAPSWRITER_MODEL_TYPE=qwen_asr
 CAPSWRITER_QWEN_GGUF_SOURCE=
@@ -130,7 +129,7 @@ CAPSWRITER_QWEN_GGUF_SHA256=
 
 - **V2.0/2.1 overlays.** Transfer settings into the single V3 Compose file. Enable its NVIDIA or DRI block for the device you used, use the `web` profile for the browser UI, and reapply your access policy. For V2.2, compare its single Compose file against the V3 copy. [Compose and Portainer mapping](../compose.md)
 - **NVIDIA.** Official Qwen and a full Musci GGUF use different runtimes. For Musci on NVIDIA, build its CUDA image, expose the GPU and set `CAPSWRITER_QWEN_GGUF_BACKEND=cuda` with the selected Musci source. The Tesla P4 SM61 option belongs to the split-model path. [Musci CUDA setup](qwen-gguf-override.md) · [Device options](deployment.md)
-- **Existing clients.** Reapply the server bind/publish addresses and ports. HTTP defaults to disabled. If used, restore its API key or secret-file mount, CORS and Web API base. The browser needs a URL reachable from its own machine. Settings management requires a key. Keep it private. To run the preview Web console, build the matching Web image and select it in `.env`. [Web build and client connection](getting-started.md)
+- **Existing clients.** Reapply the server bind/publish addresses and ports. HTTP defaults to disabled. If used, restore its API key or secret-file mount, CORS and Web API base. The browser needs a URL reachable from its own machine. Settings management requires a key. Keep it private. Start the Web Console with the release image selected above. [Web setup and client connection](getting-started.md)
 - **Portainer.** Keep the V2 stack definition and its variables. Deploy the V3 file under a new stack name with independent volumes, hotword bind and the original secrets supplied privately. Remove any old additional Compose paths from the V3 definition. Stop the original stack's services before reusing their ports. Validate on Docker Standalone. [Portainer details](../compose.md)
 
 Create the server container, leaving it stopped while you check the actual mount sources against the V2 inventory. Both `/app/models` and `/app/settings` must point to independent storage. With a fresh V3 model volume, an online first start downloads the selected model. To reuse an existing installation, seed V3 from the snapshot.

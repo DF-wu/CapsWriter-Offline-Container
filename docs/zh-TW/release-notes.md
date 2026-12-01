@@ -2,7 +2,36 @@
 
 > [文件首頁](README.md) · [English](../en/release-notes.md) · [開始使用](getting-started.md)
 
-從已發布的 V2 移到 V3 預覽版，請依 [V2 → V3 升級指南](migration-v2-to-v3.md) 操作。
+## fork-v3.0.0 — 穩定版
+
+V3 加入四秒試講、從 Windows 系統匣取回聽寫結果，以及官方或社群 Qwen3-ASR 權重選擇。**從 V2 升級前，請保留原程式資料夾和模型卷。** V3 的 Docker 伺服器會在準備選定模型時清除已替換的受管權重。[V2 → V3 升級與回復](migration-v2-to-v3.md) · [正式版下載](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v3.0.0)
+
+### 該下載哪個檔案
+
+| 辨識在哪裡執行 | 安裝方式 |
+|---|---|
+| 另一台主機 | 在 Windows 10／11 x64 桌面解壓 `CapsWriter-Offline-Client-windows-x86_64.zip`，填入伺服器的 WebSocket 位址與連接埠，預設為 `6016`。 |
+| 這台 Windows 電腦 | `CapsWriter-Offline-windows-x86_64.zip` 內含用戶端與伺服器。啟動伺服器前，先準備選定模型與相符的 Windows 執行庫。[Windows 安裝步驟](desktop-portability.md#準備下載的-windows-package) |
+| Linux 伺服器或 NAS | 使用本版標籤的 Compose 檔，以及發行頁列出的 `linux/amd64` 伺服器映像 digest。需要瀏覽器介面時，再啟用 Web 映像。[部署指南](deployment.md) |
+
+發行頁另提供原始碼封存檔 `CapsWriter-Offline-source.zip`、三份 ZIP 的校驗碼 `SHA256SUMS` 和測試紀錄 `VALIDATION.md`。下載後，在 PowerShell 執行 `Get-FileHash .\CapsWriter-Offline-Client-windows-x86_64.zip -Algorithm SHA256`，將檔名換成你下載的 ZIP，再與 `SHA256SUMS` 中同名檔案的值比對。[第一次聽寫](getting-started.md) · [V3 系統架構](architecture.md)
+
+### 從 fork-v2.2.0 升級後的變更
+
+- **桌面聽寫。** 可先在本機測試麥克風、回放錄音，再向伺服器試講四秒。快速連按快捷鍵時，每段錄音獨立送出。若斷線或收音溢位，當次尚未完成的錄音會中止。Windows 使用者若在文字送出前切換視窗，可從系統匣的「最近逐字稿」取回、編輯與複製結果，本次執行最多保留十筆。[桌面驗收情境](v3-readiness.md)
+- **設定與文字校正。** 可攜式的 `user/` 目錄保存 Python 設定覆寫、個人熱詞與 LLM 角色，升級時可沿用。從系統匣開啟的是目前使用的熱詞檔。音近熱詞校正與自訂替換規則可分別啟用。關閉 TXT 輸出後，檔案轉錄會保留音檔旁原有的同名 `.txt`。[個人設定](user-config.md) · [使用指南](usage.md)
+- **瀏覽器與終端機。** Web Console 可將校稿後的文字下載為 UTF-8 TXT，原始字幕時間碼或 JSON 回應也可另行下載。TUI 按 **F2** 可開啟雙語伺服器設定頁，查看目前執行值、環境變數覆寫，以及下次重啟會生效的值。[Web Console](web-console.md) · [TUI](tui.md)
+- **辨識與評測。** 伺服器減少長錄音累積時的重複複製，遇到空白結束標記或很短的尾段也能定稿，並把尾段計入音訊時長。評測工具可用同一批音檔比較不同引擎的中英混說辨識誤差、延遲、整段漏辨及無聲誤辨。[語音辨識評測](asr-benchmark.md)
+
+### 模型與升級注意事項
+
+1. **選擇支援的引擎。** 預設為官方 Qwen3-ASR。Docker 設定 `CAPSWRITER_MODEL_TYPE=qwen_asr`，並將 `CAPSWRITER_QWEN_GGUF_SOURCE` 和 `CAPSWRITER_QWEN_GGUF_SHA256` 留空。Fun-ASR-Nano 使用 `fun_asr_nano`。SenseVoice 和 Paraformer 已退役，請一併修改 V3 副本內已儲存的 `model_type` 與外部覆寫。中英混說可在桌面選自動偵測，HTTP 請求則省略語言提示。[升級驗收](migration-v2-to-v3.md)
+2. **分開保存 V2 與 V3。** Windows 請解壓到新目錄，再從保留完整的 V2 安裝目錄匯入舊設定。Docker 請另建 V3 模型卷。卷內只保留一套使用中的受管 ASR 權重，已驗證相符的檔案可直接沿用。切換模型時，伺服器會在下載新權重前移除舊權重。停用自備的 `custom.gguf` 時，檔案會移至獨立的匯入卷。若切換途中斷網，恢復連線後以同一設定重啟即可重試。離線啟動需備妥選定的權重與執行庫。[模型卷與啟動流程](deployment.md)
+3. **按需求釋放閒置顯存。** Musci 完整語音 GGUF 已固定版本，Q4_K 下載大小為 1.49 GB，Q8_0 為 2.51 GB。要在 NVIDIA 上執行，請從本版原始碼建置 Musci CUDA 映像、開放 GPU 裝置，並設定 `CAPSWRITER_QWEN_GGUF_BACKEND=cuda`。預設值 `CAPSWRITER_MODEL_IDLE_UNLOAD_SECONDS=0` 會讓模型常駐。設為大於零的秒數後，伺服器會在閒置達指定時間時釋放模型記憶體，等下一筆請求再載入。[Musci CUDA 與 GPU 設定](qwen-gguf-override.md)
+
+**Evergarden 實測。** RTX 3080 上的 Musci Q8_0 在閒置卸載後釋放 3,796 MiB 顯存。以自動語言偵測辨識同一段 4.03 秒的中英混說錄音，請求完成時間中位數為模型常駐時 0.20 秒、卸載後首筆 1.45 秒。權重與執行庫已有快取時，新容器從啟動到 `/ready` 回應就緒用了 3.80 秒。首次下載的時間需另計。[GPU 逐次量測紀錄](../reports/evergarden-musci-q8-idle.json)
+
+升級演練涵蓋三個 V2 正式版的設定匯入，Docker 切回 V2 後也逐檔核對了雜湊。Windows 實體麥克風、系統匣與前景視窗輸入可依指南在目標電腦驗收。[升級演練紀錄](migration-v2-to-v3.md) · [與 V2.2 的完整差異](https://github.com/DF-wu/CapsWriter-Offline-Container/compare/fork-v2.2.0...fork-v3.0.0)
 
 ## fork-v2.2.0 — 穩定版
 

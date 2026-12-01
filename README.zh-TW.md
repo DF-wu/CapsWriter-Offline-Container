@@ -18,7 +18,7 @@
 
 **開始使用 V3** · [在 Windows 聽寫](docs/zh-TW/getting-started.md#路徑-awindows-desktop) · [架設 Linux 伺服器](docs/zh-TW/getting-started.md#路徑-c-linux-container-server) · [用 NVIDIA 執行 Musci](docs/zh-TW/qwen-gguf-override.md#在-nvidia-執行-musci)
 
-V3 預覽版來自 [PR 分支](https://github.com/DF-wu/CapsWriter-Offline-Container/pull/30)。需要已發布的 Windows 安裝包可下載 [fork-v2.2.0](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v2.2.0)。已在使用 V2，請先閱讀 [V2 → V3 升級指南](docs/zh-TW/migration-v2-to-v3.md)。
+Windows x64 套件與 SHA-256 校驗碼可從 [V3.0.0 正式版](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v3.0.0)下載。已在使用 V2，請依 [V2 → V3 升級指南](docs/zh-TW/migration-v2-to-v3.md)備份並升級。
 
 <details>
 <summary>展開完整目錄</summary>
@@ -95,7 +95,7 @@ Server 提供兩個介面，給不同的 Client 使用：
 
 ### 1. 下載並解壓
 
-到 [GitHub Releases](https://github.com/DF-wu/CapsWriter-Offline-Container/releases)
+到 [V3.0.0 發行頁](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v3.0.0)
 下載 `CapsWriter-Offline-windows-x86_64.zip`，**整個資料夾**解壓到一般路徑（例如
 `D:\CapsWriter-Offline`）。可先用附帶的 `SHA256SUMS` 驗證檔案。
 
@@ -175,14 +175,14 @@ Qwen3-ASR 需要兩個檔案（都有固定 SHA-256）：
 
 ## 快速開始 B：Linux Docker Server
 
-要測 V3，請依[容器快速上手](docs/zh-TW/getting-started.md#路徑-c-linux-container-server)從分支建置映像。以下指令使用已發布的映像。
-
 需求：`linux/amd64`、Docker Engine 與 Compose plugin，以及數 GB 的模型空間。GPU 為選用。
 
 ```bash
-git clone https://github.com/DF-wu/CapsWriter-Offline-Container.git
+git clone --branch fork-v3.0.0 --depth 1 https://github.com/DF-wu/CapsWriter-Offline-Container.git
 cd CapsWriter-Offline-Container
 cp .env.example .env
+release_commit=$(git rev-parse HEAD)
+sed -i -E "/^CAPSWRITER_(SERVER|WEB)_IMAGE=ghcr[.]io\/df-wu\//s/:latest$/:sha-$release_commit/" .env
 cp hot-server.example.txt hot-server.txt
 docker compose up -d capswriter-server
 docker compose logs -f capswriter-server   # 第一次會下載模型，請耐心等候
@@ -336,7 +336,7 @@ SenseVoice 與 Paraformer 已在 V3 退役。原本使用這兩個模型的部�
 | 熱詞／角色／轉錄 | [熱詞](docs/热词功能如何使用.md) · [LLM 角色](docs/角色功能如何使用.md) · [檔案轉錄](docs/文件转录功能如何使用.md) · [辨識語言](docs/识别语言如何配置.md) |
 | Server 維運 | [部署](docs/zh-TW/deployment.md) · [支援與安全](docs/zh-TW/support-security.md) · [疑難排解](docs/zh-TW/troubleshooting.md) |
 | Client | [Web Console](docs/zh-TW/web-console.md) · [CLI](docs/zh-TW/cli-client.md) · [TUI](docs/zh-TW/tui.md) · [OpenAI 相容 API](docs/zh-TW/openai-api.md) |
-| 版本與發行 | [Release notes](docs/zh-TW/release-notes.md) · [v1／v2 維護政策](docs/zh-TW/versioning.md) · [驗證](docs/verification.md) |
+| 版本與發行 | [Release notes](docs/zh-TW/release-notes.md) · [版本政策](docs/zh-TW/versioning.md) · [驗證](docs/verification.md) |
 | V3 審閱者 | [V3 設計與驗收](docs/zh-TW/v3-readiness.md) |
 | 開發者 | [開發流程](docs/development.md) · [V3 系統架構](docs/zh-TW/architecture.md) · [上游同步](docs/upstream-sync-guide.md) · [文件首頁](docs/zh-TW/README.md) |
 
@@ -382,16 +382,8 @@ Server 的 `CAPSWRITER_HTTP_API_KEY` 相同。
 
 ## 版本、Upstream 與授權
 
-- **fork v2**（本分支 `master`）是持續開發的版本，release tag 為 `fork-v2.x.y`；
-  **fork v1** 是另一條只做安全／相容性維護的分支。見[版本政策](docs/zh-TW/versioning.md)。
-- Server／Web image 以不可變的 `sha-<commit>` tag 發布到 GHCR，並附 SBOM／provenance；
-  `latest` 只指向通過檢查的 `master`。
-- 原始碼／image workflow 同屬 canonical `DF-wu/CapsWriter-Offline-Container`
-  （舊 repo 名稱會重導向）；發布 `master` 自動觸發 image 發布。獨立的 `myServices`
-  recipe 仍須推至 Portainer 追蹤分支，本機模型 volume 修復尚未部署。
-- 候選 runtime／套件 metadata 為 `2.2.0`；`/health`、`/ready` 新增
-  `fork_version: "2.2.0"`，上游 `version: "2.6"` 不變，不代表已正式發布。
-  見[發布檢查表](docs/releases/fork-v2.2.0.md)。
+- 發行標籤為 `fork-v3.0.0`。`/health` 與 `/ready` 回報 `fork_version: "3.0.0"` 與上游版本 `version: "2.6"`。[版本政策](docs/zh-TW/versioning.md)
+- Linux 伺服器與 Web 映像在 GHCR 使用 `sha-<完整提交雜湊>` 標籤。要讓每次部署都使用相同映像，可固定 [V3.0.0 發行頁](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v3.0.0)列出的 digest。
 - 本 fork 基於 [HaujetZhao/CapsWriter-Offline](https://github.com/HaujetZhao/CapsWriter-Offline)，
   模型、推論演算法與桌面體驗來自 upstream；fork 增加的是跨平台部署、HTTP API、
   多種 Client、安全邊界與發行流程。喜歡這個專案，也請支持

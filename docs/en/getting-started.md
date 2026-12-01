@@ -11,7 +11,7 @@ The CapsWriter server runs speech recognition. A client records audio, sends a f
 | Run recognition on a Linux host or NAS | [Docker deployment](#path-c-linux-container-server) |
 | Transcribe with a browser or terminal using an existing server | [Connect a client](#connect-a-client) |
 
-The four-second practice recording, recent transcripts, edited TXT export, and Musci CUDA option require a V3 build containing those features. To try the pull request, download the Windows package from a successful **Checks → portability** workflow run or build images from the PR branch. For a published version, use the documentation at its release tag. [V3 pull request](https://github.com/DF-wu/CapsWriter-Offline-Container/pull/30) · [Releases](https://github.com/DF-wu/CapsWriter-Offline-Container/releases)
+Use the Windows x64 packages, checksums and Linux image digests for [fork-v3.0.0](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v3.0.0). If you already run V2, start with the [migration guide](migration-v2-to-v3.md).
 
 ## Path A: Windows desktop
 
@@ -39,12 +39,14 @@ In the second terminal run `python start_client.py`. If you already have a serve
 
 ## Path C: Linux container server
 
-Use a Linux `amd64` host with Git, Docker Engine, the Compose plugin, and storage for the model. Get the V3 preview branch in a new directory. These commands create missing configuration files:
+Use a Linux `amd64` host with Git, Docker Engine, the Compose plugin, and storage for the model. Clone the release tag into a new directory and pin the server and Web images to its commit.
 
 ```bash
-git clone --branch feat/v3-dictation-reliability https://github.com/DF-wu/CapsWriter-Offline-Container.git
+git clone --branch fork-v3.0.0 --depth 1 https://github.com/DF-wu/CapsWriter-Offline-Container.git
 cd CapsWriter-Offline-Container
 test -e .env || cp .env.example .env
+release_commit=$(git rev-parse HEAD)
+sed -i -E "/^CAPSWRITER_(SERVER|WEB)_IMAGE=ghcr[.]io\/df-wu\//s/:latest$/:sha-$release_commit/" .env
 test -e hot-server.txt || cp hot-server.example.txt hot-server.txt
 ```
 
@@ -52,9 +54,8 @@ test -e hot-server.txt || cp hot-server.example.txt hot-server.txt
 
 | Recognition setup | Build and configuration |
 |---|---|
-| V3 default Qwen | From the project root run `docker build -f docker/server/Dockerfile -t capswriter-server:v3-local .` and set `CAPSWRITER_SERVER_IMAGE=capswriter-server:v3-local` in `.env`. The default Compose file works on a CPU host. |
-| V3 Musci Q8_0 on NVIDIA | Build the base image above, then follow the guide to build its CUDA variant, enable NVIDIA device access, and select the `cuda` backend. Set `CAPSWRITER_MODEL_IDLE_UNLOAD_SECONDS=300` to free model memory after five idle minutes. The default `0` keeps it resident. [Complete Musci CUDA setup](qwen-gguf-override.md#run-musci-on-nvidia) |
-| Published release | Use the Compose file and `.env.example` from the selected release with its published images. [Version guide](versioning.md) |
+| Official Qwen3-ASR | Use the published server image selected above. Default Compose runs on a CPU host. For an accelerated setup, follow the [device guide](deployment.md). |
+| Musci Q8_0 on NVIDIA | Build the CUDA variant from the published base image, enable NVIDIA device access, and select the `cuda` backend. `CAPSWRITER_MODEL_IDLE_UNLOAD_SECONDS=300` frees model memory after five idle minutes. The default `0` keeps it resident. [Musci CUDA setup](qwen-gguf-override.md#run-musci-on-nvidia) |
 
 For a browser or CLI client, configure HTTP in the next section before starting the service:
 
@@ -81,10 +82,10 @@ Apply the settings with `docker compose up -d capswriter-server`. After startup,
 
 ### Use a browser
 
-To test the V3 Web Console, set `CAPSWRITER_WEB_IMAGE=capswriter-web:v3-local` in `.env`. From the project root, build and start it:
+Use the Web image selected in the server setup. From the project root, run the following commands.
 
 ```bash
-docker compose --profile web build capswriter-web
+docker compose --profile web pull capswriter-web
 docker compose --profile web up -d capswriter-web
 ```
 

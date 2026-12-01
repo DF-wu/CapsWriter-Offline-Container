@@ -96,9 +96,9 @@ HTTP 轉錄預設關閉逐字稿與提示文字的日誌記錄。桌面 WebSocke
 
 | 階段 | 產出與使用方式 |
 |---|---|
-| PR 上的 V3 預覽版 | CI 驗證原始碼、Compose 設定、HTTP 介面契約、程序生命週期與 TUI。可攜性流程在 Windows 和 Linux 測試，並建置兩種 Windows x64 ZIP。試用者可從該次成功的工作流程下載 Windows 套件，或從相同的 PR 版本建置伺服器與 Web 映像。[CI](../../.github/workflows/ci.yml) · [可攜性測試](../../.github/workflows/portability.yml) |
+| PR 合併前檢查 | CI 驗證原始碼、Compose 設定、HTTP 介面契約、程序生命週期與 TUI。可攜性流程在 Windows 和 Linux 測試，並建置兩種 Windows x64 ZIP。[CI](../../.github/workflows/ci.yml) · [可攜性測試](../../.github/workflows/portability.yml) |
 | Linux 容器映像 | 伺服器與 Web Console 各有一條流程從 `master` 建置 `linux/amd64` 映像。兩者各自將對應提交的標籤發布至 GHCR，確認分支最新提交後，再將 `latest` 指向已驗證的映像摘要。[伺服器映像](../../.github/workflows/publish-server-image.yml) · [Web 映像](../../.github/workflows/publish-web-image.yml) |
-| 正式桌面版本 | 在審查完成的 `master` 提交加上 `fork-v*` 發行標籤，會重新驗證並建立草稿，內含 Windows x64 完整版、純用戶端、原始碼 ZIP 與校驗碼。維護者確認後發布。Linux X11 桌面用戶端也可從原始碼執行。[發行流程](../../.github/workflows/release.yml) · [平台支援](desktop-portability.md) |
+| 正式桌面版本 | 在審查完成的 `master` 提交加上 `fork-v*` 發行標籤，會重新驗證並建立草稿，內含 Windows x64 完整版、純用戶端、原始碼 ZIP 與校驗碼。維護者核對附件後將套件與驗證紀錄公布於[發行頁](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v3.0.0)。Linux X11 桌面用戶端也可從原始碼執行。[發行流程](../../.github/workflows/release.yml) · [平台支援](desktop-portability.md) |
 
 ## 維護時從哪裡讀程式碼
 

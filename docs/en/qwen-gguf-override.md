@@ -13,10 +13,9 @@ CAPSWRITER_MODEL_TYPE=qwen_asr
 CAPSWRITER_QWEN_GGUF_SOURCE=musci-q4_k
 ```
 
-When testing the V3 branch, build the image from its repository root and set `CAPSWRITER_SERVER_IMAGE=capswriter-server:v3-local` in the same `.env` so Compose selects that build.
+Start with the published server image pinned in the [container quick start](getting-started.md#path-c-linux-container-server). Recreate the service to apply the model selection.
 
 ```sh
-docker build -f docker/server/Dockerfile -t capswriter-server:v3-local .
 docker compose up -d --force-recreate capswriter-server
 docker compose logs capswriter-server
 ```
@@ -29,10 +28,13 @@ The model volume holds one active checkpoint. Keeping the same selection reuses 
 
 ## Run Musci on NVIDIA
 
-From the checkout containing the CUDA option, build the base server image above and then its CUDA 12 variant.
+From the `fork-v3.0.0` Git checkout, build the CUDA 12 variant using the matching published server image as its base.
 
 ```sh
-docker build -f docker/server/Dockerfile.musci-cuda --build-arg BASE_IMAGE=capswriter-server:v3-local -t capswriter-server:musci-cuda .
+release_commit=$(git rev-parse HEAD)
+docker build -f docker/server/Dockerfile.musci-cuda \
+  --build-arg "BASE_IMAGE=ghcr.io/df-wu/capswriter-offline-server:sha-$release_commit" \
+  -t capswriter-server:musci-cuda .
 ```
 
 Enable the NVIDIA device block in `docker-compose.yml` and set these values in `.env`. This example selects Q8_0 and releases its model allocation after five idle minutes.
@@ -99,10 +101,12 @@ Start with a short sentence. Then use the [ASR benchmark](asr-benchmark.md) on m
 
 ### Repeat the container acceptance test
 
-Use the local V3 image from above, a short WAV with known speech, and a phrase you expect in the transcript. From the repository root, substitute your file and phrase.
+Use a short WAV with known speech and a phrase you expect in the transcript. From the `fork-v3.0.0` checkout, pull the matching image and substitute your file and phrase.
 
 ```sh
-sh docker/server/tests/smoke_musci.sh capswriter-server:v3-local /path/to/hours.wav '下午五点'
+image="ghcr.io/df-wu/capswriter-offline-server:sha-$(git rev-parse HEAD)"
+docker pull "$image"
+sh docker/server/tests/smoke_musci.sh "$image" /path/to/hours.wav '下午五点'
 ```
 
 The first container downloads into a fresh Docker volume and needs access to Hugging Face and GitHub. The script waits for the WebSocket handshake and HTTP readiness, then checks that `json`, `text` and `verbose_json` transcriptions each contain the phrase. A second container mounts the same volume with `--network none` and repeats all checks over loopback. The script returns zero when both runs pass and removes the containers and volume it created. [Same-host benchmark](asr-benchmark.md#axolotl-results)

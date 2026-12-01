@@ -318,5 +318,5 @@ the cancellation-safe multipart spool cleanup is covered against that exact
 parser contract.
 
 For older deployment detail, see the legacy [HTTP API reference](../HTTP_API.md).
-The paired [v1/v2 maintenance policy](versioning.md) explains which contract is
-actively developed and which receives security-only backports.
+For the active development branch, older release tags and v1 backport policy,
+see [fork versions and release channels](versioning.md).
