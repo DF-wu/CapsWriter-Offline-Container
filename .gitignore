@@ -190,6 +190,8 @@ logs/
 
 # 模型下載快取 (體積大, 不該入版本控制)
 models/.downloads/
+/model-imports/
+/models/Qwen3-ASR/custom.gguf
 
 # 本地 benchmark 測試資料
 benchmarks/

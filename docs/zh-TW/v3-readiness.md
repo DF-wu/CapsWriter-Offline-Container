@@ -41,9 +41,12 @@ WebSocket Client 沿用 JSON/base64 PCM 及既有結果欄位。檔案和 HTTP C
 | 已儲存 USB 麥克風，拔除後再打開設定 | 按「只測麥克風」，重新整理裝置、選取目前麥克風，再勾選本機回放重測 | 設定頁指出找不到的裝置，選好後可錄音、回放或停止。Linux 測過虛擬音訊輸出，Windows 實體收音和喇叭仍需人工確認。 |
 | 桌面 Client 已啟動，打開兩個可輸入文字的視窗 | 在 A 開始聽寫，放鍵後切到 B，再完成另一筆。從托盤「最近逐字稿」選回第一筆、編輯並複製 | B 不應收到意外輸入。第一筆仍可取回，手動貼上應與編輯文字相符。清空後重新開啟清單應為空。焦點與剪貼簿用模擬物件測試，Tk 面板用虛擬顯示器操作，跨應用上屏須在 Windows 實機重跑。 |
 | 空白 Linux 模型卷，本機已建置 V3 映像 | 用已知短句執行 `smoke_musci.sh`，腳本第二次在停用網路的新容器重用模型卷 | 兩次啟動都通過 readiness，三種 HTTP 格式都包含指定字句。詳見[容器測試指令](qwen-gguf-override.md#重跑容器驗收)。 |
-| 模型卷已有 `Qwen3-ASR/custom.gguf` | 切回官方 Qwen、安裝或修復官方檔案，再切回 `local`；另模擬舊版安裝中斷、下載雜湊錯誤後重試 | 自備權重可再次選用。錯誤下載被拒，重試成功後可用快取離線啟動。以小型模型封裝執行 bootstrap 測試。 |
+| 官方 Qwen 已安裝 | 改用 Musci，再切回官方 Qwen。每種模型備妥後，各自斷網重啟一次 | 每次切換都先移除舊的受管權重，再取得選定的一套。權重與執行庫都在本機時，可離線重啟。 |
+| 舊版模型卷留有多套受管權重 | 啟動時指定其中一套已安裝的模型 | 清除其他受管權重與模型壓縮檔，已驗證的選定權重可直接沿用。 |
+| 模型卷已有使用者自備的 `Qwen3-ASR/custom.gguf` | 切回官方 Qwen，檢查兩個卷，再切回 `local` | 官方 Qwen 啟用時，自備檔只留在匯入卷。切回 `local` 後，還原的檔案內容與原檔一致。 |
+| 切換時下載中斷或雜湊錯誤 | 恢復連線或修正來源與 SHA-256，然後重啟 | 下載失敗的檔案不會成為使用中的權重。重試成功後，選定權重與執行庫都在本機即可離線重啟。 |
 
-從根目錄執行 `python -B -m unittest docker.server.tests.test_qwen_override`。桌面測試可在具備 Tk、Xvfb 與 lifecycle 測試依賴的 Linux 環境執行下列指令。Windows 實機請用自行建立的無敏感內容短句，記下快捷鍵、麥克風和兩個目標程式，以便重現。
+在測試容器的專案根目錄執行 `python -B -m unittest discover -s docker/server/tests`。桌面測試可在具備 Tk、Xvfb 與 lifecycle 測試依賴的 Linux 環境執行下列指令。Windows 實機請用自行建立的無敏感內容短句，記下快捷鍵、麥克風和兩個目標程式，以便重現。
 
 ```sh
 xvfb-run -a python -B -m unittest scripts.tests.test_client_settings scripts.tests.test_client_settings_ui scripts.tests.test_client_review scripts.tests.test_transcript_history

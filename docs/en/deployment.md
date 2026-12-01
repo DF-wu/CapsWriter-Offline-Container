@@ -106,9 +106,31 @@ ubatch/context combinations are trial settings, not measured P4 speedups.
 ### Model persistence and bootstrap locking
 
 Base Compose stores `/app/models` in the `capswriter-server-models` named
-volume. Docker preserves it across container recreation and initializes its
-ownership for the image's non-root `appuser`; `docker compose down -v`
-deliberately removes it.
+volume. Each server keeps one set of managed ASR weights there. For example,
+the official Qwen3-ASR set consists of two ONNX files and one GGUF. To switch
+back to it, set these three entries in the server's `.env`, then run
+`docker compose up -d --force-recreate capswriter-server`.
+
+```dotenv
+CAPSWRITER_MODEL_TYPE=qwen_asr
+CAPSWRITER_QWEN_GGUF_SOURCE=
+CAPSWRITER_QWEN_GGUF_SHA256=
+```
+
+| At startup | What happens to the weights |
+|---|---|
+| The selected weights are installed and pass verification | The server reuses them without downloading model bytes. On an older volume it also removes any other managed ASR weights. |
+| A different model or GGUF revision is selected | The server removes the previous managed weights before fetching the new ones. Returning to an evicted checkpoint downloads it again. A mirror specifying the same SHA-256 can reuse a verified local GGUF. |
+| A download stops or fails its checksum | The server cannot serve the new model yet. Restore connectivity or correct the source and digest, then restart with the same selection. A partial download cannot become the active model. |
+
+Official model ZIPs are removed after installation. The default
+`CAPSWRITER_REMOVE_MODEL_ARCHIVES=false` keeps runtime archives such as llama.cpp.
+Set it to `true` to remove the cached runtime archives too. Offline startup requires
+both the verified weights and an available runtime. A recreated container can
+restore llama.cpp from its cached runtime archive. For different model
+selections running at the same time, give each server its own model volume.
+Self-supplied GGUFs move to a separate persistent import volume when inactive.
+[Local checkpoints](qwen-gguf-override.md#supply-another-checkpoint)
 
 For operator-managed files, first grant the image user write access, then set
 `CAPSWRITER_MODELS_SOURCE=./models` in `.env`:
@@ -127,8 +149,8 @@ staging, and readiness-marker files. Containers sharing model storage serialize
 mutation through `/app/models/.capswriter-bootstrap.lock`; the bounded wait is
 controlled by `CAPSWRITER_MODEL_BOOTSTRAP_LOCK_TIMEOUT` (default 1800 seconds,
 valid range `> 0` through `86400`). The downloader rechecks readiness after
-acquiring the lock. A fully warm runtime with archive cleanup disabled performs
-no write and does not create the lock, so read-only warm starts remain valid.
+acquiring the lock. A read-only warm start requires a volume containing only
+the selected verified weights, a ready runtime, and no pending cleanup or migration.
 Use only volume drivers/filesystems with coherent POSIX advisory locking; do
 not assume NFS/SMB semantics without validation.
 
@@ -244,7 +266,8 @@ See the dedicated [Web Console client guide](web-console.md).
 
 | State | Location | Backup guidance |
 |---|---|---|
-| Models and archive cache | `capswriter-server-models` named volume; optional `CAPSWRITER_MODELS_SOURCE=./models` bind source | Back up only if download cost/availability warrants it; keep provenance and checksums with copied assets |
+| Active ASR weights and runtime cache | `capswriter-server-models` at `/app/models`, or the `CAPSWRITER_MODELS_SOURCE` bind source | Back up self-supplied weights. Downloaded models can be fetched again while their source is available. |
+| Inactive local GGUF | `capswriter-server-model-imports` at `/app/model-imports` | Keep an independent backup of the original checkpoint. Removing this volume can delete the parked copy. |
 | Downloaded llama runtime | Container writable layer | Recreated by verified bootstrap; do not treat it as persistent backup |
 | Server hotwords | Read-only `./hot-server.txt` bind | Back up as configuration; review before moving between model types |
 | Server logs | `capswriter-server-logs` named volume | Retain according to privacy/operations policy; transcript logging is off by default |
@@ -253,8 +276,8 @@ See the dedicated [Web Console client guide](web-console.md).
 | TUI/CLI transcript output | User-selected filesystem path | Back up like any other user document |
 
 Compose bind-mounts only the existing `./hot-server.txt` file read-only by
-default and refuses to auto-create a missing source path; models and logs use
-named volumes. Deleting a container does not remove either named volume or the
+default and refuses to auto-create a missing source path. The model, import,
+settings and log volumes survive container recreation, as does the
 host hotword file, while `docker compose down -v` removes named volumes. With
 `CAPSWRITER_MODELS_SOURCE=./models`, the directory becomes operator-managed
 host state; switching sources does not migrate data.

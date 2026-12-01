@@ -67,7 +67,7 @@ class Field:
 
 FIELDS = (
     Field("inference_hardware", "CAPSWRITER_INFERENCE_HARDWARE", "容器運算硬體", "僅適用 Docker：auto 自動偵測並允許 CPU 回退，cpu 使用 CPU，gpu 優先嘗試 GPU，失敗時回退 CPU。", "string", "auto", choices=("auto", "cpu", "gpu")),
-    Field("model_type", "CAPSWRITER_MODEL_TYPE", "辨識模型", "建議使用 Qwen3-ASR。切換至 Fun-ASR-Nano 前請先準備該模型檔案。", "string", "qwen_asr", choices=SUPPORTED_MODEL_TYPES),
+    Field("model_type", "CAPSWRITER_MODEL_TYPE", "辨識模型", "Docker 切換模型時會先移出舊權重，再下載選定模型。原生部署需先備妥模型檔案。", "string", "qwen_asr", choices=SUPPORTED_MODEL_TYPES),
     Field("qwen_preset", "CAPSWRITER_QWEN_PRESET", "Qwen 運算模式", "僅適用 Qwen；進階 CUDA / Vulkan 環境變數仍優先。", "string", "default", choices=("default", "low_vram_gpu", "cpu_only")),
     Field("gpu_boost_enabled", "CAPSWRITER_GPU_BOOST_ENABLED", "NVIDIA 預加速", "辨識前鎖定選定 GPU 的顯存頻率；需裝置支援與執行權限，失敗仍繼續辨識。", "boolean", False),
     Field("gpu_boost_device", "CAPSWRITER_GPU_BOOST_DEVICE", "NVIDIA 裝置索引", "nvidia-smi 在目前執行環境中顯示的 GPU 索引。", "integer", 0, 0, 1023),

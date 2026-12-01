@@ -176,11 +176,9 @@ class DownloadModelsTest(unittest.TestCase):
                     self.fail("contended lock must time out")
 
     def test_warm_main_is_read_only_and_does_not_create_lock(self) -> None:
-        asset = MagicMock()
-        asset.is_ready.return_value = True
+        self._use_empty_workspace()
         with (
-            patch.object(download_models, "ASSETS", {"qwen_asr": [asset]}),
-            patch.object(download_models, "_llama_binaries_ready", return_value=True),
+            patch.object(download_models, "_runtime_assets_ready", return_value=True),
             patch.object(download_models, "_model_bootstrap_lock") as lock,
             patch.dict(
                 os.environ,
@@ -198,11 +196,9 @@ class DownloadModelsTest(unittest.TestCase):
         lock.assert_not_called()
 
     def test_main_rechecks_warm_state_after_acquiring_lock(self) -> None:
-        asset = MagicMock()
-        asset.is_ready.side_effect = [False, True]
+        self._use_empty_workspace()
         with (
-            patch.object(download_models, "ASSETS", {"qwen_asr": [asset]}),
-            patch.object(download_models, "_llama_binaries_ready", return_value=True),
+            patch.object(download_models, "_runtime_assets_ready", side_effect=[False, True]),
             patch.object(
                 download_models,
                 "_model_bootstrap_lock",
@@ -226,6 +222,12 @@ class DownloadModelsTest(unittest.TestCase):
             download_models.DEFAULT_MODEL_BOOTSTRAP_LOCK_TIMEOUT_SECONDS
         )
         prepare.assert_not_called()
+
+    def _use_empty_workspace(self):
+        workspace = tempfile.TemporaryDirectory()
+        self.addCleanup(workspace.cleanup)
+        self.addCleanup(os.chdir, Path.cwd())
+        os.chdir(workspace.name)
 
     def test_download_streams_with_configured_timeout_and_atomic_replace(self) -> None:
         observed = {}

@@ -129,6 +129,11 @@ def configured_qwen_override(environ: Mapping[str, str] | None = None) -> QwenOv
             raise ConfigError(f"{SOURCE_ENV} requires an HTTPS GGUF URL without query parameters")
         if not digest:
             raise ConfigError(f"{SHA256_ENV} is required for GGUF URLs outside Hugging Face")
+    for name, (published_url, published_digest, size) in _MUSCI_MODELS.items():
+        if source == published_url:
+            if digest and digest != published_digest:
+                raise ConfigError(f"{SHA256_ENV} disagrees with the pinned {name} digest")
+            return QwenOverride(published_url, published_digest, size)
     return QwenOverride(source, digest or None)
 
 

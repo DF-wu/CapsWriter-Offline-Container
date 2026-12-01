@@ -134,38 +134,109 @@ class OverrideCacheTest(unittest.TestCase):
                     archive_with([("crispasr", b"binary")]), other, root="bundle", asset=asset,
                 )
 
-    def test_switch_local_to_official_and_back_after_install_and_repair(self):
-        local = configured_qwen_override({SOURCE_ENV: "local"})
-        local.model_path.parent.mkdir(parents=True)
-        local.model_path.write_bytes(b"GGUF\x03\0\0\0" + b"\0" * 16)
-        original_inode = local.model_path.stat().st_ino
+    def test_valid_local_gguf_replaces_official_weights_and_restarts_offline(self):
+        content = b"GGUF\x03\0\0\0" + b"x" * 16
+        env = {SOURCE_ENV: "local", SHA256_ENV: hashlib.sha256(content).hexdigest()}
+        local_path = configured_qwen_override(env).model_path
+        asset, = download_models.ASSETS["qwen_asr"]
+        asset.target_dir.mkdir(parents=True)
+        for weight in asset.required_files:
+            weight.write_bytes(b"old weights")
+        local_path.write_bytes(content)
+        original_inode = local_path.stat().st_ino
+        with (
+            patch.dict(os.environ, env, clear=True),
+            patch.object(download_models, "_crisp_ready", return_value=True),
+            patch.object(download_models, "_download", side_effect=AssertionError("unexpected download")),
+        ):
+            self.assertEqual(download_models.main(), 0)
+            for weight in asset.required_files:
+                self.assertFalse(weight.exists(), weight)
+            self.assertEqual(download_models.main(), 0)
+            self.assertEqual(local_path.read_bytes(), content)
+            self.assertEqual(local_path.stat().st_ino, original_inode)
+
+    def test_missing_or_invalid_local_source_leaves_existing_checkpoint_intact(self):
+        source = configured_qwen_override({SOURCE_ENV: "local"})
+        asset, = download_models.ASSETS["qwen_asr"]
+        asset.target_dir.mkdir(parents=True)
+        for weight in asset.required_files:
+            weight.write_bytes(weight.name.encode())
+        content = b"GGUF\x03\0\0\0" + b"y" * 16
+        external = Path("operator-copy.gguf").resolve()
+        external.write_bytes(content)
+        with (
+            patch.dict(os.environ, {SOURCE_ENV: "local"}, clear=True),
+            patch.object(download_models, "_crisp_ready", return_value=True),
+            patch.object(download_models, "_download", side_effect=AssertionError("unexpected download")),
+        ):
+            for case in ("missing", "bad-digest", "symlink"):
+                with self.subTest(case=case):
+                    source.model_path.unlink(missing_ok=True)
+                    digest = hashlib.sha256(content).hexdigest()
+                    if case == "bad-digest":
+                        source.model_path.write_bytes(content)
+                        digest = "0" * 64
+                    elif case == "symlink":
+                        source.model_path.symlink_to(external)
+                    with patch.dict(os.environ, {SHA256_ENV: digest}):
+                        self.assertEqual(download_models.main(), 1)
+                    for weight in asset.required_files:
+                        self.assertEqual(weight.read_bytes(), weight.name.encode())
+                    self.assertEqual(external.read_bytes(), content)
+
+    def test_park_local_before_official_download_and_restore_after_official_repair(self):
+        local_path = configured_qwen_override({SOURCE_ENV: "local"}).model_path
+        local_path.parent.mkdir(parents=True)
+        content = b"GGUF\x03\0\0\0" + b"\0" * 16
+        local_path.write_bytes(content)
+        parked = Path("model-imports/custom.gguf")
+        parked.parent.mkdir()
 
         asset, = download_models.ASSETS["qwen_asr"]
         files = {file: file.name.encode() for file in asset.required_files}
-        asset.archive_path.parent.mkdir()
-        with zipfile.ZipFile(asset.archive_path, "w") as archive:
-            for file, content in files.items():
-                archive.writestr(str(file.relative_to(local.model_path.parent)), content)
-        archive_bytes = asset.archive_path.read_bytes()
+        archive_buffer = io.BytesIO()
+        with zipfile.ZipFile(archive_buffer, "w") as archive:
+            for file, data in files.items():
+                archive.writestr(str(file.relative_to(local_path.parent)), data)
+        archive_bytes = archive_buffer.getvalue()
+
+        def serve_official(url, **kwargs):
+            self.assertEqual(url, asset.url)
+            self.assertFalse(local_path.exists())
+            self.assertEqual(parked.read_bytes(), content)
+            response = io.BytesIO(archive_bytes)
+            response.headers = {"Content-Length": str(len(archive_bytes))}
+            return response
+
         with (
             patch.dict(os.environ, {"CAPSWRITER_MODEL_TYPE": "qwen_asr"}, clear=True),
             patch.object(asset, "sha256", hashlib.sha256(archive_bytes).hexdigest()),
             patch.object(asset, "archive_size", len(archive_bytes)),
             patch.object(asset, "required_sizes", [len(data) for data in files.values()]),
             patch.object(asset, "required_sha256", [hashlib.sha256(data).hexdigest() for data in files.values()]),
+            patch("docker.server.local_checkpoint._imports_are_persistent", return_value=True),
             patch.object(download_models, "_crisp_ready", return_value=True),
             patch.object(download_models, "_prepare_llama_binaries", return_value=0),
-            patch.object(download_models, "_download", side_effect=AssertionError("unexpected download")),
+            patch.object(download_models.urllib.request, "urlopen", side_effect=serve_official),
         ):
-            for stage in ("install", "repair"):
-                with self.subTest(stage=stage):
-                    if stage == "repair":
-                        next(iter(files)).write_bytes(b"corrupted")
-                    self.assertEqual(download_models.main(), 0)
-                    self.assertTrue(asset.is_ready())
-                    with patch.dict(os.environ, {SOURCE_ENV: "local"}):
-                        self.assertEqual(download_models.main(), 0)
-                        self.assertEqual(local.model_path.stat().st_ino, original_inode)
+            self.assertEqual(download_models.main(), 0)
+            next(iter(files)).write_bytes(b"corrupted")
+            self.assertEqual(download_models.main(), 0)
+            self.assertTrue(asset.is_ready())
+            with (
+                patch.dict(os.environ, {SOURCE_ENV: "local"}),
+                patch.object(download_models, "_download", side_effect=AssertionError("unexpected download")),
+            ):
+                with patch.dict(os.environ, {SHA256_ENV: "0" * 64}):
+                    self.assertEqual(download_models.main(), 1)
+                self.assertTrue(asset.is_ready())
+                self.assertFalse(local_path.exists())
+                self.assertEqual(parked.read_bytes(), content)
+                self.assertEqual(download_models.main(), 0)
+                self.assertEqual(local_path.read_bytes(), content)
+                for weight in asset.required_files:
+                    self.assertFalse(weight.exists(), weight)
 
     def test_local_start_recovers_old_installer_backup_before_and_after_promotion(self):
         local = configured_qwen_override({SOURCE_ENV: "local"})
@@ -186,6 +257,57 @@ class OverrideCacheTest(unittest.TestCase):
                     self.assertEqual(download_models.main(), 0)
                     self.assertEqual(local.model_path.read_bytes(), content)
                     local.model_path.unlink()
+
+    def test_parking_requires_a_mount_and_preserves_conflicting_import(self):
+        from docker.server import local_checkpoint
+
+        live = Path("models/Qwen3-ASR/custom.gguf")
+        parked = Path("model-imports/custom.gguf")
+        live.parent.mkdir(parents=True)
+        parked.parent.mkdir()
+        live_content = b"GGUF\x03\0\0\0" + b"a" * 16
+        other_content = b"GGUF\x03\0\0\0" + b"b" * 16
+        live.write_bytes(live_content)
+        with self.assertRaises((OSError, RuntimeError, ValueError)):
+            local_checkpoint.reconcile_local_checkpoint(selected_local=False)
+        self.assertEqual(live.read_bytes(), live_content)
+        self.assertFalse(parked.exists())
+
+        parked.write_bytes(other_content)
+        with (
+            patch.object(local_checkpoint, "_imports_are_persistent", return_value=True),
+            self.assertRaises((OSError, RuntimeError, ValueError)),
+        ):
+            local_checkpoint.reconcile_local_checkpoint(selected_local=False)
+        self.assertEqual(live.read_bytes(), live_content)
+        self.assertEqual(parked.read_bytes(), other_content)
+
+    def test_interrupted_parking_can_retry_without_losing_source(self):
+        from docker.server import local_checkpoint
+
+        live = Path("models/Qwen3-ASR/custom.gguf")
+        parked = Path("model-imports/custom.gguf")
+        live.parent.mkdir(parents=True)
+        parked.parent.mkdir()
+        content = b"GGUF\x03\0\0\0" + b"c" * 16
+        live.write_bytes(content)
+
+        def disk_full(source, destination, *args, **kwargs):
+            destination.write(source.read(8))
+            raise OSError("out of disk space")
+
+        with patch.object(local_checkpoint, "_imports_are_persistent", return_value=True):
+            with (
+                patch.object(local_checkpoint.shutil, "copyfileobj", side_effect=disk_full),
+                self.assertRaises(OSError),
+            ):
+                local_checkpoint.reconcile_local_checkpoint(selected_local=False)
+            self.assertFalse(parked.exists())
+            self.assertEqual(live.read_bytes(), content)
+            local_checkpoint.reconcile_local_checkpoint(selected_local=False)
+            self.assertEqual(list(parked.parent.iterdir()), [parked])
+            self.assertEqual(parked.read_bytes(), content)
+            self.assertFalse(live.exists())
 
     def test_bad_download_retry_and_offline_restart_use_verified_source(self):
         content = b"GGUF\x03\0\0\0" + b"q" * 16

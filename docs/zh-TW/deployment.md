@@ -100,9 +100,21 @@ context 組合列為試驗值，沒有冒稱新的 P4 實測加速結果。
 
 ### Model persistence 與 bootstrap lock
 
-Base Compose 把 `/app/models` 放在 `capswriter-server-models` named volume。Recreate
-container 會保留它，且 Docker 會處理初始 ownership；`docker compose down -v` 則會
-刻意刪除 named volumes 與已下載 asset。
+Compose 將 `capswriter-server-models` 掛在 `/app/models`。每個伺服器只保留目前選定的一套受管 ASR 權重。官方 Qwen3-ASR 的兩個 ONNX 與一個 GGUF 合起來算一套。要切回官方版，在伺服器的 `.env` 設定以下三行，再執行 `docker compose up -d --force-recreate capswriter-server`。
+
+```dotenv
+CAPSWRITER_MODEL_TYPE=qwen_asr
+CAPSWRITER_QWEN_GGUF_SOURCE=
+CAPSWRITER_QWEN_GGUF_SHA256=
+```
+
+| 啟動時的狀態 | 權重如何處理 |
+|---|---|
+| 選定的權重已安裝且驗證通過 | 直接沿用，略過模型下載。若舊版模型卷同時留有其他受管權重，啟動時也會清除。 |
+| 選擇其他模型或 GGUF 版本 | 先移除上一套受管權重，再下載這次指定的權重。日後切回已移除的模型時需重新下載。若只是換鏡像網址，指定的 SHA-256 與本機 GGUF 相符就能沿用。 |
+| 下載中斷或雜湊不符 | 服務會等待模型備妥。恢復連線或修正來源與 SHA-256 後，以相同設定重啟即可重試。只有驗證通過的檔案才會投入使用。 |
+
+官方模型 ZIP 會在安裝後移除。預設的 `CAPSWRITER_REMOVE_MODEL_ARCHIVES=false` 會保留 llama.cpp 等執行庫的壓縮檔。設成 `true` 會一併清除快取的執行庫壓縮檔。可離線啟動的條件是選定權重驗證通過，且執行庫已就緒或可從本機取得。例如新建的容器可從快取壓縮檔還原 llama.cpp。兩個同時提供不同模型的伺服器應各用一個模型卷。自備 GGUF 切換下來時會移到獨立的持久卷。[自備 GGUF 操作說明](qwen-gguf-override.md#換成其他衍生模型)
 
 若需要 host-visible model files，先準備權限，再在 `.env` 設定
 `CAPSWRITER_MODELS_SOURCE=./models`：
@@ -122,9 +134,7 @@ ready-marker files。多個 container 共用 storage 時，bootstrap 以
 `CAPSWRITER_MODEL_BOOTSTRAP_LOCK_TIMEOUT` 控制（預設 1800 秒，合法值 > 0 且 <=
 86400）。共享 filesystem／volume driver 必須在所有 client 間提供 coherent
 advisory locking；未驗證前不要用 NFS／SMB 共用 bootstrap directory。取得 lock
-後會重查 readiness。若 model 與 runtime 已完全 ready 且未要求 archive cleanup，
-warm path 不建立 lock，也不寫入 model root；任何 repair／download／cleanup 仍需
-可寫 storage。
+後會重查 readiness。唯讀啟動需要卷內只有已通過驗證的選定權重、執行庫也已就緒，且沒有待處理的舊檔清理或遷移。
 
 Warm readiness 依內容判定，不只檢查檔案是否存在。Schema 2
 `.capswriter-model-ready.json` 會把選定 archive identity／SHA-256 綁定到每個必要
@@ -230,7 +240,8 @@ Web publish address 預設是 loopback。Remote browser 需要：
 
 | State | Location | Backup guidance |
 |---|---|---|
-| Model 與 archive cache | `capswriter-server-models` named volume；選用 `CAPSWRITER_MODELS_SOURCE=./models` bind source | 只有 download cost／availability 值得時才備份；複製 asset 時保留 provenance 與 checksum |
+| 使用中的 ASR 權重與執行庫快取 | `capswriter-server-models` 掛在 `/app/models`，也可用 `CAPSWRITER_MODELS_SOURCE` 指定主機目錄 | 自備權重應另外備份。遠端來源仍可用時，下載的模型可重新取得。 |
+| 暫存的自備 GGUF | `capswriter-server-model-imports` 掛在 `/app/model-imports` | 自備權重的原檔應另外備份。移除卷會連同裡面的自備權重一起刪除。 |
 | Downloaded llama runtime | Container writable layer | Recreate 時由 verified bootstrap 重建；不當成 persistent backup |
 | Server hotword | Read-only `./hot-server.txt` bind | 視為 configuration 備份；移到不同 model type 前先 review |
 | Server log | `capswriter-server-logs` named volume | 依 privacy／operations policy 留存；transcript logging 預設關閉 |
@@ -239,7 +250,7 @@ Web publish address 預設是 loopback。Remote browser 需要：
 | TUI／CLI transcript output | User-selected filesystem path | 視同一般 user document 備份 |
 
 Compose 預設只把既有的 `./hot-server.txt` file read-only bind-mount，且拒絕自動
-建立缺少的 source path；model 與 log 各用 named volume。
+建立缺少的 source path。模型、自備權重、設定與日誌各有自己的 named volume。
 刪除 container 不會刪除 named volume 或 host hotword，但 `docker compose down -v`
 會刪除 named volumes。設定 `CAPSWRITER_MODELS_SOURCE=./models` 後，`./models` 才是
 operator-managed host state。

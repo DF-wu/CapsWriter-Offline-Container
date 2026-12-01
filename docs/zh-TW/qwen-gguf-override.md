@@ -2,7 +2,7 @@
 
 繁體中文 · [English](../en/qwen-gguf-override.md)
 
-CapsWriter V3 優先維護 Qwen3-ASR，並持續維護低延遲的 Fun-ASR-Nano。SenseVoice 和 Paraformer 的舊設定須改成 `qwen_asr` 或 `fun_asr_nano`。已有的舊模型檔由使用者自行管理。
+CapsWriter V3 支援 Qwen3-ASR 和 Fun-ASR-Nano。請將 SenseVoice 和 Paraformer 的舊設定改為 `qwen_asr` 或 `fun_asr_nano`。Docker 伺服器準備選定模型時，會清除先前由下載器安裝的已停用權重。
 
 ## 用 Musci 覆寫
 
@@ -23,7 +23,9 @@ docker compose logs capswriter-server
 
 啟動紀錄應出現 `Qwen full GGUF override uses the CrispASR CPU backend`。啟用 HTTP API 的部署可再檢查 `/ready` 並送出一段語音。`/ready` 的模型名稱 `qwen_asr` 由兩條 Qwen 路徑共用。
 
-`musci-q4_k` 為 1.49 GB，`musci-q8_0` 為 2.51 GB。兩種別名會固定下載版本、驗證 SHA-256，並和 CrispASR v0.8.55 一起存入 models volume 的 `.qwen-overrides/`。後續啟動驗證快取後直接使用。發布者的 4.70 GB F16 檔可貼檔案連結使用。清空 `CAPSWRITER_QWEN_GGUF_SOURCE` 和自行填的 SHA-256，再重建容器即可用回官方 Qwen3-ASR 路徑。[Musci 發布者](https://huggingface.co/Musci-research/Musci-ASR-qwen-1019) · [社群量化](https://huggingface.co/cstr/musci-asr-qwen-1019-GGUF) · [CrispASR](https://github.com/CrispStrobe/CrispASR/releases/tag/v0.8.55)
+`musci-q4_k` 為 1.49 GB，`musci-q8_0` 為 2.51 GB。兩種別名都固定下載版本並驗證 SHA-256。發布者的 4.70 GB F16 模型可貼檔案連結使用。[Musci 發布者](https://huggingface.co/Musci-research/Musci-ASR-qwen-1019) · [社群量化](https://huggingface.co/cstr/musci-asr-qwen-1019-GGUF) · [CrispASR](https://github.com/CrispStrobe/CrispASR/releases/tag/v0.8.55)
+
+模型卷只存一套使用中的權重。沿用相同設定時，伺服器直接使用 `.qwen-overrides/` 中通過驗證的 GGUF。從 Q4_K 改用 Q8_0 時，會先移除 Q4_K，再下載 Q8_0。要切回官方 Qwen3-ASR，保留 `CAPSWRITER_MODEL_TYPE=qwen_asr`，清空 `.env` 裡的 GGUF 來源及 SHA-256，再重建伺服器容器。[官方 Qwen 設定與離線啟動條件](deployment.md#model-persistence-與-bootstrap-lock)
 
 ## 在 NVIDIA 執行 Musci
 
@@ -65,9 +67,25 @@ probe() {
 
 ## 換成其他衍生模型
 
-- 將 `CAPSWRITER_QWEN_GGUF_SOURCE` 設為公開的 HTTPS `.gguf` 檔案連結。Hugging Face 支援 `blob` 和 `resolve` 連結。建議把 `main` 換成模型的 commit SHA。首次啟動會使用 Hub 的 LFS 檔案 SHA-256 和檔案大小，或採用你填的 `CAPSWRITER_QWEN_GGUF_SHA256`。其他開源平台請同時提供 SHA-256。使用相同 URL 會沿用現有快取，更新模型時請改用新版本連結或新雜湊。
-- 也可把 GGUF 放在容器模型卷的 `Qwen3-ASR/custom.gguf`，設 `CAPSWRITER_QWEN_GGUF_SOURCE=local`。這可用於自行轉檔或事先備妥的權重。首次使用仍需取得 CrispASR 執行檔。
-- 可載入的模型是 CrispASR v0.8.55 支援的完整 `qwen3asr` GGUF，包含音訊編碼器、投影器與文字解碼器。若發布者提供完整 safetensors checkpoint，可在容器外以固定版本的 CrispASR 轉檔工具試轉，再放到本機路徑。LoRA 權重需要先與對應基底合併。改過 tokenizer、音訊前處理或推論模板的模型仍需各自驗證。[CrispASR 轉檔工具](https://github.com/CrispStrobe/CrispASR/blob/v0.8.55/models/convert-qwen3-asr-to-gguf.py)
+**從網址下載。** 將 `CAPSWRITER_QWEN_GGUF_SOURCE` 設為公開的 HTTPS `.gguf` 檔案連結。Hugging Face 支援 `blob` 和 `resolve` 連結，可把 `main` 換成模型的 commit SHA 來固定版本。首次啟動會使用 Hub 的 LFS 檔案 SHA-256 和檔案大小，或採用你填的 `CAPSWRITER_QWEN_GGUF_SHA256`。其他 HTTPS 來源請同時提供 SHA-256。更新模型時，請改用新版本連結或新的雜湊。
+
+**匯入本機檔案。** 設定 `CAPSWRITER_QWEN_GGUF_SOURCE=local`。第一次匯入可執行下列 Compose 指令，將範例路徑換成你的 GGUF 檔。請保留手上的原檔，並將它的 SHA-256 填入 `CAPSWRITER_QWEN_GGUF_SHA256`，供啟動時驗證。若目的地已有權重，匯入指令會停止。
+
+```sh
+docker compose run --rm --no-deps -T --entrypoint sh capswriter-server -ec '
+  tmp=$(mktemp /app/model-imports/.incoming.XXXXXX)
+  trap "rm -f $tmp" EXIT
+  cat > "$tmp"
+  ln "$tmp" /app/model-imports/custom.gguf
+' < /absolute/path/to/custom.gguf
+docker compose up -d --force-recreate capswriter-server
+```
+
+伺服器會將匯入的檔案複製到 `/app/models/Qwen3-ASR/custom.gguf` 供辨識使用。匯入卷內的原檔會保留，下次選回 `local` 時可再使用。第一次使用完整 GGUF 仍需取得 CrispASR 執行檔。
+
+升級舊部署時，若 `Qwen3-ASR/custom.gguf` 原本放在模型卷，切換到其他模型會先將它移到 `/app/model-imports/custom.gguf`。如果兩個位置已存有不同內容，請先將兩份檔案各自備份到卷外，處理同名衝突後再重啟。若原先是從主機直接掛載單一 GGUF 到使用中的路徑，切換前先解除該掛載。使用 `docker run` 時，請將可寫入且持久的目錄或 named volume 掛到 `/app/model-imports`，讓自備權重能跨容器保留。
+
+**從 safetensors 轉檔。** 可載入的模型是 CrispASR v0.8.55 支援的完整 `qwen3asr` GGUF，包含音訊編碼器、投影器與文字解碼器。若發布者提供相容的 safetensors checkpoint，可在容器外以固定版本的 CrispASR 工具轉換，再匯入 GGUF。LoRA 權重需要先與對應基底合併。改過 tokenizer、音訊前處理或推論模板的模型仍需各自驗證。[CrispASR 轉檔工具](https://github.com/CrispStrobe/CrispASR/blob/v0.8.55/models/convert-qwen3-asr-to-gguf.py)
 
 ```bash
 python models/convert-qwen3-asr-to-gguf.py --input /path/to/checkpoint --output /path/to/custom.gguf

@@ -64,7 +64,7 @@ docker compose ps
 docker compose logs --tail=50 capswriter-server
 ```
 
-首次啟動會下載模型。等待 `docker compose ps` 顯示 `healthy` 後，即可送出第一筆音訊。模型保存在 Docker volume。需要使用自備模型目錄、Intel／AMD DRI、Tesla P4 或對區網開放服務時，請依硬體與用途設定。[單一 Compose 指南](../compose.md) · [部署詳情](deployment.md#linux-container-profile)
+首次啟動會下載選定的模型。等 `docker compose ps` 顯示 `healthy` 後，即可送出第一筆音訊。下次啟動會直接沿用已驗證的權重。若改用其他模型，伺服器會先移除原本的一套，再下載這次選定的權重。[切換模型與離線啟動](deployment.md#model-persistence-與-bootstrap-lock) · [GPU 與網路部署](../compose.md)
 
 ## 連接 client
 

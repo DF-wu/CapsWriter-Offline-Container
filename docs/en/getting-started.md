@@ -64,7 +64,7 @@ docker compose ps
 docker compose logs --tail=50 capswriter-server
 ```
 
-The first start downloads model files. Once `docker compose ps` reports `healthy`, you can send audio. Docker volumes retain the models. For a host-managed model directory, Intel/AMD DRI, Tesla P4, or LAN access, see the [single Compose guide](../compose.md) and [deployment details](deployment.md#linux-container-profile).
+The first start downloads the selected model. Once `docker compose ps` reports `healthy`, you can send audio. Restarts reuse verified weights. Changing models replaces the weights in the volume and requires a download for the new selection. [Switch models or start offline](deployment.md#model-persistence-and-bootstrap-locking) · [GPU and network deployment](../compose.md)
 
 ## Connect a client
 

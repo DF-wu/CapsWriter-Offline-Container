@@ -71,6 +71,8 @@ class ComposeRenderTest(unittest.TestCase):
         self.assertTrue(all(p["host_ip"] == "127.0.0.1" for p in server["ports"]))
         mounts = {v["target"]: v for v in server["volumes"]}
         self.assertEqual(mounts["/app/models"]["source"], "capswriter-server-models")
+        self.assertEqual(mounts["/app/model-imports"]["type"], "volume")
+        self.assertEqual(mounts["/app/model-imports"]["source"], "capswriter-server-model-imports")
         self.assertEqual(mounts["/app/logs"]["source"], "capswriter-server-logs")
         self.assertEqual(mounts["/app/settings"]["source"], "capswriter-server-settings")
         self.assertTrue(mounts["/app/hot-server.txt"]["read_only"])

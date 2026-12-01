@@ -117,6 +117,27 @@ selected backend, archive identity, and archive SHA-256 exactly. The Docker help
 suite covers missing/invalid markers, same-size content corruption, backend/runtime
 mismatch, transactional repair, and the read-only fully warm fast path.
 
+The [single-model-volume tests](../docker/server/tests/test_single_model_volume.py)
+run the Docker bootstrap with small, checksum-pinned fixtures. They inspect the
+model volume at the first download request, then disable downloads and restart
+with the same flags. The cases cover official Qwen, Fun-ASR-Nano, both Musci
+quantizations, URL overrides, interrupted switches and concurrent starts.
+The [GGUF tests](../docker/server/tests/test_qwen_override.py) also check that
+switching away from a user-supplied checkpoint preserves its bytes in the
+separate imports volume. [Operator test scenarios](en/v3-readiness.md)
+
+On 2026-12-01, disposable Evergarden containers upgraded a volume from
+`67cc45a` offline. The installer removed its 1,951,570,656-byte Qwen ZIP
+and reused all three installed weight files with their original inodes and
+modification times. Switching to Musci Q4_K with networking disabled left
+zero active weights. An online retry installed its 1,490,915,200-byte GGUF.
+Subsequent containers verified Musci offline, downloaded official Qwen again,
+and verified all three Qwen files offline. A 60-byte test GGUF checked local
+file preservation and restoration. A fresh container also restored the Fun
+runtime from its cached archive and verified the installed Fun checkpoint
+with networking disabled. These checks exercise model bootstrap through
+`docker/server/download_models.py`.
+
 Configured backend construction runs in a supervised child with
 `CAPSWRITER_BACKEND_PROBE_TIMEOUT` (default `300` seconds, valid range `> 0`
 through `1800`). A selected GPU runtime bootstrap failure or configured GPU

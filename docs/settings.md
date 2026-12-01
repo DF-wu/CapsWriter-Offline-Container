@@ -181,13 +181,12 @@ instead restores its Compose default; explicitly set `KEY=` to unlock the field.
 
 介面分別顯示執行中的有效值、下次啟動值及設定來源。儲存後顯示待重啟；
 請選擇沒有辨識作業的時段重新啟動 Server。多個視窗同時修改會要求重新讀取，
-避免舊頁面覆蓋較新的設定。模型切換前需確認資產可用；`gpu` 仍沿用既有
+避免舊頁面覆蓋較新的設定。Docker 會在重啟時先移出舊模型，再下載所選模型。原生部署需先備妥所選權重。`gpu` 仍沿用既有
 「優先 GPU，失敗可回退 CPU」政策。
 
 The UI distinguishes current and next-start values, reports validation errors,
 and detects conflicting edits. Restart during an idle period after saving.
-Model selection still requires suitable assets; GPU selection follows the
-existing fallback policy. API keys and advanced engine settings are not exposed
+On restart, Docker removes the old managed weights before downloading the selected model. Native servers need the selected weights installed beforehand. GPU selection follows the existing fallback policy. API keys and advanced engine settings are not exposed
 or edited through this endpoint.
 
 ### Source / Windows native server
