@@ -11,7 +11,7 @@ Windows 可將 V3 解壓到另一個資料夾試用；Docker 可先停止 V2，�
 | Docker、Compose 或 Portainer | 備份使用中的設定及儲存空間，選定引擎，再切換服務。[Docker 與 Portainer](#docker-與-portainer) |
 | 使用他人維運的 Web、CLI、TUI 或 SDK 服務 | 沿用維運者提供的位址與憑證，直接做[升級驗收](#升級驗收)。 |
 
-**版本範圍。** V2.2 以 `fork-v2.2.0`（`90f9c66`）為準，這個版本已使用單一 Compose 檔。V2.0、V2.1 的 GPU、Web、模型綁定及設定管理則可能另用附加檔。下文的 V3 指令採用 `fork-v3.0.0` 標籤及其對應映像。Windows 套件與 Linux 映像 digest 均可在發行頁取得。[V2.2 原始碼](https://github.com/DF-wu/CapsWriter-Offline-Container/tree/fork-v2.2.0) · [V3.0.0 正式版](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v3.0.0)
+**版本範圍。** V2.2 以 `fork-v2.2.0`（`90f9c66`）為準，這個版本已使用單一 Compose 檔。V2.0、V2.1 的 GPU、Web、模型綁定及設定管理則可能另用附加檔。下文的 V3 指令採用 `fork-v3.0.1` 標籤及其對應映像。Windows 套件與 Linux 映像 digest 均可在發行頁取得。[V2.2 原始碼](https://github.com/DF-wu/CapsWriter-Offline-Container/tree/fork-v2.2.0) · [V3.0.1 正式版](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v3.0.1)
 
 需要立刻切回舊版？[Windows 回復步驟](#windows-回復到-v2) · [Docker 回復步驟](#docker-回復到-v2)
 
@@ -105,12 +105,12 @@ docker cp "$v2_server:/app/settings/." "$backup/settings/"
 
 ### 2. 準備獨立的 V3 專案
 
-選用未使用的專案名稱與新目錄。下列指令將伺服器與 Web 的 GHCR 映像固定在 V3.0.0 的正式提交。
+選用未使用的專案名稱與新目錄。下列指令將伺服器與 Web 的 GHCR 映像固定在 V3.0.1 的正式提交。
 
 ```bash
 v3_project=capswriter-v3-trial
 cd ..
-git clone --branch fork-v3.0.0 --depth 1 https://github.com/DF-wu/CapsWriter-Offline-Container.git CapsWriter-V3
+git clone --branch fork-v3.0.1 --depth 1 https://github.com/DF-wu/CapsWriter-Offline-Container.git CapsWriter-V3
 cd CapsWriter-V3
 cp .env.example .env
 release_commit=$(git rev-parse HEAD)
@@ -128,7 +128,7 @@ CAPSWRITER_QWEN_GGUF_SHA256=
 ```
 
 - **V2.0／2.1 的附加檔。** 把原本的設定搬到 V3 的單一 Compose 檔。依實際裝置啟用 NVIDIA 或 DRI 區塊，Web UI 改用 `web` profile，並套回原有的存取限制。V2.2 已是單一 Compose，直接比對新舊兩份即可。[Compose 與 Portainer 對照](../compose.md)
-- **NVIDIA。** 使用完整 Musci GGUF 時，把新 `.env` 中固定在 V3.0.0 的伺服器映像改成 `ghcr.io/df-wu/capswriter-offline-server:latest`，開放 GPU 裝置，填入選定的 Musci 來源並設 `CAPSWRITER_QWEN_GGUF_BACKEND=cuda`。Tesla P4 的 SM61 選項屬於分檔模型路徑。[Musci CUDA 設定](qwen-gguf-override.md) · [裝置設定](deployment.md)
+- **NVIDIA。** 使用完整 Musci GGUF 時，使用上方指定的 V3.0.1 伺服器映像，開放 GPU 裝置，填入選定的 Musci 來源並設 `CAPSWRITER_QWEN_GGUF_BACKEND=cuda`。Tesla P4 的 SM61 選項屬於分檔模型路徑。[Musci CUDA 設定](qwen-gguf-override.md) · [裝置設定](deployment.md)
 - **既有用戶端。** 搬回監聽位址、對外發布位址及連接埠。HTTP 預設關閉；原本有啟用時，請同步恢復 API 金鑰或其檔案掛載、CORS 及 Web 使用的 API 位址，並確認從瀏覽器所在裝置可連上。設定管理必須使用金鑰，請妥善保存。Web 主控台可使用上方指定的正式映像啟動。[Web 設定與連線](getting-started.md)
 - **Portainer。** 保留 V2 Stack 定義及其變數，以新的 Stack 名稱部署 V3。為 V3 配置獨立的資料卷及熱詞檔，以私密方式提供需要的憑證。V3 Stack 只載入新 Compose，移除舊的 additional Compose paths；共用原本的連接埠前先停止 V2 服務。此流程適用 Docker Standalone。[Portainer 操作細節](../compose.md)
 

@@ -11,7 +11,7 @@ The CapsWriter server runs speech recognition. A client records audio, sends a f
 | Run recognition on a Linux host or NAS | [Docker deployment](#path-c-linux-container-server) |
 | Transcribe with a browser or terminal using an existing server | [Connect a client](#connect-a-client) |
 
-Use the Windows x64 packages, checksums and Linux image digests for [fork-v3.0.0](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v3.0.0). If you already run V2, start with the [migration guide](migration-v2-to-v3.md).
+Use the Windows x64 packages, checksums and Linux image digests for [fork-v3.0.1](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v3.0.1). If you already run V2, start with the [migration guide](migration-v2-to-v3.md).
 
 ## Path A: Windows desktop
 
@@ -42,7 +42,7 @@ In the second terminal run `python start_client.py`. If you already have a serve
 Use a Linux `amd64` host with Git, Docker Engine, the Compose plugin, and storage for the model. Clone the release tag into a new directory and pin the server and Web images to its commit.
 
 ```bash
-git clone --branch fork-v3.0.0 --depth 1 https://github.com/DF-wu/CapsWriter-Offline-Container.git
+git clone --branch fork-v3.0.1 --depth 1 https://github.com/DF-wu/CapsWriter-Offline-Container.git
 cd CapsWriter-Offline-Container
 test -e .env || cp .env.example .env
 release_commit=$(git rev-parse HEAD)
@@ -55,7 +55,7 @@ test -e hot-server.txt || cp hot-server.example.txt hot-server.txt
 | Recognition setup | Build and configuration |
 |---|---|
 | Official Qwen3-ASR | Use the published server image selected above. Default Compose runs on a CPU host. For an accelerated setup, follow the [device guide](deployment.md). |
-| Musci Q8_0 on NVIDIA | Set `CAPSWRITER_SERVER_IMAGE=ghcr.io/df-wu/capswriter-offline-server:latest` in `.env` to get the bundled CUDA 12 libraries. Enable NVIDIA device access and select the Q8_0 source and `cuda` backend. [Musci CUDA setup](qwen-gguf-override.md#run-musci-on-nvidia) |
+| Musci Q8_0 on NVIDIA | Use the same pinned server image. Enable NVIDIA device access and select the Q8_0 source and `cuda` backend. [Musci CUDA setup](qwen-gguf-override.md#run-musci-on-nvidia) |
 
 For a browser or CLI client, configure HTTP in the next section before starting the service:
 

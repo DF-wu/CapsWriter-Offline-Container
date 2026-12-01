@@ -79,9 +79,9 @@ release tags.
 
 ### Current release and publication boundary
 
-In `fork-v3.0.0`, both the package and server runtime identify as `3.0.0`. The `/health` and `/ready` responses expose this as `fork_version` and retain upstream `version: "2.6"`. V2.2.0 used `fork_version: "2.2.0"`. [V3 release notes](release-notes.md) · [V2 → V3 migration and rollback](migration-v2-to-v3.md)
+In `fork-v3.0.1`, both the package and server runtime identify as `3.0.1`. The `/health` and `/ready` responses expose this as `fork_version` and retain upstream `version: "2.6"`. V2.2.0 used `fork_version: "2.2.0"`. [V3 release notes](release-notes.md) · [V2 → V3 migration and rollback](migration-v2-to-v3.md)
 
-Merging to `master` starts both GHCR image workflows. Use the immutable image references from the release to deploy that version. Its `VALIDATION.md` attachment records the tag commit, CI and packaging runs, ZIP checksums and image digests. Updating an external Portainer stack is a separate deployment. [Release downloads](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v3.0.0) · [Release procedure](releasing.md)
+Merging to `master` starts both GHCR image workflows. Use the immutable image references from the release to deploy that version. Its `VALIDATION.md` attachment records the tag commit, CI and packaging runs, ZIP checksums and image digests. Updating an external Portainer stack is a separate deployment. [Release downloads](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v3.0.1) · [Release procedure](releasing.md)
 
 ## Moving from v1 to v2
 

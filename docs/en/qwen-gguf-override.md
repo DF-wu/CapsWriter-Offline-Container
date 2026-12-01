@@ -28,7 +28,7 @@ The model volume holds one active checkpoint. Keeping the same selection reuses 
 
 ## Run Musci on NVIDIA
 
-The standard Linux amd64 server image includes the CUDA 12 libraries used by CrispASR. The same image runs compatible full Qwen3-ASR GGUF checkpoints on CPU or CUDA. Set the following in the Compose `.env` to use Musci Q8_0 on NVIDIA. If you pinned the image to `fork-v3.0.0` in the quick start, replace the existing server image value.
+The standard Linux amd64 server image includes the CUDA 12 libraries used by CrispASR. The same image runs compatible full Qwen3-ASR GGUF checkpoints on CPU or CUDA. Set the following in the Compose `.env` to use Musci Q8_0 on NVIDIA. The example uses the rolling `:latest` tag. For a reproducible deployment, keep the image pinned by the V3.0.1 quick start.
 
 ```dotenv
 CAPSWRITER_SERVER_IMAGE=ghcr.io/df-wu/capswriter-offline-server:latest
@@ -102,7 +102,7 @@ Start with a short sentence. Then use the [ASR benchmark](asr-benchmark.md) on m
 
 ### Repeat the container acceptance test
 
-Use a short WAV with known speech and a phrase you expect in the transcript. From the `fork-v3.0.0` checkout, pull the matching image and substitute your file and phrase.
+Use a short WAV with known speech and a phrase you expect in the transcript. From the `fork-v3.0.1` checkout, pull the matching image and substitute your file and phrase.
 
 ```sh
 image="ghcr.io/df-wu/capswriter-offline-server:sha-$(git rev-parse HEAD)"

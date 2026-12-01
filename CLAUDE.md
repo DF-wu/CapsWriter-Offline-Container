@@ -9,7 +9,7 @@
 - **源代码开放**: 入口 [`start_server.py`](start_server.py) / [`start_client.py`](start_client.py) 为冻结入口；核心源码在 [`core/`](core/) 目录，发行版保留为源码供用户修改。
 - **配置化**: [`config_client.py`](config_client.py) / [`config_server.py`](config_server.py) 及 `hot*.txt`、[`LLM/*.py`](LLM/) 位于根目录，为随附默认值。
 - **升级安全的 `user/`**: [`user_config.py`](user_config.py) 让 `user/config_*.py`（只写改动的类属性，于配置模块末尾套用）、`user/hot*.txt`、`user/LLM/`（同名优先）覆盖默认值；发行包永不含 `user/`，首次启动时建立，`--import-config <旧目录>` 迁移旧版。优先序：默认 < `user/` < Client 日常设置 < Server 环境变量。见 [`docs/zh-TW/user-config.md`](docs/zh-TW/user-config.md)。
-- **版本**: fork-v3.0.0，服务状态中的 `fork_version` 为 `3.0.0`，上游 `version` 为 `2.6`（基底 `84912d5`）。见 [V3 架构](docs/zh-TW/architecture.md)与 [V2 升级指南](docs/zh-TW/migration-v2-to-v3.md)。
+- **版本**: fork-v3.0.1，服务状态中的 `fork_version` 为 `3.0.1`，上游 `version` 为 `2.6`（基底 `84912d5`）。见 [V3 架构](docs/zh-TW/architecture.md)与 [V2 升级指南](docs/zh-TW/migration-v2-to-v3.md)。
 
 ### 单一 Compose 部署
 

@@ -2,6 +2,10 @@
 
 > [文件首頁](README.md) · [English](../en/release-notes.md) · [開始使用](getting-started.md)
 
+## fork-v3.0.1 — NVIDIA 伺服器修正版
+
+3.0.0 標準伺服器映像在 NVIDIA 上執行 Musci 時，會因缺少 CrispASR 使用的 CUDA 12 函式庫而在載入權重前退出。此版本將這些函式庫納入 Linux amd64 伺服器映像。使用 Musci Q8_0 時，請讓容器取得 GPU，並設定 `CAPSWRITER_MODEL_TYPE=qwen_asr`、`CAPSWRITER_QWEN_GGUF_SOURCE=musci-q8_0` 與 `CAPSWRITER_QWEN_GGUF_BACKEND=cuda`。拉取新映像後，沿用現有資料卷重建伺服器即可。[下載與映像 digest](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v3.0.1) · [Compose 與 Portainer 設定](qwen-gguf-override.md#在-nvidia-執行-musci) · [Issue #32](https://github.com/DF-wu/CapsWriter-Offline-Container/issues/32)
+
 ## fork-v3.0.0 — 穩定版
 
 V3 加入四秒試講、從 Windows 系統匣取回聽寫結果，以及官方或社群 Qwen3-ASR 權重選擇。**從 V2 升級前，請保留原程式資料夾和模型卷。** V3 的 Docker 伺服器會在準備選定模型時清除已替換的受管權重。[V2 → V3 升級與回復](migration-v2-to-v3.md) · [正式版下載](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v3.0.0)

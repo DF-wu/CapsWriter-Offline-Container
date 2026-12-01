@@ -2,6 +2,10 @@
 
 > [Documentation home](README.md) · [繁體中文](../zh-TW/release-notes.md) · [Getting started](getting-started.md)
 
+## fork-v3.0.1 — NVIDIA server hotfix
+
+The 3.0.0 standard server image exited before loading Musci on NVIDIA because CrispASR could not find its CUDA 12 libraries. The Linux amd64 server image now includes those libraries. To use Musci Q8_0, expose the GPU to the container and set `CAPSWRITER_MODEL_TYPE=qwen_asr`, `CAPSWRITER_QWEN_GGUF_SOURCE=musci-q8_0`, and `CAPSWRITER_QWEN_GGUF_BACKEND=cuda`. Pull the updated image and recreate the server with its existing volumes. [Release downloads and image digests](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v3.0.1) · [Compose and Portainer setup](qwen-gguf-override.md#run-musci-on-nvidia) · [Issue #32](https://github.com/DF-wu/CapsWriter-Offline-Container/issues/32)
+
 ## fork-v3.0.0 — stable release
 
 V3 adds a four-second practice dictation, recovery from the Windows tray, and a choice of official or community Qwen3-ASR weights. **Before starting V3 against a V2 deployment, preserve the original program folder and model volume.** The V3 Docker server removes superseded managed weights when it prepares the selected model. [V2 → V3 migration and rollback](migration-v2-to-v3.md) · [Release downloads](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v3.0.0)
