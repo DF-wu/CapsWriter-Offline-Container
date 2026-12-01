@@ -27,6 +27,7 @@ from fork_server.llama_backend import tesla_p4_optimization_enabled
 from fork_server.model_policy import SUPPORTED_MODEL_TYPES, require_supported_model
 from fork_server.qwen_override import (
     CRISP_VERSION,
+    LOCAL_MODEL_PATH,
     MAX_MODEL_BYTES,
     MODEL_FILENAME,
     QwenOverride,
@@ -270,6 +271,7 @@ class Asset:
         required_sizes: List[int] | None = None,
         required_sha256: List[str] | None = None,
         archive_size: int | None = None,
+        archive_subdir: str | None = None,
     ):
         self.name = name
         self.url = url
@@ -295,6 +297,7 @@ class Asset:
         if archive_size is not None and archive_size <= 0:
             raise ValueError("archive_size must be > 0")
         self.archive_size = archive_size
+        self.archive_subdir = archive_subdir
 
     @property
     def archive_path(self) -> Path:
@@ -445,13 +448,13 @@ ASSETS = {
     "qwen_asr": [
         Asset(
             # upstream Qwen3-ASR-1.7B-q5_k.zip (2026-05-08 release).
-            # zip 內含 Qwen3-ASR-1.7B/ 前綴目錄, 解壓位置與 target_dir 自然對齊。
-            # 若需更小體積, 改用 q4_k 版 (URL 結尾 -q4_k, sha 不同), 但 q4_k zip
-            # 內沒前綴目錄, target_dir 需相應改為 Qwen3-ASR/Qwen3-ASR-1.7B。
+            # Only replace the official checkpoint directory. Its parent also
+            # holds the operator's local Qwen3-ASR/custom.gguf.
             name="Qwen3-ASR-1.7B-q5_k.zip",
             url="https://github.com/HaujetZhao/CapsWriter-Offline/releases/download/models/Qwen3-ASR-1.7B-q5_k.zip",
             sha256="f40040fe62a5ef0c09f8699fdbcb30f18bb8ae2bcd515ed4954e1f62b8b0e88f",
-            target_dir=Path("models") / "Qwen3-ASR",
+            target_dir=ModelPaths.qwen3_asr_gguf_dir,
+            archive_subdir="Qwen3-ASR-1.7B",
             required_files=[
                 ModelPaths.qwen3_asr_gguf_encoder_frontend,
                 ModelPaths.qwen3_asr_gguf_encoder_backend,
@@ -896,6 +899,35 @@ def _model_backup_path(target_dir: Path) -> Path:
     return target_dir.with_name(f".{target_dir.name}.capswriter-backup")
 
 
+def _recover_legacy_qwen_directory() -> None:
+    """Older installers swapped the whole Qwen3-ASR directory under the lock."""
+    parent = LOCAL_MODEL_PATH.parent
+    backup = _model_backup_path(parent)
+    if not _path_lexists(backup):
+        return
+    backup_fd = _open_directory_nofollow(backup)
+    try:
+        if not _path_lexists(parent):
+            os.replace(backup, parent)
+        elif not _path_lexists(LOCAL_MODEL_PATH):
+            # A crash after the old installer's second rename may leave the
+            # operator's local model only in the backup. Preserve its inode.
+            name = LOCAL_MODEL_PATH.name
+            try:
+                os.close(_open_regular_file_at(backup_fd, Path(name)))
+            except FileNotFoundError:
+                return
+            parent_fd = _open_directory_nofollow(parent)
+            try:
+                os.link(name, name, src_dir_fd=backup_fd, dst_dir_fd=parent_fd,
+                        follow_symlinks=False)
+                os.unlink(name, dir_fd=backup_fd)
+            finally:
+                os.close(parent_fd)
+    finally:
+        os.close(backup_fd)
+
+
 def _recover_model_backup(asset: Asset) -> None:
     backup_path = _model_backup_path(asset.target_dir)
     if not _path_lexists(backup_path):
@@ -945,7 +977,7 @@ def _promote_model_directory(staging_dir: Path, target_dir: Path) -> None:
 
 def _install_model_asset(asset: Asset, archive: Path | BinaryIO, *, extract=None) -> None:
     target_parent = asset.target_dir.parent
-    target_parent.mkdir(parents=True, exist_ok=True)
+    os.close(_open_directory_nofollow(target_parent, create=True))
     staging_dir = Path(
         tempfile.mkdtemp(
             prefix=f".{asset.target_dir.name}.capswriter-staging-",
@@ -954,13 +986,14 @@ def _install_model_asset(asset: Asset, archive: Path | BinaryIO, *, extract=None
     )
     try:
         (extract or _extract)(archive, staging_dir)
-        manifest = asset.artifact_manifest(staging_dir)
+        checkpoint = staging_dir / asset.archive_subdir if asset.archive_subdir else staging_dir
+        manifest = asset.artifact_manifest(checkpoint)
         if manifest is None:
             raise FileNotFoundError(f"解压完成后仍缺少或损坏模型文件: {asset.name}")
-        _write_model_ready_marker(asset, staging_dir, manifest)
-        if not asset.is_ready_at(staging_dir, allow_legacy=False):
+        _write_model_ready_marker(asset, checkpoint, manifest)
+        if not asset.is_ready_at(checkpoint, allow_legacy=False):
             raise ValueError(f"模型完成标记验证失败: {asset.name}")
-        _promote_model_directory(staging_dir, asset.target_dir)
+        _promote_model_directory(checkpoint, asset.target_dir)
     finally:
         if _path_lexists(staging_dir):
             _remove_path(staging_dir)
@@ -1668,10 +1701,14 @@ def _prepare_qwen_override(source: QwenOverride, lock_timeout: float, remove_arc
     if sys.platform != "linux" or platform.machine().lower() not in {"x86_64", "amd64"}:
         raise ValueError("Qwen GGUF override currently requires a Linux x86-64 container")
     archive_root, runtime_asset = _crisp_asset(crisp_runtime_variant())
-    if not remove_archives and _crisp_ready(runtime_asset) and _override_ready(source):
+    recover_local = (source.url == "local" and not _path_lexists(source.model_path)
+                     and _path_lexists(_model_backup_path(source.model_path.parent)))
+    if not remove_archives and not recover_local and _crisp_ready(runtime_asset) and _override_ready(source):
         print("Qwen GGUF override and CrispASR runtime are ready")
         return 0
     with _model_bootstrap_lock(lock_timeout):
+        if source.url == "local":
+            _recover_legacy_qwen_directory()
         _recover_model_backup(runtime_asset)
         if not _override_ready(source):
             backup = _model_backup_path(source.cache_dir)
@@ -1717,6 +1754,8 @@ def _remove_model_archive_cache() -> None:
 def _prepare_runtime_assets_locked(model_type: str, assets: List[Asset]) -> int:
     """Run every mutating recovery/download/promotion while holding the lock."""
 
+    if model_type == "qwen_asr":
+        _recover_legacy_qwen_directory()
     for asset in assets:
         _recover_model_backup(asset)
         if asset.is_ready():

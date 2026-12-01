@@ -1,11 +1,13 @@
 """Contract and Linux cache regressions for community Qwen GGUF bootstrap."""
 
 import hashlib
+import io
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
+import zipfile
 
 from docker.server import download_models
 from fork_server.qwen_override import (
@@ -70,6 +72,92 @@ class OverrideConfigTest(unittest.TestCase):
 
 @unittest.skipUnless(hasattr(os, "O_NOFOLLOW") and hasattr(os, "pread"), "POSIX cache paths")
 class OverrideCacheTest(unittest.TestCase):
+    def setUp(self):
+        # Exercise the Linux x86-64 bootstrap with miniature assets even on
+        # other POSIX development hosts; the native binary is never launched.
+        for patcher in (patch.object(download_models.sys, "platform", "linux"),
+                        patch.object(download_models.platform, "machine", return_value="x86_64")):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.addCleanup(os.chdir, Path.cwd())
+        os.chdir(tmp.name)
+
+    def test_switch_local_to_official_and_back_after_install_and_repair(self):
+        local = configured_qwen_override({SOURCE_ENV: "local"})
+        local.model_path.parent.mkdir(parents=True)
+        local.model_path.write_bytes(b"GGUF\x03\0\0\0" + b"\0" * 16)
+        original_inode = local.model_path.stat().st_ino
+
+        asset, = download_models.ASSETS["qwen_asr"]
+        files = {file: file.name.encode() for file in asset.required_files}
+        asset.archive_path.parent.mkdir()
+        with zipfile.ZipFile(asset.archive_path, "w") as archive:
+            for file, content in files.items():
+                archive.writestr(str(file.relative_to(local.model_path.parent)), content)
+        archive_bytes = asset.archive_path.read_bytes()
+        with (
+            patch.dict(os.environ, {"CAPSWRITER_MODEL_TYPE": "qwen_asr"}, clear=True),
+            patch.object(asset, "sha256", hashlib.sha256(archive_bytes).hexdigest()),
+            patch.object(asset, "archive_size", len(archive_bytes)),
+            patch.object(asset, "required_sizes", [len(data) for data in files.values()]),
+            patch.object(asset, "required_sha256", [hashlib.sha256(data).hexdigest() for data in files.values()]),
+            patch.object(download_models, "_crisp_ready", return_value=True),
+            patch.object(download_models, "_prepare_llama_binaries", return_value=0),
+            patch.object(download_models, "_download", side_effect=AssertionError("unexpected download")),
+        ):
+            for stage in ("install", "repair"):
+                with self.subTest(stage=stage):
+                    if stage == "repair":
+                        next(iter(files)).write_bytes(b"corrupted")
+                    self.assertEqual(download_models.main(), 0)
+                    self.assertTrue(asset.is_ready())
+                    with patch.dict(os.environ, {SOURCE_ENV: "local"}):
+                        self.assertEqual(download_models.main(), 0)
+                        self.assertEqual(local.model_path.stat().st_ino, original_inode)
+
+    def test_local_start_recovers_old_installer_backup_before_and_after_promotion(self):
+        local = configured_qwen_override({SOURCE_ENV: "local"})
+        parent = local.model_path.parent
+        backup = download_models._model_backup_path(parent)
+        content = b"GGUF\x03\0\0\0" + b"u" * 16
+        with (
+            patch.dict(os.environ, {SOURCE_ENV: "local"}, clear=True),
+            patch.object(download_models, "_crisp_ready", return_value=True),
+            patch.object(download_models, "_download", side_effect=AssertionError("unexpected download")),
+        ):
+            for current_parent_exists in (False, True):
+                with self.subTest(current_parent_exists=current_parent_exists):
+                    backup.mkdir(parents=True)
+                    (backup / local.model_path.name).write_bytes(content)
+                    if current_parent_exists:
+                        parent.mkdir(exist_ok=True)
+                    self.assertEqual(download_models.main(), 0)
+                    self.assertEqual(local.model_path.read_bytes(), content)
+                    local.model_path.unlink()
+
+    def test_bad_download_retry_and_offline_restart_use_verified_source(self):
+        content = b"GGUF\x03\0\0\0" + b"q" * 16
+        url = "https://example.org/qwen.gguf"
+        env = {SOURCE_ENV: url, SHA256_ENV: hashlib.sha256(content).hexdigest()}
+        source = configured_qwen_override(env)
+        responses = [io.BytesIO(content[:-1] + b"!"), io.BytesIO(content)]
+        for response in responses:
+            response.headers = {"Content-Length": str(len(content))}
+        with (
+            patch.dict(os.environ, env, clear=True),
+            patch.object(download_models, "_crisp_ready", return_value=True),
+            patch.object(download_models.urllib.request, "urlopen", side_effect=responses) as http,
+        ):
+            self.assertEqual(download_models.main(), 1)
+            self.assertFalse(source.cache_dir.exists())
+            self.assertEqual(download_models.main(), 0)
+            self.assertEqual(source.model_path.read_bytes(), content)
+            self.assertEqual([call.args[0] for call in http.call_args_list], [url, url])
+            with patch.object(download_models, "_model_bootstrap_lock", side_effect=AssertionError("warm cache mutated")):
+                self.assertEqual(download_models.main(), 0)
+
     def test_corrupted_cached_file_is_rejected_and_bad_download_is_not_promoted(self):
         content = b"GGUF\x03\0\0\0" + b"\0" * 16
         digest = hashlib.sha256(content).hexdigest()
