@@ -12,7 +12,10 @@ Create a UTF-8 JSON Lines file with one object per clip. Audio paths may be abso
 {"id":"taiwan-01","audio":"audio/taiwan-01.wav","reference":"今天要整理會議紀錄","metric":"cer","language":"zh"}
 {"id":"english-01","audio":"audio/english-01.wav","reference":"Open the editor","metric":"wer","language":"en"}
 {"id":"mixed-01","audio":"audio/mixed-01.flac","reference":"用 CapsWriter 開啟 terminal","metric":"mer","duration_seconds":2.4}
+{"id":"room-tone","audio":"audio/room-tone.wav","case_type":"silence"}
 ```
+
+Speech clips use the default `case_type` of `speech` and need a reference plus a metric. For a clip with no spoken words, such as room tone or keyboard noise, set `case_type` to `silence`, omit `metric`, and omit `reference` or supply an empty string. The annotation is local to the evaluator and leaves the transcription request unchanged.
 
 Use environment variables for endpoint API keys. The command works in PowerShell and POSIX shells.
 
@@ -26,6 +29,8 @@ The request defaults to the wire model ID `whisper-1`. Use `--model candidate=MO
 
 - **CER, WER and MER.** Case-insensitive Unicode normalization ignores punctuation. CER scores characters. WER scores words. Mandarin–English MER scores each Han character and each non-Han word. Error rates divide total edit distance by total reference tokens across trials that succeeded on all endpoints. Use the script and spoken-number style you want to measure in the references.
 - **Latency and real-time factor.** Each endpoint reports p50 and p95 over its successful measured requests using nearest-rank percentiles. Time includes reading and uploading the file, server processing, network transfer and JSON decoding. Real-time factor divides request time by the manifest or local WAV duration. A factor of 1.0 is real time. Trials with unknown duration are omitted from this distribution.
+- **Whole-clip omissions and false activations.** In report schema 2, `blank_speech` counts speech clips whose response text is empty or whitespace. `silence_false_activations` counts silence clips with any visible output, including punctuation. Each rate divides the event count by that category's `matched_trials`, the number of measured trials that succeeded on every endpoint. With zero matching observations the rate is `null`. A blank speech transcript still incurs deletions in CER, WER or MER. Silence has no reference tokens and is excluded from those three scores.
+- **Individual outcomes.** The `classification` of a successful trial is `speech_text`, `blank_speech`, `correct_silence`, or `false_activation`. A failed request has a null classification and a failure code. For example, send two speech clips and two silence clips to every endpoint. If all succeed and an endpoint drops one utterance and emits text for one quiet clip, both of its rates are 1/2. A nonempty transcript with wrong words contributes edit errors and counts as `speech_text`.
 - **Coverage.** Runs are serial and rotate the first endpoint for each clip and round. Warmup cycles through clips in manifest order and stays outside the distributions. Any failure returns exit code 1 and still emits a JSON report with case IDs, scores and safe failure codes. Use nonsensitive case IDs and endpoint names when sharing results.
 
 Keep hardware, model revision, decoding parameters, manifest, hints and runtime state with the report. Use separate runs for cold and warm behavior. Measure release-to-insertion latency and preview stability separately. [V3 readiness criteria](v3-readiness.md)

@@ -12,7 +12,10 @@
 {"id":"taiwan-01","audio":"audio/taiwan-01.wav","reference":"今天要整理會議紀錄","metric":"cer","language":"zh"}
 {"id":"english-01","audio":"audio/english-01.wav","reference":"Open the editor","metric":"wer","language":"en"}
 {"id":"mixed-01","audio":"audio/mixed-01.flac","reference":"用 CapsWriter 開啟 terminal","metric":"mer","duration_seconds":2.4}
+{"id":"room-tone","audio":"audio/room-tone.wav","case_type":"silence"}
 ```
+
+有人聲的錄音預設為 `case_type: "speech"`，需提供參考稿及計分方式。安靜房間、鍵盤聲等無人說話的錄音可設為 `case_type: "silence"`，省略 `metric`，`reference` 可省略或填空字串。這個標記只供本機評分使用。
 
 各端點需要 API key 時，可用環境變數分別提供。PowerShell 與 POSIX shell 可使用同一條命令。
 
@@ -26,6 +29,8 @@ python -m scripts.benchmark_asr corpus.jsonl --endpoint baseline=http://127.0.0.
 
 - **CER、WER 與 MER。** 評分會正規化 Unicode 和大小寫，並忽略標點。CER 按字元計算，WER 按詞計算，中英混說 MER 以每個漢字和其他文字的一個詞為單位。錯誤率為編輯距離總和除以參考單位總和，僅計入所有端點均成功的試次。參考稿請採用欲檢測的繁簡與數字寫法。
 - **延遲與即時因子。** p50 與 p95 採最近秩法，按每個端點的成功請求計算。時間涵蓋讀檔、上傳、伺服器處理、下載及 JSON 解碼。即時因子是請求耗時除以清單或本機 WAV 的音訊時長。1.0 表示兩者相等，時長未知的試次從該分布略過。
+- **整段漏字與無聲誤辨。** 第 2 版報告的 `blank_speech` 統計有說話卻回傳空字串或全空白的次數。`silence_false_activations` 統計無人聲卻回傳可見內容的次數，純標點也算。兩者各以該類別中所有端點都成功的試次數 `matched_trials` 為分母。分母為零時，比例為 `null`。整段漏字仍照常計入 CER、WER 或 MER 的刪除錯誤。無人聲錄音的參考詞數為零，因此略過這三項文字誤差率。
+- **逐筆結果。** `classification` 區分有說話且有輸出（`speech_text`）、整段空白（`blank_speech`）、無人聲也無輸出（`correct_silence`）及無聲誤辨（`false_activation`）。失敗請求保留錯誤代碼，分類為 `null`。例如，兩段人聲與兩段無人聲在各端點都成功，某端點漏掉一整句，又在一段無人聲錄音回傳文字，兩項比例就各為 1/2。人聲辨識成錯字但有輸出時，歸為 `speech_text`，錯字反映在文字誤差率。
 - **涵蓋率。** 工具循序測試，每段和每輪輪替第一個端點。暖機依清單順序循環，暖機資料不計入統計。若任何請求失敗，程式仍輸出含案例 ID、分數及失敗代碼的 JSON，並回傳結束碼 1。分享前請確認案例 ID 和端點名稱適合公開。
 
 連同報告記下硬體、模型修訂、解碼參數、音訊清單、語言提示與暖機條件。要檢查冷啟動和暖機差異，請分兩次執行。鬆鍵到上屏的延遲與即時預覽穩定性須獨立量測。 [V3 驗收項目](v3-readiness.md)

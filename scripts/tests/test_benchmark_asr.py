@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Thread
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 import wave
@@ -46,7 +47,7 @@ class BenchmarkMetricsTest(unittest.TestCase):
             order.append((endpoint.name, case.name))
             if endpoint.name == "candidate" and case.name == "en":
                 return benchmark.Trial(1.0, failure="http_503")
-            return benchmark.Trial(0.5, errors=1)
+            return benchmark.Trial(0.5, errors=1, classification="speech_text")
 
         with patch.object(benchmark, "transcribe_trial", side_effect=transcribe):
             report = benchmark.evaluate(endpoints, cases, repeat=2, warmup=1)
@@ -136,6 +137,7 @@ class BenchmarkEntryPointTest(unittest.TestCase):
             self.assertNotIn(private, raw)
         endpoint = json.loads(raw)["endpoints"][0]
         self.assertEqual(endpoint["quality"]["mer"]["rate"], 0)
+        self.assertEqual(endpoint["silence_false_activations"], {"count": 0, "matched_trials": 0, "rate": None})
         trial = endpoint["trials"][0]
         self.assertAlmostEqual(trial["rtf"], trial["latency_seconds"] / 0.5)
 
@@ -151,6 +153,51 @@ class BenchmarkEntryPointTest(unittest.TestCase):
         self.assertNotIn("sensitive response", output.getvalue())
         self.assertEqual(report["endpoints"][0]["trials"][0]["failure"], "http_401")
         self.assertEqual(report["matched_trials"], 0)
+        self.assertIsNone(report["endpoints"][0]["blank_speech"]["rate"])
+
+    def test_speech_omissions_and_silence_false_activations_use_matched_trials(self):
+        speech = {**self.entry, "reference": "private answer", "metric": "wer"}
+        silence = {"audio": self.audio.name, "case_type": "silence"}
+        cases = [speech, speech, silence, silence, speech, silence]
+        rows = [json.dumps({**case, "id": f"clip-{i}"}) for i, case in enumerate(cases)]
+        self.manifest.write_text("\n".join(rows), encoding="utf-8")
+        responses = {
+            "baseline": iter(["  ", "private error", "", "spurious secret", "", "noise"]),
+            "candidate": iter(["private answer", "private answer", "", "", None, None]),
+        }
+
+        def transcribe(config, *_args, **_kwargs):
+            text = next(responses[config.base_url.split("/")[-1]])
+            if text is None:
+                raise ApiError(503, "private error")
+            return SimpleNamespace(json=lambda: {"text": text})
+
+        output = StringIO()
+        with patch.object(benchmark, "transcribe_file", side_effect=transcribe), redirect_stdout(output):
+            status = benchmark.main([
+                str(self.manifest),
+                "--endpoint", "a=http://example.test/baseline",
+                "--endpoint", "b=http://example.test/candidate",
+            ])
+        self.assertEqual(status, 1)
+        report = json.loads(output.getvalue())
+        self.assertEqual(report["matched_trials"], 4)
+        baseline, candidate = report["endpoints"]
+        self.assertEqual(baseline["quality"], {"wer": {"errors": 3, "reference_tokens": 4, "rate": 0.75}})
+        self.assertEqual(baseline["blank_speech"], {"count": 1, "matched_trials": 2, "rate": 0.5})
+        self.assertEqual(baseline["silence_false_activations"], {"count": 1, "matched_trials": 2, "rate": 0.5})
+        self.assertEqual(candidate["blank_speech"]["count"], 0)
+        self.assertEqual(candidate["silence_false_activations"]["count"], 0)
+        self.assertEqual(candidate["failed"], 2)
+        self.assertEqual([t["classification"] for t in baseline["trials"]], [
+            "blank_speech", "speech_text", "correct_silence", "false_activation",
+            "blank_speech", "false_activation",
+        ])
+        self.assertIsNone(candidate["trials"][-1]["classification"])
+        self.assertEqual(candidate["trials"][-1]["failure"], "http_503")
+        self.assertIsNone(baseline["trials"][3]["errors"])
+        for text in ("private answer", "private error", "spurious secret"):
+            self.assertNotIn(text, output.getvalue())
 
     def test_invalid_url_does_not_echo_embedded_values(self):
         output = StringIO()
@@ -174,6 +221,33 @@ class BenchmarkEntryPointTest(unittest.TestCase):
                 benchmark.parse_case({**self.entry, "duration_seconds": invalid}, self.directory)
         explicit = benchmark.parse_case({**self.entry, "duration_seconds": 0.4}, self.directory)
         self.assertEqual(explicit.duration, 0.4)
+
+    def test_only_explicit_silence_can_omit_reference_and_metric(self):
+        silence = {"id": "quiet", "audio": self.audio.name, "case_type": "silence"}
+        case = benchmark.parse_case(silence, self.directory)
+        self.assertEqual((case.case_type, case.reference, case.metric), ("silence", (), None))
+        self.assertEqual(benchmark.parse_case(self.entry, self.directory).case_type, "speech")
+        for invalid in (
+            {**silence, "reference": "someone spoke"},
+            {**silence, "metric": "bad"},
+            {**self.entry, "reference": ""},
+            {**self.entry, "case_type": "speach"},
+        ):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                benchmark.parse_case(invalid, self.directory)
+
+    def test_silence_only_counts_visible_punctuation_without_creating_a_speech_error_rate(self):
+        silence = {"id": "room-tone", "audio": self.audio.name, "reference": "", "case_type": "silence"}
+        self.manifest.write_text(json.dumps(silence), encoding="utf-8")
+        output = StringIO()
+        response = SimpleNamespace(json=lambda: {"text": "…"})
+        with patch.object(benchmark, "transcribe_file", return_value=response), redirect_stdout(output):
+            status = benchmark.main([str(self.manifest), "--endpoint", "local=http://127.0.0.1:6017"])
+        self.assertEqual(status, 0)
+        endpoint = json.loads(output.getvalue())["endpoints"][0]
+        self.assertEqual(endpoint["quality"], {})
+        self.assertEqual(endpoint["blank_speech"], {"count": 0, "matched_trials": 0, "rate": None})
+        self.assertEqual(endpoint["silence_false_activations"], {"count": 1, "matched_trials": 1, "rate": 1})
 
 
 if __name__ == "__main__":

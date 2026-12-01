@@ -35,10 +35,14 @@ NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
 class Case:
     name: str
     audio: Path
-    metric: str
+    metric: str | None
     reference: tuple[str, ...]
     language: str = ""
     duration: float | None = None
+
+    @property
+    def case_type(self) -> str:
+        return "speech" if self.metric is not None else "silence"
 
 
 @dataclass(frozen=True)
@@ -53,6 +57,7 @@ class Trial:
     seconds: float
     errors: int | None = None
     failure: str | None = None
+    classification: str | None = None
 
 
 def tokenize(text: str, metric: str) -> tuple[str, ...]:
@@ -120,15 +125,25 @@ def parse_case(payload: object, root: Path) -> Case:
     path = root / audio
     if not path.is_file():
         raise ValueError("audio file does not exist")
+    case_type = payload.get("case_type", "speech")
+    if case_type not in ("speech", "silence"):
+        raise ValueError("case_type must be speech or silence")
     metric = payload.get("metric")
-    if metric not in METRICS:
-        raise ValueError("metric must be cer, wer or mer")
-    reference_text = payload.get("reference")
+    reference_text = payload.get("reference", "" if case_type == "silence" else None)
     if not isinstance(reference_text, str):
         raise ValueError("reference must be a string")
-    reference = tokenize(reference_text, metric)
-    if not reference:
-        raise ValueError("reference must contain at least one scored token")
+    if case_type == "silence":
+        if metric is not None:
+            raise ValueError("omit metric for a silence case")
+        if reference_text.strip():
+            raise ValueError("silence requires an empty or omitted reference")
+        reference = ()
+    else:
+        if metric not in METRICS:
+            raise ValueError("metric must be cer, wer or mer")
+        reference = tokenize(reference_text, metric)
+        if not reference:
+            raise ValueError("reference must contain at least one scored token")
     language = payload.get("language", "")
     if not isinstance(language, str):
         raise ValueError("language must be a string")
@@ -187,8 +202,12 @@ def transcribe_trial(endpoint: Endpoint, case: Case) -> Trial:
     except ValueError:
         return Trial(perf_counter() - start, failure="invalid_response")
     seconds = perf_counter() - start
-    hypothesis = tokenize(payload["text"], case.metric)
-    return Trial(seconds, errors=edit_distance(case.reference, hypothesis))
+    text = payload["text"].strip()
+    if case.metric is None:
+        return Trial(seconds, classification="false_activation" if text else "correct_silence")
+    hypothesis = tokenize(text, case.metric)
+    return Trial(seconds, errors=edit_distance(case.reference, hypothesis),
+                 classification="speech_text" if text else "blank_speech")
 
 
 def distribution(values: list[float]) -> dict | None:
@@ -200,6 +219,12 @@ def distribution(values: list[float]) -> dict | None:
         "p50": round(ordered[math.ceil(len(ordered) * 0.50) - 1], 6),
         "p95": round(ordered[math.ceil(len(ordered) * 0.95) - 1], 6),
     }
+
+
+def classified_rate(trials: list[dict], case_type: str, classification: str) -> dict:
+    cases = [trial for trial in trials if trial["case_type"] == case_type]
+    count = sum(trial["classification"] == classification for trial in cases)
+    return {"count": count, "matched_trials": len(cases), "rate": count / len(cases) if cases else None}
 
 
 def evaluate(endpoints: list[Endpoint], cases: list[Case], *, repeat: int, warmup: int) -> dict:
@@ -239,6 +264,8 @@ def evaluate(endpoints: list[Endpoint], cases: list[Case], *, repeat: int, warmu
                     "id": case.name,
                     "round": round_index + 1,
                     "metric": case.metric,
+                    "case_type": case.case_type,
+                    "classification": trial.classification,
                     "reference_tokens": len(case.reference),
                     "errors": trial.errors,
                     "comparable": comparable,
@@ -253,9 +280,12 @@ def evaluate(endpoints: list[Endpoint], cases: list[Case], *, repeat: int, warmu
         summary["failed"] = len(trials) - len(delivered)
         summary["latency_seconds"] = distribution([trial["latency_seconds"] for trial in delivered])
         summary["rtf"] = distribution([trial["rtf"] for trial in delivered if trial["rtf"] is not None])
+        comparable_trials = [trial for trial in delivered if trial["comparable"]]
+        summary["blank_speech"] = classified_rate(comparable_trials, "speech", "blank_speech")
+        summary["silence_false_activations"] = classified_rate(comparable_trials, "silence", "false_activation")
         quality = {}
         for metric in METRICS:
-            scored = [trial for trial in delivered if trial["metric"] == metric and trial["comparable"]]
+            scored = [trial for trial in comparable_trials if trial["metric"] == metric]
             if scored:
                 errors = sum(trial["errors"] for trial in scored)
                 tokens = sum(trial["reference_tokens"] for trial in scored)
@@ -263,7 +293,7 @@ def evaluate(endpoints: list[Endpoint], cases: list[Case], *, repeat: int, warmu
         summary["quality"] = quality
 
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "cases": len(cases),
         "repeat": repeat,
         "warmup_per_endpoint": warmup,
