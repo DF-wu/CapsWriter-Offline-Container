@@ -4,6 +4,8 @@ English · [繁體中文](../zh-TW/v3-asr-research.md) · [V3 design and readine
 
 Reviewed on December 1, 2026. The target is Windows push-to-talk with Taiwanese Mandarin and English in the same utterance. Test both a Windows CPU and the intended local server GPU. Track capture at the first and last syllables, final text accuracy, and elapsed time from key release to delivery.
 
+For backend selection, module responsibilities, and a migration path from V3.0.1, see the [ASR backend and dictation architecture report (Traditional Chinese)](../reports/asr-backend-architecture-20261211.md).
+
 ## Model and runtime shortlist
 
 | Candidate | Published evidence | CapsWriter experiment |
