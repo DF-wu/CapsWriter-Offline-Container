@@ -1,15 +1,20 @@
 """Integrated operator routes must preserve API auth and disclose only counters."""
+import importlib.util
 import tempfile
 from pathlib import Path
 import unittest
 from unittest.mock import patch
 
-from fastapi.testclient import TestClient
+SERVER_DEPS_AVAILABLE = all(importlib.util.find_spec(name) is not None for name in ("fastapi", "httpx", "multipart"))
 
-from fork_server.http_api import api
-from fork_server.http_api.web_console import mount_web_console
+if SERVER_DEPS_AVAILABLE:
+    from fastapi.testclient import TestClient
+
+    from fork_server.http_api import api
+    from fork_server.http_api.web_console import mount_web_console
 
 
+@unittest.skipUnless(SERVER_DEPS_AVAILABLE, "FastAPI test dependencies are not installed")
 class OperationsTest(unittest.TestCase):
     def test_monitor_uses_key_and_never_reflects_uploads(self):
         with patch.object(api.Config, "http_api_key", "desktop-operator", create=True), TestClient(api.create_app()) as client:

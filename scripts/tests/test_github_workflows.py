@@ -222,14 +222,18 @@ class GitHubWorkflowTest(unittest.TestCase):
         self.assertIn("Invoke-ArtifactSelfCheck $executable", job)
         self.assertIn("$executables = @('start_server.exe') + $executables", job)
         # Upgrade-safe user/ settings: never shipped, survive re-extraction,
-        # and are applied by the frozen client.
+        # and are migrated by the frozen client's import command.
         self.assertIn("throw 'Artifact must not contain user/'", job)
         self.assertIn("-DestinationPath $extractRoot -Force", job)
         self.assertIn("Compare-Object -ReferenceObject $before -DifferenceObject $after", job)
-        self.assertIn('"user_overrides":\\["ClientConfig.addr"\\]', job)
+        self.assertIn("$env:CAPSWRITER_CLIENT_SETTINGS", job)
+        self.assertIn("$profile.version -ne 2", job)
+        self.assertIn("$config.addr -ne '192.0.2.10'", job)
+        self.assertIn("([string] $config.hotwords).Trim() -ne 'CapsWriterUpgradeMarker'", job)
+        self.assertIn("$role.model -ne 'marker'", job)
         self.assertLess(
             job.index("Compare-Object -ReferenceObject $before"),
-            job.index("$upgraded = Invoke-Packaged 'start_client.exe' @('--artifact-self-check')"),
+            job.index("$upgraded = Invoke-Packaged 'start_client.exe' @('--import-config',"),
         )
         self.assertIn("Invoke-Packaged 'start_client.exe' @('--status')", job)
         self.assertIn("$status.ExitCode -ne 1", job)

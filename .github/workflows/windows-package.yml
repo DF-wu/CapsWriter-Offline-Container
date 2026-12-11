@@ -224,7 +224,7 @@ jobs:
               $env:CAPSWRITER_BUILD_VARIANT + '"'
             if ($result.ExitCode -ne 0 -or $result.Stdout -notmatch $expected) {
               Write-Host $result.Stdout
-              Write-Error $result.Stderr
+              Write-Host $result.Stderr
               throw "$($result.Label) failed (exit $($result.ExitCode))"
             }
             Write-Host $result.Stdout
@@ -236,7 +236,7 @@ jobs:
 
           # Functional upgrade check: settings in user/ must survive extracting
           # the same package over an existing install, and the frozen client
-          # must apply them.
+          # must be able to migrate them to the v4 JSON profile.
           $userDir = Join-Path $artifact 'user'
           New-Item -ItemType Directory -Path (Join-Path $userDir 'LLM') -Force | Out-Null
           Set-Content -LiteralPath (Join-Path $userDir 'config_client.py') -Encoding utf8 `
@@ -256,13 +256,27 @@ jobs:
           if (Compare-Object -ReferenceObject $before -DifferenceObject $after) {
             throw "Extracting the package over an install changed user/: $($after -join ', ')"
           }
-          $upgraded = Invoke-Packaged 'start_client.exe' @('--artifact-self-check')
-          if ($upgraded.ExitCode -ne 0 -or
-              $upgraded.Stdout -notmatch '"user_overrides":\["ClientConfig.addr"\]') {
+          # The import command takes a separate legacy installation directory.
+          $legacy = Join-Path $env:RUNNER_TEMP 'CapsWriter legacy settings'
+          New-Item -ItemType Directory -Path $legacy -Force | Out-Null
+          Copy-Item -LiteralPath (Join-Path $artifact 'config_client.py') -Destination $legacy
+          Copy-Item -LiteralPath $userDir -Destination (Join-Path $legacy 'user') -Recurse
+          $env:CAPSWRITER_CLIENT_SETTINGS = Join-Path $env:RUNNER_TEMP 'upgrade-client-settings.json'
+          $upgraded = Invoke-Packaged 'start_client.exe' @('--import-config', "`"$legacy`"")
+          if ($upgraded.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $env:CAPSWRITER_CLIENT_SETTINGS)) {
             Write-Host $upgraded.Stdout
-            Write-Error $upgraded.Stderr
-            throw 'Packaged client did not apply user/config_client.py after the upgrade'
+            Write-Host $upgraded.Stderr
+            throw "$($upgraded.Label) failed to write the client profile (exit $($upgraded.ExitCode))"
           }
+          $profile = Get-Content -LiteralPath $env:CAPSWRITER_CLIENT_SETTINGS -Raw | ConvertFrom-Json
+          $config = $profile.overrides
+          $role = $config.roles.upgrade_marker
+          if ($profile.version -ne 2 -or $config.addr -ne '192.0.2.10' -or
+              ([string] $config.hotwords).Trim() -ne 'CapsWriterUpgradeMarker' -or
+              $role.provider -ne 'ollama' -or $role.model -ne 'marker' -or $role.enabled -ne $false) {
+            throw 'Packaged client did not migrate the legacy address, hotwords and role'
+          }
+          Remove-Item Env:CAPSWRITER_CLIENT_SETTINGS
           Write-Host $upgraded.Stdout
 
           # Functional smoke: the frozen client must reach its instance lock and
