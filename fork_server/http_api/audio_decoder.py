@@ -11,6 +11,8 @@ import asyncio
 from contextlib import suppress
 import math
 import shutil
+from typing import BinaryIO
+import wave
 
 from core.constants import AudioFormat
 from core.server import logger
@@ -37,6 +39,10 @@ class AudioDecodeTimeoutError(AudioDecodeError):
 
 class AudioTooLongError(AudioDecodeError):
     """Decoded PCM exceeded the configured duration limit."""
+
+
+class InvalidSpeakerAudioError(AudioDecodeError):
+    """Stereo speaker labeling requires two distinct channels."""
 
 
 def _stderr_preview(stderr: bytes) -> str:
@@ -132,18 +138,43 @@ async def _write_process_input(writer, data: bytes) -> None:
                 await wait_closed()
 
 
-async def _read_stdout(stream, output_limit: int | None) -> bytes:
-    data = bytearray()
+class _WavOutput:
+    def __init__(self, audio: wave.Wave_write, channels: int):
+        self.audio = audio
+        self.channels = channels
+        self.frame_bytes = 2 * channels
+        self.tail = b""
+        self.distinct_channels = False
+
+    def write(self, chunk: bytes) -> None:
+        data = self.tail + chunk
+        end = len(data) - len(data) % self.frame_bytes
+        self.tail = data[end:]
+        frames = memoryview(data)[:end]
+        if self.channels == 2 and not self.distinct_channels:
+            samples = frames.cast("h")
+            self.distinct_channels = samples[::2] != samples[1::2]
+        if frames:
+            self.audio.writeframesraw(frames)
+
+
+async def _read_stdout(stream, output_limit: int | None, output: _WavOutput | None = None) -> bytes | int:
+    data = bytearray() if output is None else None
+    size = 0
     while True:
         chunk = await stream.read(PROCESS_IO_CHUNK_BYTES)
         if not chunk:
             break
-        if output_limit is not None and len(data) + len(chunk) > output_limit:
+        size += len(chunk)
+        if output_limit is not None and size > output_limit:
             raise AudioTooLongError(
                 "decoded audio exceeds the configured duration limit"
             )
-        data.extend(chunk)
-    return bytes(data)
+        if output is None:
+            data.extend(chunk)
+        else:
+            output.write(chunk)
+    return bytes(data) if data is not None else size
 
 
 async def _drain_stderr(stream, retain_bytes: int = MAX_FFMPEG_ERROR_BYTES) -> bytes:
@@ -159,18 +190,20 @@ async def _drain_stderr(stream, retain_bytes: int = MAX_FFMPEG_ERROR_BYTES) -> b
     return bytes(retained)
 
 
-async def _communicate_bounded(proc, audio_bytes: bytes, output_limit: int | None):
+async def _communicate_bounded(proc, audio_bytes: bytes | None, output_limit: int | None,
+                               output: _WavOutput | None = None):
     # Lightweight unit-test fakes from older tests expose communicate() only.
     # Real asyncio subprocesses always take the bounded streaming path below.
-    if any(getattr(proc, name, None) is None for name in ("stdin", "stdout", "stderr")):
+    if output is None and any(getattr(proc, name, None) is None for name in ("stdin", "stdout", "stderr")):
         return await proc.communicate(input=audio_bytes)
 
-    input_task = asyncio.create_task(_write_process_input(proc.stdin, audio_bytes))
-    stdout_task = asyncio.create_task(_read_stdout(proc.stdout, output_limit))
+    stdout_task = asyncio.create_task(_read_stdout(proc.stdout, output_limit, output))
     stderr_task = asyncio.create_task(_drain_stderr(proc.stderr))
-    tasks = (input_task, stdout_task, stderr_task)
+    tasks = [stdout_task, stderr_task]
+    if audio_bytes is not None:
+        tasks.append(asyncio.create_task(_write_process_input(proc.stdin, audio_bytes)))
     try:
-        _ignored, stdout, stderr = await asyncio.gather(*tasks)
+        stdout, stderr, *_ = await asyncio.gather(*tasks)
         await proc.wait()
         return stdout, stderr
     finally:
@@ -185,20 +218,35 @@ async def decode_to_pcm(
     timeout: float = 120.0,
     *,
     max_output_bytes: int | None = None,
-    pcm16: bool = False,
-    channels: int = AudioFormat.CHANNELS,
 ) -> bytes:
-    """
-    Decode audio to raw 16 kHz PCM. The default is mono float32 for
-    Task.data. Native file requests can select signed 16-bit PCM and stereo.
+    """Decode audio to mono float32 PCM for the existing chunked pipeline."""
+    return await _decode_pcm(audio_bytes, timeout, max_output_bytes)
 
-    Raises:
-        FFmpegNotFoundError / AudioDecodeError
-    """
+
+async def decode_to_wav(source: BinaryIO, destination: str, *, timeout: float,
+                        max_audio_seconds: float, stereo: bool) -> float:
+    """Stream from the multipart spool to a bounded PCM16 WAV for CrispASR."""
+    channels = 2 if stereo else 1
+    bytes_per_second = AudioFormat.SAMPLE_RATE * 2 * channels
+    with wave.open(destination, "wb") as audio:
+        audio.setparams((channels, 2, AudioFormat.SAMPLE_RATE, 0, "NONE", "not compressed"))
+        output = _WavOutput(audio, channels)
+        size = await _decode_pcm(source, timeout, int(max_audio_seconds * bytes_per_second), output=output)
+        if output.tail:
+            raise AudioDecodeError("ffmpeg produced an incomplete audio frame")
+        if stereo and not output.distinct_channels:
+            raise InvalidSpeakerAudioError("Speaker labeling requires distinct stereo channels")
+    return size / bytes_per_second
+
+
+async def _decode_pcm(source: bytes | BinaryIO, timeout: float, max_output_bytes: int | None,
+                      *, output: _WavOutput | None = None) -> bytes | int:
     timeout_seconds = _positive_timeout_seconds(timeout)
     if shutil.which("ffmpeg") is None:
         raise FFmpegNotFoundError("ffmpeg not found in PATH")
 
+    channels = AudioFormat.CHANNELS if output is None else output.channels
+    sample_bytes = 4 if output is None else 2
     cmd = [
         "ffmpeg",
         "-hide_banner",
@@ -215,14 +263,13 @@ async def decode_to_pcm(
         # Ask ffmpeg for only a tiny amount beyond the limit.  This keeps stdout
         # memory bounded while still letting us distinguish an exact-limit file
         # from one that must be rejected rather than silently truncated.
-        bytes_per_sample = 2 if pcm16 else AudioFormat.BYTES_PER_SECOND // AudioFormat.SAMPLE_RATE
-        bytes_per_second = AudioFormat.SAMPLE_RATE * bytes_per_sample * channels
+        bytes_per_second = AudioFormat.SAMPLE_RATE * sample_bytes * channels
         max_seconds = output_limit / bytes_per_second
         cmd.extend(["-t", f"{max_seconds + 0.1:.6f}"])
     else:
         output_limit = None
     cmd.extend([
-        "-f", "s16le" if pcm16 else "f32le",
+        "-f", "f32le" if output is None else "s16le",
         "-ac", str(channels),
         "-ar", str(AudioFormat.SAMPLE_RATE),
         "pipe:1",
@@ -230,14 +277,14 @@ async def decode_to_pcm(
 
     proc = await asyncio.create_subprocess_exec(
         *cmd,
-        stdin=asyncio.subprocess.PIPE,
+        stdin=asyncio.subprocess.PIPE if isinstance(source, bytes) else source,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
     )
 
     try:
         stdout, stderr = await asyncio.wait_for(
-            _communicate_bounded(proc, audio_bytes, output_limit),
+            _communicate_bounded(proc, source if isinstance(source, bytes) else None, output_limit, output),
             timeout=timeout_seconds,
         )
     except asyncio.TimeoutError:
@@ -275,7 +322,7 @@ async def decode_to_pcm(
 
     # The streaming reader enforces this before retaining an oversized chunk;
     # keep the postcondition as defense-in-depth and for lightweight fakes.
-    if output_limit is not None and len(stdout) > output_limit:
+    if isinstance(stdout, bytes) and output_limit is not None and len(stdout) > output_limit:
         raise AudioTooLongError("decoded audio exceeds the configured duration limit")
 
     return stdout

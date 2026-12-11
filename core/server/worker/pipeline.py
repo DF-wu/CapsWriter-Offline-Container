@@ -68,6 +68,7 @@ class TaskPipeline:
             raise RuntimeError("The loaded recognition engine does not support native transcription")
         payload = transcribe(
             task.native, context=task.context, language=task.language, cancelled=cancelled,
+            deadline_monotonic=task.deadline_monotonic,
         )
         return Result(
             task_id=task.task_id, socket_id=task.socket_id, type=task.type,

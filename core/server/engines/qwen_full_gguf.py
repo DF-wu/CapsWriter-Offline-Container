@@ -140,6 +140,7 @@ class QwenFullGGUFEngine(BaseASREngine):
         request_timeout: float = 300.0,
         temperature: float = 0.0,
         max_tokens: int | None = None,
+        eager: bool = True,
     ):
         super().__init__(None)
         self.model_path = Path(model_path).absolute()
@@ -170,7 +171,8 @@ class QwenFullGGUFEngine(BaseASREngine):
         self._port = 0
         self._api_key = ""
         self._closed = False
-        self._start()
+        if eager:
+            self._start()
 
     @property
     def capabilities(self) -> list[EngineCapabilities]:
@@ -357,11 +359,17 @@ class QwenFullGGUFEngine(BaseASREngine):
             fields["max_tokens"] = str(self.max_tokens)
         return fields
 
-    def transcribe_native(self, native: NativeTranscription, *, context, language, cancelled) -> dict | str:
+    def transcribe_native(self, native: NativeTranscription, *, context, language, cancelled,
+                          deadline_monotonic: float | None = None) -> dict | str:
         if self._closed or cancelled():
             raise RuntimeError("Qwen3-ASR request was cancelled")
         if self._process is None or self._process.poll() is not None:
             self._start(cancelled=cancelled)
+        timeout = self.request_timeout
+        if deadline_monotonic is not None:
+            timeout = deadline_monotonic - time.monotonic()
+            if timeout <= 0:
+                raise TimeoutError("CrispASR transcription deadline expired")
         temperature = self.temperature if native.temperature is None else native.temperature
         fields = self._transcription_fields(context, language, native.response_format, temperature)
         if native.response_format == "diarized_json":
@@ -382,7 +390,7 @@ class QwenFullGGUFEngine(BaseASREngine):
                 with open(native.wav_path, "rb") as audio:
                     audio_size = os.fstat(audio.fileno()).st_size
                     payload = self._request(
-                        "POST", "/v1/audio/transcriptions", self.request_timeout,
+                        "POST", "/v1/audio/transcriptions", timeout,
                         body=_file_body(prefix, audio, suffix),
                         content_type=content_type, content_length=len(prefix) + audio_size + len(suffix),
                         text_response=native.response_format in {"text", "srt", "vtt"},

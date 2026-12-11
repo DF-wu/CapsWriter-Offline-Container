@@ -16,19 +16,19 @@ OpenAI-compatible HTTP API
 
 from __future__ import annotations
 import asyncio
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from copy import deepcopy
 from dataclasses import dataclass
 import math
+import os
 import queue
 import shutil
 import tempfile
 import threading
 import time
 import uuid
-import wave
 from pathlib import Path
-from typing import Optional
+from typing import Optional, TypeVar
 from urllib.parse import urlsplit
 
 from fastapi import (
@@ -64,7 +64,9 @@ from .audio_decoder import (
     AudioDecodeTimeoutError,
     AudioTooLongError,
     FFmpegNotFoundError,
+    InvalidSpeakerAudioError,
     decode_to_pcm,
+    decode_to_wav,
 )
 from .auth import auth_enabled, bearer_token_matches, extract_bearer_token
 from .body_limit import RequestBodyLimitMiddleware
@@ -79,6 +81,7 @@ from .limits import (
     upload_limit_bytes,
 )
 from .multipart_form import close_form_files, parse_multipart_form
+from .native_recognizer import NativeRecognizer
 from .openai_formatter import format_response
 from .operations import ObserveTranscriptions, Operations
 from .privacy import (
@@ -87,7 +90,7 @@ from .privacy import (
     log_transcription_result,
 )
 from .readiness import build_readiness, readiness_auth_enabled
-from .runtime_config import ConfigError, normalize_cors_origins, normalize_http_origin
+from .runtime_config import ConfigError, normalize_cors_origins, normalize_http_origin, parse_bool
 from .task_router import router as task_router
 from .transcription_tasks import (
     iter_transcription_task_specs,
@@ -99,6 +102,7 @@ from .transcription_tasks import (
 OPENAI_TRANSCRIPTION_MODEL = "whisper-1"
 CRISPASR_TRANSCRIPTION_MODEL = "capswriter-crispasr"
 MAX_MODEL_NAME_CHARS = 64
+_T = TypeVar("_T")
 SUPPORTED_RESPONSE_FORMATS = frozenset(
     {"json", "text", "srt", "verbose_json", "vtt"}
 )
@@ -303,7 +307,8 @@ TRANSCRIPTION_OPENAPI_EXTRA = {
 
 @dataclass(frozen=True)
 class ParsedTranscriptionRequest:
-    audio_bytes: bytes
+    audio: bytes | UploadFile
+    audio_size: int
     temperature: float
     response_format: str
     context: str
@@ -617,11 +622,12 @@ async def _admission_slot_or_disconnect(
 
 async def _await_result_or_disconnect(
     request: Request,
-    future: asyncio.Future,
+    future: asyncio.Future[_T],
     *,
     timeout: float,
-) -> Result:
-    """Race inference against disconnect without transferring future ownership."""
+    cancel_on_exit: bool = False,
+) -> _T:
+    """Race work against disconnect and optionally cancel owned work on exit."""
     disconnect_stop = asyncio.Event()
     disconnect_task = asyncio.create_task(
         _wait_for_client_disconnect(request, disconnect_stop),
@@ -652,6 +658,9 @@ async def _await_result_or_disconnect(
         disconnect_task.cancel()
 
         async def finish_cleanup() -> None:
+            if cancel_on_exit:
+                future.cancel()
+                await asyncio.gather(future, return_exceptions=True)
             await asyncio.gather(disconnect_task, return_exceptions=True)
 
         cleanup_task = asyncio.create_task(
@@ -661,12 +670,13 @@ async def _await_result_or_disconnect(
         await _await_cleanup_task(cleanup_task)
 
 
+@asynccontextmanager
 async def _parse_transcription_request(
     request: Request,
     *,
     max_upload_bytes: int,
     native_available: bool = False,
-) -> ParsedTranscriptionRequest:
+):
     try:
         form = await parse_multipart_form(
             request,
@@ -720,9 +730,22 @@ async def _parse_transcription_request(
         )
         if native and "word" in timestamp_granularities:
             raise _request_error("Use whisper-1 for word timestamps")
-        audio_bytes = await read_upload_limited(file, max_upload_bytes)
-        return ParsedTranscriptionRequest(
-            audio_bytes=audio_bytes,
+        if native:
+            # The multipart parser tracks the exact number of uploaded bytes.
+            # Extracting the native spool in memory would duplicate large files.
+            audio: bytes | UploadFile = file
+            audio_size = file.size or 0
+            if audio_size > max_upload_bytes:
+                raise UploadTooLargeError
+        else:
+            audio = await read_upload_limited(file, max_upload_bytes)
+            audio_size = len(audio)
+            close_form_files(form)
+        if not audio_size:
+            raise HTTPException(400, "Empty file")
+        yield ParsedTranscriptionRequest(
+            audio=audio,
+            audio_size=audio_size,
             temperature=temperature,
             response_format=response_format,
             context=context,
@@ -829,7 +852,6 @@ def _split_and_submit(
     deadline_monotonic: float | None = None,
     socket_is_live=None,
     native: NativeTranscription | None = None,
-    channels: int = 1,
 ) -> None:
     """
     把 PCM 切分成 60s + 4s overlap 的片段送入 queue_in,
@@ -855,9 +877,6 @@ def _split_and_submit(
             deadline_monotonic=deadline_monotonic,
         ))
     else:
-        with wave.open(native.wav_path, "wb") as audio:
-            audio.setparams((channels, 2, AudioFormat.SAMPLE_RATE, 0, "NONE", "not compressed"))
-            audio.writeframes(pcm)
         specs = iter(({
             "type": "file", "data": b"", "offset": 0.0, "overlap": 0.0,
             "task_id": task_id, "socket_id": socket_id, "is_final": True,
@@ -939,9 +958,22 @@ def _native_response(result: Result, response_format: str) -> tuple[dict | str, 
 
 
 def create_app() -> FastAPI:
+    native_available = _native_model_available()
+    isolate = native_available and parse_bool(os.environ, "CAPSWRITER_CRISPASR_ISOLATE_LONG_FILES", False)
+    native_recognizer = NativeRecognizer() if isolate else None
+
+    @asynccontextmanager
+    async def lifespan(_app):
+        try:
+            yield
+        finally:
+            if native_recognizer is not None:
+                await native_recognizer.close()
+
     app = FastAPI(
         title="CapsWriter-Offline OpenAI-Compatible ASR",
         version=__version__,
+        lifespan=lifespan,
         description=(
             "OpenAI-compatible whisper-1 file-transcription subset, backed by "
             "local CapsWriter-Offline recognition (offline, private)."
@@ -971,14 +1003,15 @@ def create_app() -> FastAPI:
         max_concurrent_requests,
         max_pending_requests,
     )
-    native_available = _native_model_available()
     transcription_openapi = TRANSCRIPTION_OPENAPI_EXTRA
     if native_available:
         transcription_openapi = deepcopy(TRANSCRIPTION_OPENAPI_EXTRA)
         fields = transcription_openapi["requestBody"]["content"]["multipart/form-data"]["schema"]["properties"]
         fields["model"]["enum"].append(CRISPASR_TRANSCRIPTION_MODEL)
         fields["response_format"]["enum"].append("diarized_json")
-        fields["response_format"]["description"] = "diarized_json requires capswriter-crispasr."
+        fields["response_format"]["description"] = (
+            "diarized_json requires capswriter-crispasr and distinct stereo channels."
+        )
     app.state.transcription_admission = transcription_admission
 
     # This middleware counts raw ASGI body bytes, including chunked requests,
@@ -1049,6 +1082,7 @@ def create_app() -> FastAPI:
         )
         if native_available:
             payload["config"]["crispasr_native"] = True
+            payload["config"]["crispasr_isolated_long_files"] = isolate
         operations.readiness_changed(payload["status"])
         return payload, status_code
 
@@ -1119,16 +1153,47 @@ def create_app() -> FastAPI:
             async with _admission_slot_or_disconnect(
                 request,
                 transcription_admission,
-            ):
+            ), AsyncExitStack() as audio_resources:
                 # Parsing is inside both admission and the end-to-end deadline.
                 # The owned parser closes partial spools even when disconnect or
                 # cancellation happens before a FormData context can be returned.
                 try:
-                    parsed = await _parse_transcription_request(
+                    async with _parse_transcription_request(
                         request,
                         max_upload_bytes=max_upload_bytes,
                         native_available=native_available,
-                    )
+                    ) as parsed:
+                        native = None
+                        if isinstance(parsed.audio, UploadFile):
+                            if native_recognizer is not None:
+                                if native_recognizer.slot.locked():
+                                    raise HTTPException(
+                                        429, "A CrispASR long-file request is already running",
+                                        headers={"Retry-After": "5"},
+                                    )
+                                await audio_resources.enter_async_context(native_recognizer.slot)
+                            directory = audio_resources.enter_context(
+                                tempfile.TemporaryDirectory(prefix="capswriter-audio-")
+                            )
+                            native = NativeTranscription(
+                                str(Path(directory) / "input.wav"), parsed.response_format, parsed.native_temperature,
+                            )
+                            remaining = _remaining_seconds(deadline)
+                            decoder = asyncio.create_task(decode_to_wav(
+                                parsed.audio.file, native.wav_path, timeout=remaining,
+                                max_audio_seconds=max_audio_seconds, stereo=parsed.response_format == "diarized_json",
+                            ))
+                            duration = await _await_result_or_disconnect(
+                                request, decoder, timeout=remaining, cancel_on_exit=True,
+                            )
+                            pcm = b""
+                        else:
+                            pcm = await decode_to_pcm(
+                                parsed.audio,
+                                timeout=_remaining_seconds(deadline),
+                                max_output_bytes=max_audio_bytes,
+                            )
+                            duration = AudioFormat.bytes_to_seconds(len(pcm))
                 except UploadTooLargeError:
                     logger.warning(
                         f"[HTTP] task={task_id[:8]} upload rejected: "
@@ -1139,22 +1204,6 @@ def create_app() -> FastAPI:
                         f"File too large (>{max_upload_mb} MB)",
                     )
 
-                if not parsed.audio_bytes:
-                    raise HTTPException(400, "Empty file")
-
-                channels = 2 if parsed.response_format == "diarized_json" else 1
-                decode_options = {"pcm16": True, "channels": channels} if parsed.native else {}
-                bytes_per_second = (
-                    AudioFormat.SAMPLE_RATE * 2 * channels if parsed.native else AudioFormat.BYTES_PER_SECOND
-                )
-                pcm_limit = int(max_audio_seconds * bytes_per_second) if parsed.native else max_audio_bytes
-                try:
-                    pcm = await decode_to_pcm(
-                        parsed.audio_bytes,
-                        timeout=_remaining_seconds(deadline),
-                        max_output_bytes=pcm_limit,
-                        **decode_options,
-                    )
                 except FFmpegNotFoundError as exc:
                     log_internal_exception(
                         logger,
@@ -1165,6 +1214,10 @@ def create_app() -> FastAPI:
                     raise HTTPException(500, "Server audio decoder is unavailable")
                 except AudioDecodeTimeoutError:
                     raise asyncio.TimeoutError
+                except InvalidSpeakerAudioError as exc:
+                    raise HTTPException(
+                        400, "Speaker labeling requires distinct stereo channels. Use JSON, text or subtitles instead.",
+                    ) from exc
                 except AudioTooLongError as exc:
                     log_internal_exception(
                         logger,
@@ -1187,76 +1240,63 @@ def create_app() -> FastAPI:
                     )
                     raise HTTPException(400, "Audio could not be decoded")
 
-                duration = len(pcm) / bytes_per_second
                 if duration < 0.05:
                     raise HTTPException(400, "Audio too short to transcribe")
 
                 logger.info(
                     f"[HTTP] task={task_id[:8]} duration={duration:.2f}s "
                     f"fmt={parsed.response_format} lang={parsed.language_hint} "
-                    f"bytes={len(parsed.audio_bytes)}"
+                    f"bytes={parsed.audio_size}"
                 )
 
-                audio_directory = None
+                submission_cancel = None
                 try:
-                    # register() mutates router state before appending the
-                    # synthetic socket, so even partial failure shares this
-                    # unconditional cleanup path.
-                    future = task_router.register(task_id)
-                    submission_cancel = threading.Event()
-                    native_options = {}
-                    if parsed.native:
-                        audio_directory = tempfile.TemporaryDirectory(prefix="capswriter-audio-")
-                        native_options = {
-                            "native": NativeTranscription(
-                                str(Path(audio_directory.name) / "input.wav"),
-                                parsed.response_format,
-                                parsed.native_temperature,
-                            ),
-                            "channels": channels,
-                        }
-                    submission_task = asyncio.create_task(
-                        asyncio.to_thread(
-                            _split_and_submit,
-                            task_id,
-                            pcm,
-                            context=parsed.context,
-                            language=parsed.language_hint,
-                            cancel_event=submission_cancel,
-                            log_transcript=_log_sensitive_text_enabled(),
-                            deadline_monotonic=worker_deadline_monotonic,
-                            socket_is_live=lambda: task_router.socket_is_active(
-                                task_id
-                            ),
-                            **native_options,
-                        )
-                    )
-                    try:
-                        # Submission can itself wait on bounded cross-process
-                        # capacity, so observe the peer throughout this phase.
-                        await _await_result_or_disconnect(
-                            request,
-                            submission_task,
-                            timeout=_remaining_seconds(deadline),
-                        )
-                    except BaseException:
-                        submission_cancel.set()
-                        try:
-                            await asyncio.shield(submission_task)
-                        except BaseException:
-                            pass
-                        raise
                     log_prompt_context(
                         logger,
                         task_id,
                         parsed.context,
                         log_sensitive_text=_log_sensitive_text_enabled(),
                     )
-                    result = await _await_result_or_disconnect(
-                        request,
-                        future,
-                        timeout=_remaining_seconds(deadline),
-                    )
+                    if native is not None and native_recognizer is not None:
+                        remaining = _remaining_seconds(deadline)
+                        recognition = asyncio.create_task(native_recognizer.transcribe(
+                            native, context=parsed.context, language=parsed.language_hint,
+                            deadline=worker_deadline_monotonic,
+                        ))
+                        payload = await _await_result_or_disconnect(
+                            request, recognition, timeout=remaining, cancel_on_exit=True,
+                        )
+                        result = Result(
+                            task_id, "", "file", is_final=True, native_payload=payload,
+                            text=payload["text"] if isinstance(payload, dict) else payload,
+                        )
+                    else:
+                        # Mark cleanup before register(), which can partially bind a synthetic socket.
+                        submission_cancel = threading.Event()
+                        future = task_router.register(task_id)
+                        native_options = {"native": native} if native else {}
+                        submission_task = asyncio.create_task(asyncio.to_thread(
+                            _split_and_submit, task_id, pcm,
+                            context=parsed.context, language=parsed.language_hint,
+                            cancel_event=submission_cancel, log_transcript=_log_sensitive_text_enabled(),
+                            deadline_monotonic=worker_deadline_monotonic,
+                            socket_is_live=lambda: task_router.socket_is_active(task_id),
+                            **native_options,
+                        ))
+                        try:
+                            await _await_result_or_disconnect(
+                                request, submission_task, timeout=_remaining_seconds(deadline),
+                            )
+                        except BaseException:
+                            submission_cancel.set()
+                            try:
+                                await asyncio.shield(submission_task)
+                            except BaseException:
+                                pass
+                            raise
+                        result = await _await_result_or_disconnect(
+                            request, future, timeout=_remaining_seconds(deadline),
+                        )
                     error_code = getattr(result, "error_code", None)
                     if error_code:
                         logger.error(
@@ -1306,20 +1346,17 @@ def create_app() -> FastAPI:
                     )
                     raise HTTPException(500, "Recognition failed") from None
                 finally:
-                    if "submission_cancel" in locals():
+                    if submission_cancel is not None:
                         submission_cancel.set()
-                    try:
-                        task_router.cancel(task_id)
-                    except Exception as cleanup_error:
-                        log_internal_exception(
-                            logger,
-                            f"[HTTP] task={task_id[:8]} router cleanup failed",
-                            cleanup_error,
-                            log_sensitive_text=_log_sensitive_text_enabled(),
-                        )
-                    finally:
-                        if audio_directory is not None:
-                            audio_directory.cleanup()
+                        try:
+                            task_router.cancel(task_id)
+                        except Exception as cleanup_error:
+                            log_internal_exception(
+                                logger,
+                                f"[HTTP] task={task_id[:8]} router cleanup failed",
+                                cleanup_error,
+                                log_sensitive_text=_log_sensitive_text_enabled(),
+                            )
 
         try:
             # One deadline covers queue wait, multipart ingestion, ffmpeg,
