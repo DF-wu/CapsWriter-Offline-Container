@@ -6,23 +6,27 @@ CapsWriter V3 支援 Qwen3-ASR 和 Fun-ASR-Nano。請將 SenseVoice 和 Paraform
 
 ## 用 Musci 覆寫
 
-在 Linux x86-64 容器的 Compose `.env` 設定以下兩行，再重建 server 容器。
+在 Linux x86-64 容器的 Compose `.env` 設定以下變數，再重建 server 容器。
 
 ```dotenv
+CAPSWRITER_SERVER_IMAGE=ghcr.io/df-wu/capswriter-offline-server:latest
 CAPSWRITER_MODEL_TYPE=qwen_asr
 CAPSWRITER_QWEN_GGUF_SOURCE=musci-q4_k
 ```
 
-請先依[容器快速上手](getting-started.md#路徑-c-linux-container-server)指定正式伺服器映像，再重建服務以套用模型設定。
+請使用更新後原始碼建置的伺服器映像。新版映像發布後，範例中的浮動標籤會指向含新模型設定的映像。拉取映像並重建服務，即可套用模型設定。
 
 ```sh
+docker compose pull capswriter-server
 docker compose up -d --force-recreate capswriter-server
 docker compose logs capswriter-server
 ```
 
 啟動紀錄應出現 `Qwen full GGUF override uses the CrispASR CPU backend`。啟用 HTTP API 的部署可再檢查 `/ready` 並送出一段語音。`/ready` 的模型名稱 `qwen_asr` 由兩條 Qwen 路徑共用。
 
-`musci-q4_k` 為 1.49 GB，`musci-q8_0` 為 2.51 GB。兩種別名都固定下載版本並驗證 SHA-256。發布者的 4.70 GB F16 模型可貼檔案連結使用。[Musci 發布者](https://huggingface.co/Musci-research/Musci-ASR-qwen-1019) · [社群量化](https://huggingface.co/cstr/musci-asr-qwen-1019-GGUF) · [CrispASR](https://github.com/CrispStrobe/CrispASR/releases/tag/v0.8.55)
+使用更新後原始碼建置的映像時，`musci-q4_k` 會選用 `musci-asr-qwen-1019-q4_k-imatrix.gguf`（1.61 GB）。V3.0.1 快速上手指定的映像仍使用原本的 Q4_K 檔案（1.49 GB）。既有 Q4_K 部署升級後，首次啟動時需要連網下載新權重。若曾在 `CAPSWRITER_QWEN_GGUF_SHA256` 填入舊檔案的雜湊值，請清空該變數以採用新版本固定的雜湊值。
+
+`musci-q8_0` 為 2.51 GB。兩種別名都固定下載版本並驗證 SHA-256。發布者的 4.70 GB F16 模型可貼檔案連結使用。[Musci 發布者](https://huggingface.co/Musci-research/Musci-ASR-qwen-1019) · [社群量化](https://huggingface.co/cstr/musci-asr-qwen-1019-GGUF) · [CrispASR](https://github.com/CrispStrobe/CrispASR/releases/tag/v0.8.55)
 
 模型卷只存一套使用中的權重。沿用相同設定時，伺服器直接使用 `.qwen-overrides/` 中通過驗證的 GGUF。從 Q4_K 改用 Q8_0 時，會先移除 Q4_K，再下載 Q8_0。要切回官方 Qwen3-ASR，保留 `CAPSWRITER_MODEL_TYPE=qwen_asr`，清空 `.env` 裡的 GGUF 來源及 SHA-256，再重建伺服器容器。[官方 Qwen 設定與離線啟動條件](deployment.md#model-persistence-與-bootstrap-lock)
 

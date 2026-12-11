@@ -59,8 +59,13 @@ class OverrideConfigTest(unittest.TestCase):
         self.assertIsNone(configured_qwen_override({}))
         q4 = configured_qwen_override({SOURCE_ENV: "musci-q4_k"})
         q8 = configured_qwen_override({SOURCE_ENV: "musci-q8_0"})
-        self.assertIn("/resolve/b6b266e1b268b6ed1234eacd585f8ea4dc50508f/", q4.url)
-        self.assertEqual(q4.size, 1_490_915_200)
+        self.assertEqual(
+            q4.url,
+            "https://huggingface.co/cstr/musci-asr-qwen-1019-GGUF"
+            "/resolve/f508fc4f7fcc0b582631f0fb7fb616a47d86f927/musci-asr-qwen-1019-q4_k-imatrix.gguf",
+        )
+        self.assertEqual(q4.sha256, "9c38a5780e71334c75063c0122afc493ab5617a81d692a4f69e3f1814b8d37cb")
+        self.assertEqual(q4.size, 1_607_208_832)
         self.assertEqual(q8.size, 2_506_723_200)
         self.assertNotEqual(q4.cache_dir, q8.cache_dir)
         self.assertEqual(configured_qwen_override({SOURCE_ENV: "local"}).model_path,
@@ -359,5 +364,5 @@ class OverrideCacheTest(unittest.TestCase):
             download_models, "_runtime_assets_ready",
         ) as default_assets:
             self.assertEqual(download_models.main(), 0)
-        self.assertEqual(prepare.call_args.args[0].size, 1_490_915_200)
+        self.assertEqual(prepare.call_args.args[0], configured_qwen_override({SOURCE_ENV: "musci-q4_k"}))
         default_assets.assert_not_called()

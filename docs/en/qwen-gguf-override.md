@@ -9,20 +9,24 @@ CapsWriter V3 supports Qwen3-ASR and Fun-ASR-Nano. Replace old SenseVoice and Pa
 For a Linux x86-64 deployment, set these values in the Compose `.env` and recreate the server container.
 
 ```dotenv
+CAPSWRITER_SERVER_IMAGE=ghcr.io/df-wu/capswriter-offline-server:latest
 CAPSWRITER_MODEL_TYPE=qwen_asr
 CAPSWRITER_QWEN_GGUF_SOURCE=musci-q4_k
 ```
 
-Start with the published server image pinned in the [container quick start](getting-started.md#path-c-linux-container-server). Recreate the service to apply the model selection.
+Use the server image built from the updated source. The rolling image tag in the example picks up the new checkpoint once that image is published. Pull the image and recreate the service to apply the model selection.
 
 ```sh
+docker compose pull capswriter-server
 docker compose up -d --force-recreate capswriter-server
 docker compose logs capswriter-server
 ```
 
 Look for `Qwen full GGUF override uses the CrispASR CPU backend` at startup. If the HTTP API is enabled, check `/ready` and send a short recording. Both Qwen backends report the model family `qwen_asr` in `/ready`.
 
-`musci-q4_k` is 1.49 GB and `musci-q8_0` is 2.51 GB. Both aliases pin the revision and SHA-256. The publisher's 4.70 GB F16 checkpoint can also be selected by URL. [Musci publisher](https://huggingface.co/Musci-research/Musci-ASR-qwen-1019) · [Community quantizations](https://huggingface.co/cstr/musci-asr-qwen-1019-GGUF) · [CrispASR](https://github.com/CrispStrobe/CrispASR/releases/tag/v0.8.55)
+`musci-q4_k` selects `musci-asr-qwen-1019-q4_k-imatrix.gguf` (1.61 GB) in images built from the updated source. The V3.0.1 quick-start image still selects the original Q4_K file (1.49 GB). Allow network access on first startup after upgrading an existing Q4_K deployment so it can download the new checkpoint. If you set `CAPSWRITER_QWEN_GGUF_SHA256` for the old file, clear it to use the new pinned checksum.
+
+`musci-q8_0` is 2.51 GB. Both aliases pin the revision and SHA-256. The publisher's 4.70 GB F16 checkpoint can also be selected by URL. [Musci publisher](https://huggingface.co/Musci-research/Musci-ASR-qwen-1019) · [Community quantizations](https://huggingface.co/cstr/musci-asr-qwen-1019-GGUF) · [CrispASR](https://github.com/CrispStrobe/CrispASR/releases/tag/v0.8.55)
 
 The model volume holds one active checkpoint. Keeping the same selection reuses the verified GGUF in `.qwen-overrides/`. Switching from Q4_K to Q8_0 removes Q4_K before the Q8_0 download begins. To return to official Qwen3-ASR, keep `CAPSWRITER_MODEL_TYPE=qwen_asr`, clear both the GGUF source and SHA-256 in `.env`, then recreate the server. [Official Qwen configuration and offline startup](deployment.md#model-persistence-and-bootstrap-locking)
 
