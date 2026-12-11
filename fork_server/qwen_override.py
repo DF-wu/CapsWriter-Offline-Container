@@ -56,15 +56,15 @@ def crisp_runtime_variant() -> str:
 def crisp_runtime_path(variant: str | None = None) -> Path:
     return CACHE_ROOT / f"crispasr-{CRISP_VERSION}-{variant or crisp_runtime_variant()}" / "crispasr"
 
-_MUSCI_REPO = "https://huggingface.co/cstr/musci-asr-qwen-1019-GGUF/resolve/b6b266e1b268b6ed1234eacd585f8ea4dc50508f"
+_MUSCI_REPO = "https://huggingface.co/cstr/musci-asr-qwen-1019-GGUF/resolve"
 _MUSCI_MODELS = {
     "musci-q4_k": (
-        f"{_MUSCI_REPO}/musci-asr-qwen-1019-q4_k.gguf",
-        "10582af1f78a26f1727ba62977191746ac89fb46d06a34f3b5b635d0fe9e0be6",
-        1490915200,
+        f"{_MUSCI_REPO}/f508fc4f7fcc0b582631f0fb7fb616a47d86f927/musci-asr-qwen-1019-q4_k-imatrix.gguf",
+        "9c38a5780e71334c75063c0122afc493ab5617a81d692a4f69e3f1814b8d37cb",
+        1_607_208_832,
     ),
     "musci-q8_0": (
-        f"{_MUSCI_REPO}/musci-asr-qwen-1019-q8_0.gguf",
+        f"{_MUSCI_REPO}/b6b266e1b268b6ed1234eacd585f8ea4dc50508f/musci-asr-qwen-1019-q8_0.gguf",
         "9ae6398b9c84765ca7f0df34ade7aae3dfc8fb05ae6dcdd24e4e83b3fc075971",
         2506723200,
     ),
