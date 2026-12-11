@@ -1,4 +1,5 @@
-export type ResponseFormat = "json" | "text" | "srt" | "verbose_json" | "vtt";
+export type ResponseFormat = "json" | "text" | "srt" | "verbose_json" | "vtt" | "diarized_json";
+export const CRISPASR_MODEL = "capswriter-crispasr";
 
 export interface ApiSettings {
   baseUrl: string;
@@ -79,6 +80,7 @@ export interface VerboseSegment {
   start: number;
   end: number;
   text: string;
+  speaker?: string;
 }
 
 export interface VerboseWord {

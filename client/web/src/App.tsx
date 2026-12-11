@@ -1,4 +1,5 @@
 import { type ChangeEvent, type DragEvent, useEffect, useRef, useState } from "react";
+import { CRISPASR_MODEL } from "./types";
 import {
   Activity,
   ChartNoAxesCombined,
@@ -670,6 +671,10 @@ export default function App() {
   };
 
   const displayReadiness = polledReadiness ?? readiness;
+  const nativeMode = settings.model === CRISPASR_MODEL;
+  const nativeAvailable = displayReadiness?.config.crispasr_native === true || models.includes(CRISPASR_MODEL);
+  const speakerSegments = transcript?.format === "diarized_json" && typeof transcript.raw === "object" &&
+    "segments" in transcript.raw ? transcript.raw.segments ?? [] : [];
   const displayHealth = health ?? displayReadiness;
   const unauthorized = /^HTTP (401|403)/.test(operationsError);
   const serviceKind = unauthorized || displayReadiness?.status === "degraded" ? "degraded"
@@ -914,6 +919,7 @@ export default function App() {
                 <option value="text">text</option>
                 <option value="srt">srt</option>
                 <option value="vtt">vtt</option>
+                {nativeMode && <option value="diarized_json">講者標記 JSON</option>}
               </select>
             </label>
             <label className="field">
@@ -930,11 +936,23 @@ export default function App() {
             <span>模型</span>
             <input
               value={settings.model}
-              onChange={(event) => updateSettings("model", event.target.value)}
+              onChange={(event) => {
+                const model = event.target.value;
+                setSettings((current) => ({
+                  ...current,
+                  model,
+                  responseFormat: model !== CRISPASR_MODEL && current.responseFormat === "diarized_json"
+                    ? "verbose_json" : current.responseFormat,
+                }));
+              }}
               placeholder="whisper-1"
               maxLength={WEB_SETTING_LIMITS.model}
             />
           </label>
+          {nativeAvailable && !nativeMode &&
+            <button type="button" onClick={() => updateSettings("model", CRISPASR_MODEL)}>使用 CrispASR 長檔模式</button>}
+          {nativeMode && settings.responseFormat === "diarized_json" &&
+            <p className="settings-help">講者標記按照音訊的左右聲道分組。請選擇講者分錄在左右聲道的音檔。</p>}
           <label className="field">
             <span>Prompt</span>
             <textarea
@@ -1009,6 +1027,12 @@ export default function App() {
             <span>{transcript?.format ?? (editorText === null ? "尚無結果" : "text")}</span>
             <span>{editorText?.length ?? 0} 字</span>
           </div>
+          {speakerSegments.length > 0 && <details>
+            <summary>講者分段</summary>
+            <ol>{speakerSegments.map((segment, index) => (
+              <li key={index}><strong>{formatDuration(segment.start)} · {segment.speaker ?? "未標記"}</strong> {segment.text}</li>
+            ))}</ol>
+          </details>}
           </section>
             <section className="panel history-panel" aria-labelledby="history-title">
           <div className="panel-heading split">

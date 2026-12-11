@@ -422,6 +422,29 @@ describe("App", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("submits a native speaker-labelled transcription and keeps the segments", async () => {
+    const fetchMock = vi.fn(async (_url: RequestInfo | URL, _request?: RequestInit) =>
+      jsonResponse({ text: "測試", segments: [{ id: 0, start: 0, end: 1, text: "測試", speaker: "B" }] }));
+    vi.stubGlobal("fetch", fetchMock);
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:meeting");
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    const { container } = renderPage();
+    fireEvent.click(screen.getByText("轉錄參數"));
+    fireEvent.change(screen.getByLabelText("模型"), { target: { value: "capswriter-crispasr" } });
+    await userEvent.selectOptions(screen.getByLabelText("格式"), "diarized_json");
+    await userEvent.upload(
+      container.querySelector<HTMLInputElement>(".file-input")!,
+      new File(["RIFF"], "meeting.wav", { type: "audio/wav" }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "轉錄" }));
+    expect(await screen.findByText("講者分段")).toBeTruthy();
+    expect(screen.getByText(/· B/)).toBeTruthy();
+    const body = fetchMock.mock.calls[0]?.[1]?.body as FormData;
+    expect(body.get("model")).toBe("capswriter-crispasr");
+    expect(body.get("response_format")).toBe("diarized_json");
+    expect(loadHistory()[0]?.format).toBe("diarized_json");
+  });
+
   it("locks audio replacement while transcription is running", async () => {
     const response = deferred<Response>();
     vi.stubGlobal("fetch", vi.fn(() => response.promise));

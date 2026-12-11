@@ -17,13 +17,17 @@ OpenAI-compatible HTTP API
 from __future__ import annotations
 import asyncio
 from contextlib import asynccontextmanager
+from copy import deepcopy
 from dataclasses import dataclass
 import math
 import queue
 import shutil
+import tempfile
 import threading
 import time
 import uuid
+import wave
+from pathlib import Path
 from typing import Optional
 from urllib.parse import urlsplit
 
@@ -46,7 +50,7 @@ from python_multipart.exceptions import MultipartParseError
 from config_server import ServerConfig as Config, __version__
 from fork_server import __version__ as fork_version
 from core.constants import AudioFormat
-from core.server.schema import Task, Result
+from core.server.schema import NativeTranscription, Task, Result
 from core.server import logger, console
 from core.server.queue_limits import QUEUE_PUT_RETRY_SECONDS
 
@@ -93,6 +97,7 @@ from .transcription_tasks import (
 
 
 OPENAI_TRANSCRIPTION_MODEL = "whisper-1"
+CRISPASR_TRANSCRIPTION_MODEL = "capswriter-crispasr"
 MAX_MODEL_NAME_CHARS = 64
 SUPPORTED_RESPONSE_FORMATS = frozenset(
     {"json", "text", "srt", "verbose_json", "vtt"}
@@ -304,6 +309,8 @@ class ParsedTranscriptionRequest:
     context: str
     language_hint: str
     timestamp_granularities: tuple[str, ...]
+    native: bool = False
+    native_temperature: float | None = None
 
 
 def _request_error(
@@ -318,7 +325,7 @@ def _request_error(
     return HTTPException(status_code=status_code, detail=message, headers=headers)
 
 
-def _validate_model(model: str) -> str:
+def _validate_model(model: str, *, native_available: bool = False) -> str:
     value = (model or "").strip()
     if not value:
         raise _request_error("Invalid model: a non-empty model is required")
@@ -326,7 +333,14 @@ def _validate_model(model: str) -> str:
         raise _request_error(
             f"Invalid model: must be at most {MAX_MODEL_NAME_CHARS} characters"
         )
-    if value != OPENAI_TRANSCRIPTION_MODEL:
+    if value != OPENAI_TRANSCRIPTION_MODEL and not (
+        native_available and value == CRISPASR_TRANSCRIPTION_MODEL
+    ):
+        if native_available:
+            raise _request_error(
+                f"Unsupported model {value!r}; choose {OPENAI_TRANSCRIPTION_MODEL!r} "
+                f"or {CRISPASR_TRANSCRIPTION_MODEL!r} for non-streaming transcriptions"
+            )
         raise _request_error(
             f"Unsupported model {value!r}; this server implements only "
             f"{OPENAI_TRANSCRIPTION_MODEL!r} non-streaming transcriptions"
@@ -344,9 +358,11 @@ def _validate_temperature(temperature: float) -> float:
     return value
 
 
-def _validate_response_format(response_format: str) -> str:
+def _validate_response_format(response_format: str, *, native: bool = False) -> str:
     value = (response_format or "").strip().lower()
     if value == "diarized_json":
+        if native:
+            return value
         raise _request_error(
             "Unsupported capability 'diarized_json': this server does not provide "
             "speaker diarization"
@@ -649,6 +665,7 @@ async def _parse_transcription_request(
     request: Request,
     *,
     max_upload_bytes: int,
+    native_available: bool = False,
 ) -> ParsedTranscriptionRequest:
     try:
         form = await parse_multipart_form(
@@ -677,12 +694,12 @@ async def _parse_transcription_request(
         model = _text_form_value(form, "model", None)
         if model is None:
             raise _request_error("Missing required field: 'model'")
-        _validate_model(model)
-        temperature = _validate_temperature(
-            _text_form_value(form, "temperature", "0.0")
-        )
+        model = _validate_model(model, native_available=native_available)
+        native = model == CRISPASR_TRANSCRIPTION_MODEL
+        requested_temperature = _text_form_value(form, "temperature", None)
+        temperature = _validate_temperature("0.0" if requested_temperature is None else requested_temperature)
         response_format = _validate_response_format(
-            _text_form_value(form, "response_format", "json") or ""
+            _text_form_value(form, "response_format", "json") or "", native=native,
         )
         _validate_stream_value(_text_form_value(form, "stream", None))
         context = normalize_prompt_context(_text_form_value(form, "prompt", None))
@@ -701,6 +718,8 @@ async def _parse_transcription_request(
             timestamp_values,
             response_format,
         )
+        if native and "word" in timestamp_granularities:
+            raise _request_error("Use whisper-1 for word timestamps")
         audio_bytes = await read_upload_limited(file, max_upload_bytes)
         return ParsedTranscriptionRequest(
             audio_bytes=audio_bytes,
@@ -709,6 +728,8 @@ async def _parse_transcription_request(
             context=context,
             language_hint=language_hint,
             timestamp_granularities=timestamp_granularities,
+            native=native,
+            native_temperature=temperature if requested_temperature is not None else None,
         )
     finally:
         # Directly close the single bounded spool without another await point;
@@ -807,6 +828,8 @@ def _split_and_submit(
     log_transcript: bool = False,
     deadline_monotonic: float | None = None,
     socket_is_live=None,
+    native: NativeTranscription | None = None,
+    channels: int = 1,
 ) -> None:
     """
     把 PCM 切分成 60s + 4s overlap 的片段送入 queue_in,
@@ -820,8 +843,8 @@ def _split_and_submit(
     socket_id = task_router.synthetic_socket_id(task_id)
 
     time_start = time.time()
-    specs = iter(
-        iter_transcription_task_specs(
+    if native is None:
+        specs = iter(iter_transcription_task_specs(
             task_id=task_id,
             socket_id=socket_id,
             pcm=pcm,
@@ -830,8 +853,18 @@ def _split_and_submit(
             language=language,
             log_transcript=log_transcript,
             deadline_monotonic=deadline_monotonic,
-        )
-    )
+        ))
+    else:
+        with wave.open(native.wav_path, "wb") as audio:
+            audio.setparams((channels, 2, AudioFormat.SAMPLE_RATE, 0, "NONE", "not compressed"))
+            audio.writeframes(pcm)
+        specs = iter(({
+            "type": "file", "data": b"", "offset": 0.0, "overlap": 0.0,
+            "task_id": task_id, "socket_id": socket_id, "is_final": True,
+            "time_start": time_start, "context": context, "language": language,
+            "log_transcript": log_transcript, "deadline_monotonic": deadline_monotonic,
+            "native": native,
+        },))
     while cancel_event is None or not cancel_event.is_set():
         try:
             spec = next(specs)
@@ -888,6 +921,23 @@ def _log_sensitive_text_enabled() -> bool:
     return bool(getattr(Config, "http_api_log_transcripts", False))
 
 
+def _native_model_available() -> bool:
+    from fork_server.qwen_override import configured_qwen_override
+
+    return Config.model_type == "qwen_asr" and configured_qwen_override() is not None
+
+
+def _native_response(result: Result, response_format: str) -> tuple[dict | str, str]:
+    payload = result.native_payload
+    text_types = {"text": "text/plain", "srt": "application/x-subrip", "vtt": "text/vtt"}
+    if response_format in text_types and isinstance(payload, str):
+        return payload, text_types[response_format]
+    if isinstance(payload, dict):
+        keys = ("text",) if response_format == "json" else ("text", "language", "duration", "task", "segments")
+        return {key: payload[key] for key in keys if key in payload}, "application/json"
+    raise HTTPException(502, "CrispASR returned an invalid transcription")
+
+
 def create_app() -> FastAPI:
     app = FastAPI(
         title="CapsWriter-Offline OpenAI-Compatible ASR",
@@ -921,6 +971,14 @@ def create_app() -> FastAPI:
         max_concurrent_requests,
         max_pending_requests,
     )
+    native_available = _native_model_available()
+    transcription_openapi = TRANSCRIPTION_OPENAPI_EXTRA
+    if native_available:
+        transcription_openapi = deepcopy(TRANSCRIPTION_OPENAPI_EXTRA)
+        fields = transcription_openapi["requestBody"]["content"]["multipart/form-data"]["schema"]["properties"]
+        fields["model"]["enum"].append(CRISPASR_TRANSCRIPTION_MODEL)
+        fields["response_format"]["enum"].append("diarized_json")
+        fields["response_format"]["description"] = "diarized_json requires capswriter-crispasr."
     app.state.transcription_admission = transcription_admission
 
     # This middleware counts raw ASGI body bytes, including chunked requests,
@@ -989,6 +1047,8 @@ def create_app() -> FastAPI:
                 getattr(Config, "http_api_log_transcripts", False)
             ),
         )
+        if native_available:
+            payload["config"]["crispasr_native"] = True
         operations.readiness_changed(payload["status"])
         return payload, status_code
 
@@ -1015,21 +1075,24 @@ def create_app() -> FastAPI:
     @app.get("/v1/models")
     async def list_models(authorization: Optional[str] = Header(None)):
         _check_auth(authorization)
+        model_ids = [OPENAI_TRANSCRIPTION_MODEL]
+        if native_available:
+            model_ids.append(CRISPASR_TRANSCRIPTION_MODEL)
         return {
             "object": "list",
             "data": [
                 {
-                    "id": OPENAI_TRANSCRIPTION_MODEL,
+                    "id": model_id,
                     "object": "model",
                     "owned_by": "capswriter-offline",
                     "created": 0,
-                }
+                } for model_id in model_ids
             ],
         }
 
     @app.post(
         "/v1/audio/transcriptions",
-        openapi_extra=TRANSCRIPTION_OPENAPI_EXTRA,
+        openapi_extra=transcription_openapi,
     )
     async def transcriptions(
         request: Request,
@@ -1064,6 +1127,7 @@ def create_app() -> FastAPI:
                     parsed = await _parse_transcription_request(
                         request,
                         max_upload_bytes=max_upload_bytes,
+                        native_available=native_available,
                     )
                 except UploadTooLargeError:
                     logger.warning(
@@ -1078,11 +1142,18 @@ def create_app() -> FastAPI:
                 if not parsed.audio_bytes:
                     raise HTTPException(400, "Empty file")
 
+                channels = 2 if parsed.response_format == "diarized_json" else 1
+                decode_options = {"pcm16": True, "channels": channels} if parsed.native else {}
+                bytes_per_second = (
+                    AudioFormat.SAMPLE_RATE * 2 * channels if parsed.native else AudioFormat.BYTES_PER_SECOND
+                )
+                pcm_limit = int(max_audio_seconds * bytes_per_second) if parsed.native else max_audio_bytes
                 try:
                     pcm = await decode_to_pcm(
                         parsed.audio_bytes,
                         timeout=_remaining_seconds(deadline),
-                        max_output_bytes=max_audio_bytes,
+                        max_output_bytes=pcm_limit,
+                        **decode_options,
                     )
                 except FFmpegNotFoundError as exc:
                     log_internal_exception(
@@ -1116,7 +1187,7 @@ def create_app() -> FastAPI:
                     )
                     raise HTTPException(400, "Audio could not be decoded")
 
-                duration = AudioFormat.bytes_to_seconds(len(pcm))
+                duration = len(pcm) / bytes_per_second
                 if duration < 0.05:
                     raise HTTPException(400, "Audio too short to transcribe")
 
@@ -1126,12 +1197,24 @@ def create_app() -> FastAPI:
                     f"bytes={len(parsed.audio_bytes)}"
                 )
 
+                audio_directory = None
                 try:
                     # register() mutates router state before appending the
                     # synthetic socket, so even partial failure shares this
                     # unconditional cleanup path.
                     future = task_router.register(task_id)
                     submission_cancel = threading.Event()
+                    native_options = {}
+                    if parsed.native:
+                        audio_directory = tempfile.TemporaryDirectory(prefix="capswriter-audio-")
+                        native_options = {
+                            "native": NativeTranscription(
+                                str(Path(audio_directory.name) / "input.wav"),
+                                parsed.response_format,
+                                parsed.native_temperature,
+                            ),
+                            "channels": channels,
+                        }
                     submission_task = asyncio.create_task(
                         asyncio.to_thread(
                             _split_and_submit,
@@ -1145,6 +1228,7 @@ def create_app() -> FastAPI:
                             socket_is_live=lambda: task_router.socket_is_active(
                                 task_id
                             ),
+                            **native_options,
                         )
                     )
                     try:
@@ -1181,15 +1265,16 @@ def create_app() -> FastAPI:
                         )
                         raise HTTPException(500, "Recognition failed")
 
-                    body, media_type = format_response(
-                        result,
-                        parsed.response_format,
-                        language=parsed.language_hint,
-                        temperature=parsed.temperature,
-                        timestamp_granularities=(
-                            parsed.timestamp_granularities
-                        ),
-                    )
+                    if parsed.native:
+                        body, media_type = _native_response(result, parsed.response_format)
+                    else:
+                        body, media_type = format_response(
+                            result,
+                            parsed.response_format,
+                            language=parsed.language_hint,
+                            temperature=parsed.temperature,
+                            timestamp_granularities=parsed.timestamp_granularities,
+                        )
                     text = result.text_accu or result.text
                     delay = max(0.0, time.monotonic() - request_start)
                     log_transcription_result(
@@ -1232,6 +1317,9 @@ def create_app() -> FastAPI:
                             cleanup_error,
                             log_sensitive_text=_log_sensitive_text_enabled(),
                         )
+                    finally:
+                        if audio_directory is not None:
+                            audio_directory.cleanup()
 
         try:
             # One deadline covers queue wait, multipart ingestion, ffmpeg,

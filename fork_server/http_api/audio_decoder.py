@@ -185,12 +185,12 @@ async def decode_to_pcm(
     timeout: float = 120.0,
     *,
     max_output_bytes: int | None = None,
+    pcm16: bool = False,
+    channels: int = AudioFormat.CHANNELS,
 ) -> bytes:
     """
-    把任意格式音訊轉為 16 kHz / float32 / mono PCM。
-
-    Returns:
-        raw float32 PCM bytes, 可直接送入 Task.data。
+    Decode audio to raw 16 kHz PCM. The default is mono float32 for
+    Task.data. Native file requests can select signed 16-bit PCM and stereo.
 
     Raises:
         FFmpegNotFoundError / AudioDecodeError
@@ -215,13 +215,15 @@ async def decode_to_pcm(
         # Ask ffmpeg for only a tiny amount beyond the limit.  This keeps stdout
         # memory bounded while still letting us distinguish an exact-limit file
         # from one that must be rejected rather than silently truncated.
-        max_seconds = output_limit / AudioFormat.BYTES_PER_SECOND
+        bytes_per_sample = 2 if pcm16 else AudioFormat.BYTES_PER_SECOND // AudioFormat.SAMPLE_RATE
+        bytes_per_second = AudioFormat.SAMPLE_RATE * bytes_per_sample * channels
+        max_seconds = output_limit / bytes_per_second
         cmd.extend(["-t", f"{max_seconds + 0.1:.6f}"])
     else:
         output_limit = None
     cmd.extend([
-        "-f", "f32le",
-        "-ac", str(AudioFormat.CHANNELS),
+        "-f", "s16le" if pcm16 else "f32le",
+        "-ac", str(channels),
         "-ar", str(AudioFormat.SAMPLE_RATE),
         "pipe:1",
     ])

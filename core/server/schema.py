@@ -10,6 +10,15 @@ from dataclasses import dataclass, field
 from typing import List, Optional
 
 
+@dataclass(frozen=True)
+class NativeTranscription:
+    """Server-owned WAV and options for one complete CrispASR request."""
+
+    wav_path: str
+    response_format: str
+    temperature: Optional[float]
+
+
 @dataclass
 class Task:
     """
@@ -44,6 +53,7 @@ class Task:
     command: str = ''           # 特殊命令，如 'gpu_boost' / 'gpu_unboost'
     log_transcript: bool = True  # HTTP can opt out; WebSocket behavior is preserved
     deadline_monotonic: Optional[float] = None  # HTTP latency deadline; None for WS
+    native: Optional[NativeTranscription] = None
 
 
 @dataclass
@@ -91,6 +101,7 @@ class Result:
     is_final: bool = False
     error_code: Optional[str] = None
     error_message: Optional[str] = None
+    native_payload: Optional[dict | str] = None
 
 @dataclass
 class RecognitionSession:

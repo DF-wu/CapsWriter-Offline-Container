@@ -3,7 +3,7 @@ import type { ApiSettings, TranscriptRecord } from "../types";
 const SETTINGS_KEY = "capswriter.web.settings.v1";
 const HISTORY_KEY = "capswriter.web.history.v1";
 const HISTORY_LIMIT = 20;
-const RESPONSE_FORMATS = new Set(["json", "text", "srt", "verbose_json", "vtt"]);
+const RESPONSE_FORMATS = new Set(["json", "text", "srt", "verbose_json", "vtt", "diarized_json"]);
 export const WEB_SETTING_LIMITS = {
   baseUrl: 2048,
   apiKey: 4096,
