@@ -6,6 +6,17 @@ from fork_client.transcripts import TranscriptHistory
 
 
 class TranscriptHistoryTest(unittest.TestCase):
+    def test_partial_text_is_replaced_without_creating_an_entry(self):
+        history = TranscriptHistory()
+        history.update_preview("mic-1", "即時")
+        history.update_preview("mic-1", "即時聽寫")
+        self.assertEqual(history.preview(), "即時聽寫")
+        self.assertEqual(history.snapshot(), ())
+        history.clear_preview("other")
+        self.assertEqual(history.preview(), "即時聽寫")
+        history.clear_preview("mic-1")
+        self.assertEqual(history.preview(), "")
+
     def test_oldest_is_evicted_and_late_completions_do_not_reappear(self):
         history = TranscriptHistory()
         evicted = history.begin("old")
@@ -50,6 +61,18 @@ class TranscriptPanelTest(unittest.TestCase):
         self.copy = Mock(return_value=True)
         self.panel = TranscriptPanel(self.window, self.history, self.copy)
         self.window.update()
+
+    def test_preview_preserves_the_selected_draft_and_disappears_on_final(self):
+        self.history.begin("已完成")
+        self.panel.refresh()
+        self.panel.editor.insert("end", "草稿")
+        self.history.update_preview("mic-2", "新句")
+        self.panel.refresh()
+        self.assertIn("新句", self.panel.live_preview.cget("text"))
+        self.assertEqual(self.panel.editor.get("1.0", "end-1c"), "已完成草稿")
+        self.history.clear_preview("mic-2")
+        self.panel.refresh()
+        self.assertFalse(self.panel.live_preview.winfo_manager())
 
     def test_select_previous_edit_copy_and_clear_while_another_result_is_pending(self):
         first = self.history.begin("第一句原文")

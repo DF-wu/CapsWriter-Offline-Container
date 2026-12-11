@@ -413,7 +413,9 @@ class SettingsWindow:
         self.connection_status = tk.StringVar(value="會測試 WebSocket 握手；不會錄音或上傳內容。")
         ttk.Label(page, textvariable=self.connection_status, wraplength=650).grid(row=5, column=0, columnspan=2, sticky="w")
         self.field(page, 6, "language", "辨識語言", "auto 自動偵測；支援的語言依 Server 模型而定。")
-        self.editor_field(page, "context", "辨識提示詞", row=8, height=4)
+        self.field(page, 8, "mic_live_preview", "即時聽寫預覽",
+                   "錄音時在「最近逐字稿」顯示目前辨識結果。語音會分成較短的片段辨識，結果可能受斷句影響。", boolean=True)
+        self.editor_field(page, "context", "辨識提示詞", row=10, height=4)
 
     def recording_page(self):
         page = self.pages["錄音與快捷鍵"]

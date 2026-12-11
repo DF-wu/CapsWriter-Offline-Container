@@ -65,6 +65,7 @@ class ClientConfig:
     # 日志配置
     log_level = 'DEBUG'          # 日志级别：'DEBUG', 'INFO', 'WARNING', 'ERROR', 'CRITICAL'
 
+    mic_live_preview = False    # 使用較短的轉錄分段，在錄音期間預覽文字
     mic_seg_duration = 60       # 麦克风听写时分段长度：60秒
     mic_seg_overlap = 4         # 麦克风听写时分段重叠：4秒
 

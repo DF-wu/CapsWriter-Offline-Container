@@ -230,6 +230,9 @@ class AudioRecorder:
             self._output_registered = False
             self._file_manager = None
             self._file_manager_finished = False
+            segment_duration, segment_overlap = Config.mic_seg_duration, Config.mic_seg_overlap
+            if getattr(Config, 'mic_live_preview', False):
+                segment_duration, segment_overlap = 1.6, 0.4
             
             # 音频文件管理
             file_path = None
@@ -299,8 +302,8 @@ class AudioRecorder:
                             ).decode('utf-8'),
                             is_final=False,
                             time_start=self._start_time,
-                            seg_duration=Config.mic_seg_duration,
-                            seg_overlap=Config.mic_seg_overlap,
+                            seg_duration=segment_duration,
+                            seg_overlap=segment_overlap,
                             context=Config.context,
                             language=Config.language,
                         )
@@ -333,8 +336,8 @@ class AudioRecorder:
                                 ).decode('utf-8'),
                                 is_final=False,
                                 time_start=self._start_time,
-                                seg_duration=Config.mic_seg_duration,
-                                seg_overlap=Config.mic_seg_overlap,
+                                seg_duration=segment_duration,
+                                seg_overlap=segment_overlap,
                                 context=Config.context,
                                 language=Config.language,
                             )
@@ -364,8 +367,8 @@ class AudioRecorder:
                                 data='',
                                 is_final=True,
                                 time_start=self._start_time,
-                                seg_duration=Config.mic_seg_duration,
-                                seg_overlap=Config.mic_seg_overlap,
+                                seg_duration=segment_duration,
+                                seg_overlap=segment_overlap,
                                 context=Config.context,
                                 language=Config.language,
                             )

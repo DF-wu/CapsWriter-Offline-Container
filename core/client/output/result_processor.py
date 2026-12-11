@@ -213,12 +213,16 @@ class ResultProcessor:
 
                     if not self._exit_event.is_set():
                         console.print(f'[bold red]已断开服务端连接[/bold red]\n')
+                    if getattr(Config, 'mic_live_preview', False):
+                        self.state.transcripts.clear_preview()
                     self._cleanup()
             except asyncio.CancelledError:
                 if not self._exit_event.is_set():
                     raise
         finally:
             self._cancel_auto_enter()
+            if getattr(Config, 'mic_live_preview', False):
+                self.state.transcripts.clear_preview()
             self._run_task = None
             self._stopped_event.set()
             
@@ -249,8 +253,11 @@ class ResultProcessor:
 
         # 如果非最终结果，继续等待
         if not message.is_final:
+            if original_text.strip() and getattr(Config, 'mic_live_preview', False):
+                self.state.transcripts.update_preview(message.task_id, original_text)
             return
 
+        self.state.transcripts.clear_preview(message.task_id)
         self._cancel_auto_enter()
         capture_window = self.state.pop_output_target(message.task_id)
         entry_number = self.state.transcripts.begin(original_text)

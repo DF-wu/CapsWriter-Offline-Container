@@ -23,7 +23,9 @@ class TranscriptPanel:
         frame = ttk.Frame(window, padding=16)
         frame.pack(fill="both", expand=True)
         ttk.Label(frame, text="最近逐字稿", style="CW.Heading.TLabel").pack(anchor="w", pady=(0, 12))
+        self.live_preview = ttk.Label(frame, style="CW.Muted.TLabel", wraplength=470)
         body = ttk.PanedWindow(frame, orient="horizontal")
+        self.body = body
         body.pack(fill="both", expand=True)
         left = ttk.Frame(body, padding=(0, 0, 10, 0))
         detail = ttk.Frame(body, padding=(10, 0, 0, 0))
@@ -67,6 +69,13 @@ class TranscriptPanel:
             self.window.after_cancel(self._timer)
 
     def refresh(self):
+        preview = self.history.preview()
+        if preview:
+            self.live_preview.configure(text=f"聽寫預覽　{preview}")
+            if not self.live_preview.winfo_manager():
+                self.live_preview.pack(before=self.body, anchor="w", pady=(0, 8))
+        elif self.live_preview.winfo_manager():
+            self.live_preview.pack_forget()
         entries = self.history.snapshot()
         if entries == self.entries:
             return
