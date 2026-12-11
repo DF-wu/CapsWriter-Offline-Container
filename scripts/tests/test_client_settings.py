@@ -23,6 +23,19 @@ import start_client
 
 
 class ClientSettingsTest(unittest.TestCase):
+    def test_segment_limits_apply_to_the_combined_saved_profile(self):
+        for field, value in (("mic_seg_duration", 120), ("file_seg_duration", 0.5), ("mic_seg_overlap", 9)):
+            with self.subTest(field=field), self.assertRaises(SettingsError):
+                validate({field: value})
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "client-settings.json"
+            save_overrides({"mic_seg_duration": 61, "mic_seg_overlap": 3}, path)
+            with self.assertRaisesRegex(SettingsError, "合計不得超過 64 秒"):
+                save_profile_changes({"mic_seg_overlap": 4}, path)
+            self.assertEqual(load_overrides(path)["mic_seg_overlap"], 3)
+            with self.assertRaisesRegex(SettingsError, "對齊"):
+                save_profile_changes({"file_seg_duration": 1.00002, "file_seg_overlap": 0}, path)
+
     def test_portable_profile_preserves_keys_only_for_matching_role_endpoints(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "client-settings.json"

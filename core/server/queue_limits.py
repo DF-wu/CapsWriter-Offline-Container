@@ -3,11 +3,11 @@
 
 from __future__ import annotations
 
+from audio_segment_limits import MAX_TASK_AUDIO_SECONDS, PCM_BYTES_PER_SECOND
 
 # One task carries at most 60 seconds plus 4 seconds of overlap as float32,
 # 16 kHz mono PCM: 64 * 16_000 * 4 = 4_096_000 bytes.
-MAX_TASK_AUDIO_SECONDS = 64.0
-MAX_TASK_AUDIO_BYTES = 4_096_000
+MAX_TASK_AUDIO_BYTES = int(MAX_TASK_AUDIO_SECONDS * PCM_BYTES_PER_SECOND)
 
 # The multiprocessing queue and child-local fair buffer are independently
 # bounded. Eight slots apiece cap their logical PCM payload at 65,536,000 bytes.

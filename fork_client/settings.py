@@ -15,6 +15,10 @@ from .devices import valid_input_device
 from .roles import RoleConfig
 from .shortcut_keys import normalize_shortcut
 from config_client import ClientConfig
+from audio_segment_limits import (
+    MAX_SEGMENT_OVERLAP_SECONDS, MAX_TASK_AUDIO_SECONDS, MIN_SEGMENT_DURATION_SECONDS,
+    is_segment_sample_aligned,
+)
 
 
 VERSION = 2
@@ -96,9 +100,9 @@ def _validate_advanced(key: str, value) -> str | None:
                 return "請輸入主機和有效的 UDP 連接埠"
         return None
     if key in ("mic_seg_duration", "file_seg_duration"):
-        return None if _number(value, 0.01, 86400) else "請填正數秒數"
+        return None if _number(value, MIN_SEGMENT_DURATION_SECONDS, MAX_TASK_AUDIO_SECONDS) else "分段須為 1–64 秒"
     if key in ("mic_seg_overlap", "file_seg_overlap"):
-        return None if _number(value, 0, 86400) else "請填非負秒數"
+        return None if _number(value, 0, MAX_SEGMENT_OVERLAP_SECONDS) else "重疊須為 0–8 秒"
     if key in ("hot_thresh", "hot_similar"):
         return None if _number(value, 0, 1) else "請填 0–1 的數值"
     if key == "audio_name_len":
@@ -114,7 +118,7 @@ def _validate_advanced(key: str, value) -> str | None:
     return None
 
 
-def validate(overrides: object) -> dict:
+def validate(overrides: object, *, full_profile: bool = False) -> dict:
     if not isinstance(overrides, dict):
         raise SettingsError({"settings": "設定必須是 JSON 物件"})
     errors = {}
@@ -184,9 +188,16 @@ def validate(overrides: object) -> dict:
                 errors[key] = error
     for prefix in ("mic", "file"):
         length, overlap = f"{prefix}_seg_duration", f"{prefix}_seg_overlap"
-        if length in normalized and overlap in normalized and not (errors.get(length) or errors.get(overlap)):
-            if normalized[overlap] >= normalized[length]:
-                errors[overlap] = "重疊秒數須小於分段秒數"
+        if (not full_profile and not (length in normalized and overlap in normalized)) or length in errors or overlap in errors:
+            continue
+        duration = normalized.get(length, DEFAULTS[length])
+        seconds_overlap = normalized.get(overlap, DEFAULTS[overlap])
+        if seconds_overlap >= duration:
+            errors[overlap] = "重疊秒數須小於分段秒數"
+        elif duration + seconds_overlap > MAX_TASK_AUDIO_SECONDS:
+            errors[length] = "分段及重疊合計不得超過 64 秒"
+        elif not (is_segment_sample_aligned(duration) and is_segment_sample_aligned(duration + seconds_overlap)):
+            errors[length] = "分段和重疊須對齊 16 kHz 音訊取樣點，可使用小數三位以內的秒數"
     if errors:
         raise SettingsError(errors)
     return normalized
@@ -284,6 +295,7 @@ def save_profile_changes(changes: dict, path: Path) -> dict:
 
 
 def _write_overrides(normalized: dict, path: Path) -> None:
+    validate(normalized, full_profile=True)
     try:
         contents = json.dumps({"version": VERSION, "overrides": normalized},
                               ensure_ascii=False, indent=2, allow_nan=False) + "\n"
@@ -409,7 +421,7 @@ def import_legacy_profile(old_root: Path, path: Path | None = None) -> dict:
 
 
 def apply_overrides(config, path: Path | None = None) -> dict:
-    overrides = load_overrides(path)
+    overrides = validate(load_overrides(path), full_profile=True)
     for key, value in overrides.items():
         setattr(config, key, copy.deepcopy(value))
     return overrides
