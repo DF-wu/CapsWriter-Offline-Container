@@ -1,6 +1,4 @@
 import os
-from collections.abc import Iterable
-from pathlib import Path
 
 # 版本信息
 __version__ = '2.6'
@@ -33,6 +31,7 @@ class ClientConfig:
     ]
 
     threshold    = 0.3          # 快捷键触发阈值（秒）
+    input_device = None
 
     paste        = False        # 是否以写入剪切板然后模拟 Ctrl-V 粘贴的方式输出结果
     restore_clip = True         # 模拟粘贴后是否恢复剪贴板
@@ -130,9 +129,3 @@ r"""
   {'key': 'f12', 'type': 'keyboard', 'suppress': True, 'hold_mode': True, 'enabled': True}, 
   {'key': 'x2', 'type': 'mouse', 'suppress': True, 'hold_mode': True, 'enabled': True}, 
 """
-
-
-
-# Fork：套用升级时不会被覆写的 user/config_client.py（见 docs/zh-TW/user-config.md）
-from user_config import apply_overlay as _apply_user_overlay
-_apply_user_overlay(globals(), 'config_client.py')

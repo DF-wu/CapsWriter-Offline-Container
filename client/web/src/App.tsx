@@ -1,6 +1,9 @@
 import { type ChangeEvent, type DragEvent, useEffect, useRef, useState } from "react";
 import {
   Activity,
+  ChartNoAxesCombined,
+  List,
+  SlidersHorizontal,
   AlertTriangle,
   CheckCircle2,
   Copy,
@@ -46,9 +49,23 @@ import {
 import { loadVoices, speakText } from "./lib/speech";
 import type { ApiSettings, HealthResponse, ReadinessResponse, ResponseFormat, TranscriptRecord, TranscriptionResult } from "./types";
 
+import { Metrics, OperationsLog, OperationsNotice, useOperations } from "./Operations";
 import ServerSettings, { type ServerSettingsHandle } from "./ServerSettings";
 
 type StatusKind = "idle" | "working" | "ok" | "degraded" | "error";
+const PAGES = [
+  { id: "overview", name: "總覽", icon: ChartNoAxesCombined },
+  { id: "test", name: "測試", icon: Mic },
+  { id: "logs", name: "日誌", icon: List },
+  { id: "settings", name: "設定", icon: SlidersHorizontal },
+] as const;
+type Page = typeof PAGES[number]["id"];
+
+function currentPage(): Page {
+  const hash = window.location.hash.slice(1);
+  return PAGES.find((page) => page.id === hash)?.id ?? "overview";
+}
+
 type SpeechState = "idle" | "speaking" | "paused";
 type RecordingState = "idle" | "starting" | "recording" | "stopping";
 
@@ -112,11 +129,18 @@ function makeRecord(
 }
 
 export default function App() {
+  const [page, setPage] = useState<Page>(currentPage);
+  const [refreshId, setRefreshId] = useState(0);
+  const connectionRef = useRef<HTMLDialogElement>(null);
+  const connectionButtonRef = useRef<HTMLButtonElement>(null);
   const [settings, setSettings] = useState<ApiSettings>(() => loadSettings());
   const [statusKind, setStatusKind] = useState<StatusKind>("idle");
   const [statusText, setStatusText] = useState("未連線");
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [readiness, setReadiness] = useState<ReadinessResponse | null>(null);
+  const [connectionOpen, setConnectionOpen] = useState(false);
+  const { data: operations, readiness: polledReadiness, error: operationsError } =
+    useOperations(settings, connectionOpen ? "" : page, refreshId);
   const [models, setModels] = useState<string[]>([]);
   const [currentAudio, setCurrentAudio] = useState<BrowserAudio | null>(null);
   const [transcript, setTranscript] = useState<TranscriptionResult | null>(null);
@@ -151,6 +175,24 @@ export default function App() {
   const serverSettingsRef = useRef<ServerSettingsHandle>(null);
 
   useEffect(() => saveSettings(settings), [settings]);
+  useEffect(() => {
+    const update = () => setPage(currentPage());
+    window.addEventListener("hashchange", update);
+    return () => window.removeEventListener("hashchange", update);
+  }, []);
+
+  function navigate(next: Page) {
+    setPage(next);
+    if (window.location.hash !== "#" + next) window.history.replaceState(null, "", "#" + next);
+  }
+
+  function openConnection() {
+    const dialog = connectionRef.current;
+    if (dialog && !dialog.open) {
+      dialog.showModal();
+      setConnectionOpen(true);
+    }
+  }
 
   useEffect(() => {
     currentAudioRef.current = currentAudio;
@@ -203,9 +245,16 @@ export default function App() {
   };
 
   const updateConnectionSetting = (key: "baseUrl" | "apiKey", value: string) => {
-    if (settings[key] === value || serverSettingsRef.current?.confirmEndpointChange() !== false) {
-      updateSettings(key, value);
-    }
+    if (settings[key] === value || serverSettingsRef.current?.confirmEndpointChange() === false) return;
+    diagnosticAbortRef.current?.abort();
+    diagnosticRunRef.current += 1;
+    setHealth(null);
+    setReadiness(null);
+    setModels([]);
+    setStatusKind("idle");
+    setStatusText("連線已更新");
+    setSettings((current) => key === "baseUrl" ? { ...current, baseUrl: value, apiKey: "" }
+      : { ...current, apiKey: value });
   };
 
   const setAudio = (audio: BrowserAudio | null) => {
@@ -428,7 +477,7 @@ export default function App() {
       setStatusText("請選擇音訊檔");
       return;
     }
-    const uploadLimit = readinessUploadLimit(readiness);
+    const uploadLimit = readinessUploadLimit(polledReadiness ?? readiness);
     if (uploadLimit && file.size > uploadLimit.maxBytes) {
       setStatusKind("error");
       setStatusText(uploadLimitMessage(uploadLimit.maxMb));
@@ -478,7 +527,7 @@ export default function App() {
       setStatusText("未載入音訊");
       return;
     }
-    const uploadLimit = readinessUploadLimit(readiness);
+    const uploadLimit = readinessUploadLimit(polledReadiness ?? readiness);
     if (uploadLimit && currentAudio.blob.size > uploadLimit.maxBytes) {
       setStatusKind("error");
       setStatusText(uploadLimitMessage(uploadLimit.maxMb));
@@ -620,27 +669,35 @@ export default function App() {
     setSpeechState("idle");
   };
 
+  const displayReadiness = polledReadiness ?? readiness;
+  const displayHealth = health ?? displayReadiness;
+  const unauthorized = /^HTTP (401|403)/.test(operationsError);
+  const serviceKind = unauthorized || displayReadiness?.status === "degraded" ? "degraded"
+    : displayReadiness?.status === "ok" ? "ok" : statusKind === "working" ? "working" : "idle";
+  const serviceStatus = unauthorized ? "需要金鑰" : displayReadiness?.status === "ok" ? "就緒"
+    : displayReadiness ? "部分可用" : "未連線";
+  const canRecord = typeof navigator.mediaDevices?.getUserMedia === "function" && typeof MediaRecorder !== "undefined";
+
   return (
     <div className="app-shell">
       <header className="topbar">
-        <div>
-          <p className="eyebrow">CapsWriter Offline</p>
-          <h1>Web Console</h1>
+        <a className="brand" href="#overview" onClick={(event) => { event.preventDefault(); navigate("overview"); }}>
+          <Activity size={22} aria-hidden="true" />
+          <span>CapsWriter <b>Server</b></span>
+        </a>
+        <div className={`status-pill ${serviceKind}`}>
+          {iconStatus(serviceKind)}<span>{serviceStatus}</span>
         </div>
-        <div className={`status-pill ${statusKind}`} aria-live="polite">
-          {iconStatus(statusKind)}
-          <span>{statusText}</span>
-        </div>
+        <button ref={connectionButtonRef} type="button" className="connection-toggle" onClick={openConnection}>
+          <Settings2 size={18} aria-hidden="true" /> 連線
+        </button>
       </header>
-
-      <main className="workspace">
-        <div className="workspace-column setup-column">
-          <section className="panel controls-panel" aria-labelledby="connection-title">
-          <div className="panel-heading">
-            <Settings2 size={20} aria-hidden="true" />
-            <h2 id="connection-title">連線</h2>
-          </div>
-
+      <dialog ref={connectionRef} className="connection-dialog" aria-labelledby="connection-title"
+        onClose={() => { setConnectionOpen(false); connectionButtonRef.current?.focus(); }}>
+        <div className="panel-heading split">
+          <h2 id="connection-title">連線</h2>
+          <button type="button" onClick={() => connectionRef.current?.close()}>關閉</button>
+        </div>
           <p className="settings-help">首次使用：填入 Server 的位址與金鑰，再按「檢查服務」。Server 在其他主機時，請使用這台電腦連得到的主機名稱或 IP；localhost 指的是目前這台電腦。</p>
           <label className="field">
             <span>API root</span>
@@ -662,102 +719,107 @@ export default function App() {
               maxLength={WEB_SETTING_LIMITS.apiKey}
             />
           </label>
-          <p className="settings-help">API key 僅供目前頁面使用，不會儲存在瀏覽器。以下模型、語言與格式只影響本次網頁轉錄。</p>
-          <div className="field-row">
-            <label className="field">
-              <span>格式</span>
-              <select
-                value={settings.responseFormat}
-                onChange={(event) => updateSettings("responseFormat", event.target.value as ResponseFormat)}
-              >
-                <option value="verbose_json">verbose_json</option>
-                <option value="json">json</option>
-                <option value="text">text</option>
-                <option value="srt">srt</option>
-                <option value="vtt">vtt</option>
-              </select>
-            </label>
-            <label className="field">
-              <span>語言</span>
-              <input
-                value={settings.language}
-                onChange={(event) => updateSettings("language", event.target.value)}
-                placeholder="auto"
-                maxLength={WEB_SETTING_LIMITS.language}
-              />
-            </label>
-          </div>
-          <label className="field">
-            <span>模型</span>
-            <input
-              value={settings.model}
-              onChange={(event) => updateSettings("model", event.target.value)}
-              placeholder="whisper-1"
-              maxLength={WEB_SETTING_LIMITS.model}
-            />
-          </label>
-          <label className="field">
-            <span>Prompt</span>
-            <textarea
-              value={settings.prompt}
-              onChange={(event) => updateSettings("prompt", event.target.value)}
-              rows={3}
-              maxLength={WEB_SETTING_LIMITS.prompt}
-            />
-          </label>
-          <button className="secondary-action" type="button" onClick={checkServer}>
+          <p className="settings-help">API key 僅供目前頁面使用，不會儲存在瀏覽器。</p>
+          <button className="secondary-action" type="button" onClick={() => { void checkServer(); setRefreshId((value) => value + 1); }}>
             <RefreshCw size={18} aria-hidden="true" />
             檢查服務
           </button>
 
+        {connectionOpen && <p className="settings-help" aria-live="polite">{statusText}</p>}
+      </dialog>
+
+      <div className="operator-layout">
+        <aside className="sidebar">
+          <nav aria-label="主選單">
+            {PAGES.map(({ id, name, icon: Icon }) => <button type="button" key={id}
+              onClick={() => navigate(id)} aria-current={page === id ? "page" : undefined}>
+              <Icon size={18} aria-hidden="true" /><span>{name}</span>
+            </button>)}
+          </nav>
+          <div className="quick-actions">
+            <button type="button" disabled={!canRecord || recordingState !== "idle" || isTranscribing}
+              onClick={() => { navigate("test"); void startRecording(); }}><Mic size={16} aria-hidden="true" /> 快速錄音</button>
+            <button type="button" disabled={recordingState !== "idle" || isTranscribing}
+              onClick={() => { navigate("test"); fileInputRef.current?.click(); }}><Upload size={16} aria-hidden="true" /> 上傳音訊</button>
+          </div>
+        </aside>
+        <main className="workspace">
+          <section className="operator-page" hidden={page !== "overview"}>
+            <div className="page-heading">
+              <h1>總覽</h1>
+              <button type="button" onClick={() => { void checkServer(); setRefreshId((value) => value + 1); }}>
+                <RefreshCw size={16} aria-hidden="true" /> 更新狀態
+              </button>
+            </div>
+            <section className="panel" aria-labelledby="readiness-title">
+              <div className="panel-heading"><h2 id="readiness-title">服務狀態</h2></div>
           <dl className="server-meta">
             <div>
-              <dt>Health</dt>
-              <dd>{health ? health.status : "-"}</dd>
+              <dt>HTTP 服務</dt>
+              <dd>{displayHealth?.status ?? "—"}</dd>
             </div>
             <div>
-              <dt>Ready</dt>
-              <dd className={`meta-state ${readiness?.status === "ok" ? "ok" : readiness ? "degraded" : ""}`}>
-                {readiness ? readiness.status : "-"}
+              <dt>就緒</dt>
+              <dd className={`meta-state ${displayReadiness?.status === "ok" ? "ok" : displayReadiness ? "degraded" : ""}`}>
+                {displayReadiness ? displayReadiness.status : "-"}
               </dd>
             </div>
             <div>
-              <dt>Router</dt>
-              <dd className={readinessClass(readiness?.checks?.task_router_bound)}>
-                {readinessValue(readiness?.checks?.task_router_bound)}
+              <dt>任務路由</dt>
+              <dd className={readinessClass(displayReadiness?.checks?.task_router_bound)}>
+                {readinessValue(displayReadiness?.checks?.task_router_bound)}
               </dd>
             </div>
             <div>
               <dt>FFmpeg</dt>
-              <dd className={readinessClass(readiness?.checks?.ffmpeg_available)}>
-                {readinessValue(readiness?.checks?.ffmpeg_available)}
+              <dd className={readinessClass(displayReadiness?.checks?.ffmpeg_available)}>
+                {readinessValue(displayReadiness?.checks?.ffmpeg_available)}
               </dd>
             </div>
             <div>
-              <dt>Server model</dt>
-              <dd>{health ? health.model : "-"}</dd>
+              <dt>辨識模型</dt>
+              <dd>{displayHealth?.model ?? "—"}</dd>
             </div>
             <div>
-              <dt>Models</dt>
+              <dt>API 模型</dt>
               <dd>{models.length ? models.join(", ") : "-"}</dd>
             </div>
             <div>
-              <dt>Auth</dt>
-              <dd>{readiness?.config ? (readiness.config.auth_enabled ? "enabled" : "off") : "-"}</dd>
+              <dt>驗證</dt>
+              <dd>{displayReadiness?.config ? (displayReadiness.config.auth_enabled ? "已啟用" : "未啟用") : "-"}</dd>
             </div>
             <div>
-              <dt>Limits</dt>
+              <dt>上限</dt>
               <dd>
-                {readiness?.config
-                  ? `${readiness.config.max_upload_mb} MB / ${readiness.config.max_concurrent_requests} slots`
+                {displayReadiness?.config
+                  ? `${displayReadiness.config.max_upload_mb} MB / ${displayReadiness.config.max_concurrent_requests} slots`
                   : "-"}
               </dd>
             </div>
+            <div><dt>辨識子行程</dt><dd className={readinessClass(displayReadiness?.checks?.recognizer_process_alive)}>
+              {readinessValue(displayReadiness?.checks?.recognizer_process_alive)}</dd></div>
+            <div><dt>版本</dt><dd>{displayHealth?.fork_version ?? displayHealth?.version ?? "—"}</dd></div>
+            <div><dt>任務逾時</dt><dd>{displayReadiness?.config ? displayReadiness.config.task_timeout + " 秒" : "—"}</dd></div>
+            <div><dt>運作時間</dt><dd>{operations ? formatDuration(operations.uptime_seconds) : "—"}</dd></div>
+            <div><dt>WebSocket 連線</dt><dd>{operations?.websocket_connections ?? "—"}
+              {displayReadiness?.config?.max_websocket_connections ? " / " + displayReadiness.config.max_websocket_connections : ""}</dd></div>
           </dl>
+              {displayReadiness?.checks?.ffmpeg_available === false && <p className="settings-help">FFmpeg 缺失。請安裝 FFmpeg 或使用標準 Server 映像。</p>}
+              {displayReadiness?.checks?.recognizer_process_alive === false && <p className="settings-help">辨識子行程未就緒。若持續無法辨識，請查看日誌。</p>}
+              {!connectionOpen && page === "overview" && statusKind === "error" && <p className="settings-help">{statusText}</p>}
+            </section>
+            {operations && <Metrics data={operations} />}
+            {(!operations || operationsError) && <OperationsNotice error={operationsError} openConnection={openConnection} />}
           </section>
-        </div>
 
-        <div className="workspace-column transcription-column">
+          <section className="operator-page" hidden={page !== "test"}>
+            <div className="page-heading">
+              <h1>測試</h1>
+              {!connectionOpen && page === "test" &&
+                <span className={`test-status ${statusKind}`} aria-live="polite">{iconStatus(statusKind)}{statusText}</span>}
+            </div>
+            <div className="test-layout">
+              <div className="workspace-column">
           <section className="panel input-panel" aria-labelledby="audio-title">
           <div className="panel-heading">
             <FileAudio size={20} aria-hidden="true" />
@@ -770,7 +832,7 @@ export default function App() {
               type="button"
               onClick={recordingState === "recording" ? stopRecording : startRecording}
               disabled={
-                isTranscribing ||
+                !canRecord || isTranscribing ||
                 recordingState === "starting" ||
                 recordingState === "stopping"
               }
@@ -793,6 +855,7 @@ export default function App() {
             </span>
           </div>
 
+          {!canRecord && <p className="settings-help">錄音需要支援麥克風的瀏覽器，以及 HTTPS 或 localhost。</p>}
           <button
             type="button"
             className={`drop-zone ${isDragging ? "dragging" : ""}`}
@@ -837,6 +900,51 @@ export default function App() {
             </div>
           ) : null}
 
+          <details className="test-parameters" open={page === "test" ? undefined : false}>
+            <summary>轉錄參數</summary>
+          <div className="field-row">
+            <label className="field">
+              <span>格式</span>
+              <select
+                value={settings.responseFormat}
+                onChange={(event) => updateSettings("responseFormat", event.target.value as ResponseFormat)}
+              >
+                <option value="verbose_json">verbose_json</option>
+                <option value="json">json</option>
+                <option value="text">text</option>
+                <option value="srt">srt</option>
+                <option value="vtt">vtt</option>
+              </select>
+            </label>
+            <label className="field">
+              <span>語言</span>
+              <input
+                value={settings.language}
+                onChange={(event) => updateSettings("language", event.target.value)}
+                placeholder="auto"
+                maxLength={WEB_SETTING_LIMITS.language}
+              />
+            </label>
+          </div>
+          <label className="field">
+            <span>模型</span>
+            <input
+              value={settings.model}
+              onChange={(event) => updateSettings("model", event.target.value)}
+              placeholder="whisper-1"
+              maxLength={WEB_SETTING_LIMITS.model}
+            />
+          </label>
+          <label className="field">
+            <span>Prompt</span>
+            <textarea
+              value={settings.prompt}
+              onChange={(event) => updateSettings("prompt", event.target.value)}
+              rows={3}
+              maxLength={WEB_SETTING_LIMITS.prompt}
+            />
+          </label>
+          </details>
           <div className="action-row">
             <button
               className="primary-action"
@@ -859,6 +967,8 @@ export default function App() {
           </div>
           </section>
 
+              </div>
+              <div className="workspace-column">
           <section className="panel transcript-panel" aria-labelledby="transcript-title">
           <div className="panel-heading split">
             <div className="heading-inline">
@@ -885,6 +995,7 @@ export default function App() {
           </div>
           <textarea
             className="transcript-output"
+            placeholder="錄音或上傳音訊後，轉錄結果會顯示在這裡。"
             aria-label="轉錄內容"
             value={editorText ?? ""}
             onChange={(event) => {
@@ -895,18 +1006,57 @@ export default function App() {
             rows={12}
           />
           <div className="result-meta">
-            <span>{transcript?.format ?? (editorText === null ? "no result" : "text")}</span>
-            <span>{editorText?.length ?? 0} chars</span>
+            <span>{transcript?.format ?? (editorText === null ? "尚無結果" : "text")}</span>
+            <span>{editorText?.length ?? 0} 字</span>
           </div>
           </section>
-        </div>
-
-        <div className="workspace-column support-column">
-          <section className="panel tts-panel" aria-labelledby="tts-title">
-          <div className="panel-heading">
-            <Volume2 size={20} aria-hidden="true" />
-            <h2 id="tts-title">TTS</h2>
+            <section className="panel history-panel" aria-labelledby="history-title">
+          <div className="panel-heading split">
+            <div className="heading-inline">
+              <Download size={20} aria-hidden="true" />
+              <h2 id="history-title">歷史</h2>
+            </div>
+            <button
+              type="button"
+              onClick={clearAllHistory}
+              disabled={history.length === 0}
+              title="清除全部歷史"
+              aria-label="清除全部歷史"
+            >
+              <Trash2 size={18} aria-hidden="true" />
+            </button>
           </div>
+          <div className="history-list">
+            {history.length === 0 ? (
+              <p className="empty">尚無轉錄紀錄</p>
+            ) : (
+              history.map((record) => (
+                <article className="history-item" key={record.id}>
+                  <button type="button" onClick={() => useHistoryRecord(record)}>
+                    <span>{record.sourceName}</span>
+                    <small>{new Date(record.createdAt).toLocaleString()}</small>
+                  </button>
+                  <button
+                    type="button"
+                    title="下載"
+                    aria-label={`下載 ${record.sourceName}`}
+                    onClick={() => {
+                      saveHistory(history);
+                      downloadText(
+                        `capswriter-${record.id}.${extensionForFormat(record.format)}`,
+                        typeof record.raw === "string" ? record.raw : JSON.stringify(record.raw, null, 2),
+                      );
+                    }}
+                  >
+                    <Download size={16} aria-hidden="true" />
+                  </button>
+                </article>
+              ))
+            )}
+          </div>
+          </section>
+          <details className="panel tts-panel">
+          <summary><Volume2 size={18} aria-hidden="true" /> 語音合成（瀏覽器）</summary>
           <label className="field">
             <span>文字</span>
             <textarea
@@ -918,7 +1068,7 @@ export default function App() {
           <label className="field">
             <span>聲音</span>
             <select value={voiceURI} onChange={(event) => setVoiceURI(event.target.value)}>
-              {voices.length === 0 ? <option value="">no voices</option> : null}
+              {voices.length === 0 ? <option value="">沒有可用的語音</option> : null}
               {voices.map((voice) => (
                 <option key={voice.voiceURI} value={voice.voiceURI}>
                   {voice.name} ({voice.lang})
@@ -979,56 +1129,23 @@ export default function App() {
               停止
             </button>
           </div>
+          </details>
+
+              </div>
+            </div>
           </section>
 
-          <section className="panel history-panel" aria-labelledby="history-title">
-          <div className="panel-heading split">
-            <div className="heading-inline">
-              <Download size={20} aria-hidden="true" />
-              <h2 id="history-title">歷史</h2>
-            </div>
-            <button
-              type="button"
-              onClick={clearAllHistory}
-              disabled={history.length === 0}
-              title="清除全部歷史"
-              aria-label="清除全部歷史"
-            >
-              <Trash2 size={18} aria-hidden="true" />
-            </button>
-          </div>
-          <div className="history-list">
-            {history.length === 0 ? (
-              <p className="empty">No records</p>
-            ) : (
-              history.map((record) => (
-                <article className="history-item" key={record.id}>
-                  <button type="button" onClick={() => useHistoryRecord(record)}>
-                    <span>{record.sourceName}</span>
-                    <small>{new Date(record.createdAt).toLocaleString()}</small>
-                  </button>
-                  <button
-                    type="button"
-                    title="下載"
-                    aria-label={`下載 ${record.sourceName}`}
-                    onClick={() => {
-                      saveHistory(history);
-                      downloadText(
-                        `capswriter-${record.id}.${extensionForFormat(record.format)}`,
-                        typeof record.raw === "string" ? record.raw : JSON.stringify(record.raw, null, 2),
-                      );
-                    }}
-                  >
-                    <Download size={16} aria-hidden="true" />
-                  </button>
-                </article>
-              ))
-            )}
-          </div>
+          <section className="operator-page" hidden={page !== "logs"}>
+            <div className="page-heading"><h1>日誌</h1></div>
+            {operations && <OperationsLog key={settings.baseUrl} events={operations.events} />}
+            {(!operations || operationsError) && <OperationsNotice error={operationsError} openConnection={openConnection} />}
           </section>
-        </div>
-        <ServerSettings ref={serverSettingsRef} settings={settings} />
-      </main>
+          <section className="operator-page" hidden={page !== "settings"}>
+            <div className="page-heading"><h1>設定</h1></div>
+            <ServerSettings ref={serverSettingsRef} settings={settings} />
+          </section>
+        </main>
+      </div>
     </div>
   );
 }

@@ -44,6 +44,19 @@ const serverSettingsSnapshot = (savedValue: number | null = null) => ({
   }],
 });
 
+function renderPage(page: "test" | "overview" | "settings" = "test") {
+  window.history.replaceState(null, "", "#" + page);
+  return render(<App />);
+}
+
+function openConnection() {
+  fireEvent.click(screen.getByRole("button", { name: "連線" }));
+}
+
+function closeConnection() {
+  fireEvent.click(screen.getByRole("button", { name: "關閉" }));
+}
+
 const jsonResponse = (body: unknown) => new Response(JSON.stringify(body), {
   headers: { "Content-Type": "application/json" },
 });
@@ -71,25 +84,28 @@ describe("App", () => {
     vi.unstubAllGlobals();
   });
 
-  it("renders the primary workbench regions", () => {
-    const { container } = render(<App />);
-
-    expect(screen.getByRole("heading", { name: "Web Console" })).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "連線" })).toBeTruthy();
+  it("renders the operator sections and preserves a test draft during navigation", () => {
+    renderPage("overview");
+    expect(screen.getByRole("heading", { name: "總覽" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "服務狀態" })).toBeTruthy();
+    openConnection();
+    expect(screen.getByRole("dialog", { name: "連線" })).toBeTruthy();
+    closeConnection();
+    fireEvent.click(screen.getByRole("button", { name: "測試" }));
     expect(screen.getByRole("heading", { name: "音訊" })).toBeTruthy();
     expect(screen.getByRole("heading", { name: "轉錄" })).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "TTS" })).toBeTruthy();
     expect(screen.getByRole("heading", { name: "歷史" })).toBeTruthy();
-    expect(screen.getByRole("textbox", { name: "轉錄內容" })).toBeTruthy();
-    expect(
-      Array.from(container.querySelectorAll(".workspace-column"), (column) =>
-        Array.from(column.querySelectorAll("h2"), (heading) => heading.textContent),
-      ),
-    ).toEqual([["連線"], ["音訊", "轉錄"], ["TTS", "歷史"]]);
+    const draft = screen.getByRole("textbox", { name: "轉錄內容" });
+    fireEvent.change(draft, { target: { value: "原始草稿" } });
+    fireEvent.click(screen.getByRole("button", { name: "設定" }));
+    expect(screen.getByRole("region", { name: "Server 共用設定" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "測試" }));
+    expect((draft as HTMLTextAreaElement).value).toBe("原始草稿");
   });
 
   it("renders settings controls with bounded input lengths", () => {
-    render(<App />);
+    renderPage();
+    openConnection();
 
     expect((screen.getByLabelText("API root") as HTMLInputElement).maxLength).toBe(WEB_SETTING_LIMITS.baseUrl);
     expect((screen.getByLabelText("API key") as HTMLInputElement).maxLength).toBe(WEB_SETTING_LIMITS.apiKey);
@@ -104,10 +120,11 @@ describe("App", () => {
   ])("guards dirty Server settings when changing %s", async (label, original, replacement) => {
     vi.stubGlobal("fetch", vi.fn(async () => jsonResponse(serverSettingsSnapshot())));
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
-    render(<App />);
+    renderPage("settings");
     await userEvent.click(screen.getByRole("button", { name: "讀取 Server 設定" }));
     fireEvent.change(screen.getByLabelText("檔案上限 (MB)"), { target: { value: "200" } });
 
+    openConnection();
     fireEvent.change(screen.getByLabelText(label), { target: { value: replacement } });
 
     expect(confirm).toHaveBeenCalledWith("切換連線將捨棄尚未儲存的 Server 設定，是否繼續？");
@@ -125,10 +142,11 @@ describe("App", () => {
   it("resets a clean Server snapshot without confirmation when the endpoint changes", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => jsonResponse(serverSettingsSnapshot())));
     const confirm = vi.spyOn(window, "confirm");
-    render(<App />);
+    renderPage("settings");
     await userEvent.click(screen.getByRole("button", { name: "讀取 Server 設定" }));
     expect(screen.getByLabelText("檔案上限 (MB)")).toBeTruthy();
 
+    openConnection();
     fireEvent.change(screen.getByLabelText("API root"), { target: { value: "http://other:6017" } });
 
     expect(await screen.findByText("連線已切換，請重新讀取 Server 設定。")).toBeTruthy();
@@ -142,11 +160,12 @@ describe("App", () => {
       init?.method === "PATCH" ? write.promise : Promise.resolve(jsonResponse(serverSettingsSnapshot())));
     vi.stubGlobal("fetch", fetchMock);
     vi.spyOn(window, "confirm").mockReturnValue(true);
-    render(<App />);
+    renderPage("settings");
     await userEvent.click(screen.getByRole("button", { name: "讀取 Server 設定" }));
     fireEvent.change(screen.getByLabelText("檔案上限 (MB)"), { target: { value: "200" } });
     await userEvent.click(screen.getByRole("button", { name: "儲存 Server 設定" }));
 
+    openConnection();
     fireEvent.change(screen.getByLabelText("API root"), { target: { value: "http://other:6017" } });
     expect(fetchMock.mock.calls[1]?.[0]).toBe("http://localhost:6017/v1/settings");
     expect(fetchMock.mock.calls[1]?.[1]?.signal?.aborted).toBe(false);
@@ -163,11 +182,12 @@ describe("App", () => {
       init?.method === "PATCH" ? write.promise : Promise.resolve(jsonResponse(serverSettingsSnapshot())));
     vi.stubGlobal("fetch", fetchMock);
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
-    render(<App />);
+    renderPage("settings");
     await userEvent.click(screen.getByRole("button", { name: "讀取 Server 設定" }));
     fireEvent.change(screen.getByLabelText("檔案上限 (MB)"), { target: { value: "200" } });
     await userEvent.click(screen.getByRole("button", { name: "儲存 Server 設定" }));
 
+    openConnection();
     fireEvent.change(screen.getByLabelText("API root"), { target: { value: "http://other:6017" } });
     expect(confirm).toHaveBeenCalledOnce();
     expect((screen.getByLabelText("API root") as HTMLInputElement).value).toBe("http://localhost:6017");
@@ -191,12 +211,15 @@ describe("App", () => {
       init?.method === "PATCH" ? write.promise : Promise.resolve(jsonResponse(serverSettingsSnapshot())));
     vi.stubGlobal("fetch", fetchMock);
     vi.spyOn(window, "confirm").mockReturnValue(true);
-    render(<App />);
+    renderPage("settings");
+    openConnection();
     fireEvent.change(screen.getByLabelText("API key"), { target: { value: "original-key" } });
+    closeConnection();
     await userEvent.click(screen.getByRole("button", { name: "讀取 Server 設定" }));
     fireEvent.change(screen.getByLabelText("檔案上限 (MB)"), { target: { value: "200" } });
     await userEvent.click(screen.getByRole("button", { name: "儲存 Server 設定" }));
 
+    openConnection();
     fireEvent.change(screen.getByLabelText("API key"), { target: { value: "replacement-key" } });
     expect(fetchMock.mock.calls[1]?.[1]).toMatchObject({ headers: { Authorization: "Bearer original-key" } });
 
@@ -224,7 +247,7 @@ describe("App", () => {
     ]);
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
     const user = userEvent.setup();
-    render(<App />);
+    renderPage();
     const clear = screen.getByRole("button", { name: "清除全部歷史" });
 
     await user.click(clear);
@@ -238,13 +261,13 @@ describe("App", () => {
     confirm.mockReturnValue(true);
     await user.click(clear);
 
-    expect(screen.getByText("No records")).toBeTruthy();
+    expect(screen.getByText("尚無轉錄紀錄")).toBeTruthy();
     expect(loadHistory()).toEqual([]);
   });
 
   it("opens the audio file picker from the keyboard", async () => {
     const user = userEvent.setup();
-    const { container } = render(<App />);
+    const { container } = renderPage();
     const input = container.querySelector(".file-input");
     expect(input).toBeInstanceOf(HTMLInputElement);
     const click = vi.spyOn(input as HTMLInputElement, "click").mockImplementation(() => {});
@@ -258,7 +281,7 @@ describe("App", () => {
   it("loads a new audio file and clears the previous draft and its TXT download", async () => {
     const createObjectURL = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:meeting");
     vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
-    const { container } = render(<App />);
+    const { container } = renderPage();
     const input = container.querySelector(".file-input");
     expect(input).toBeInstanceOf(HTMLInputElement);
     const file = new File(["RIFF"], "meeting.wav", { type: "audio/wav" });
@@ -316,11 +339,13 @@ describe("App", () => {
         return new Response("not found", { status: 404 });
       }),
     );
-    const { container } = render(<App />);
+    const { container } = renderPage();
     const input = container.querySelector(".file-input");
     expect(input).toBeInstanceOf(HTMLInputElement);
 
+    openConnection();
     await userEvent.click(screen.getByRole("button", { name: "檢查服務" }));
+    closeConnection();
     expect(await screen.findByText("1 MB / 2 slots")).toBeTruthy();
 
     await userEvent.upload(
@@ -378,14 +403,16 @@ describe("App", () => {
     vi.stubGlobal("fetch", fetchMock);
     vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:oversized");
     vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
-    const { container } = render(<App />);
+    const { container } = renderPage();
     const input = container.querySelector(".file-input");
     expect(input).toBeInstanceOf(HTMLInputElement);
     const file = new File([new Uint8Array(1024 * 1024 + 1)], "oversized.wav", { type: "audio/wav" });
 
     await userEvent.upload(input as HTMLInputElement, file);
     expect(await screen.findByText("已載入 oversized.wav")).toBeTruthy();
+    openConnection();
     await userEvent.click(screen.getByRole("button", { name: "檢查服務" }));
+    closeConnection();
     expect(await screen.findByText("1 MB / 2 slots")).toBeTruthy();
 
     fetchMock.mockClear();
@@ -402,7 +429,7 @@ describe("App", () => {
       .mockReturnValueOnce("blob:meeting")
       .mockReturnValueOnce("blob:other");
     vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
-    const { container } = render(<App />);
+    const { container } = renderPage();
     const input = container.querySelector(".file-input");
     expect(input).toBeInstanceOf(HTMLInputElement);
 
@@ -439,7 +466,7 @@ describe("App", () => {
       .mockReturnValueOnce("blob:meeting")
       .mockReturnValueOnce("blob:other");
     vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
-    const { container } = render(<App />);
+    const { container } = renderPage();
     const input = container.querySelector(".file-input");
     expect(input).toBeInstanceOf(HTMLInputElement);
 
@@ -472,7 +499,7 @@ describe("App", () => {
   });
 
   it("keeps drag highlight while moving inside the upload target", () => {
-    render(<App />);
+    renderPage();
     const uploadTarget = screen.getByRole("button", { name: "選擇音訊檔" });
     const label = uploadTarget.querySelector("span");
     expect(label).toBeInstanceOf(HTMLSpanElement);
@@ -528,12 +555,13 @@ describe("App", () => {
       }),
     );
 
-    render(<App />);
+    renderPage("overview");
+    openConnection();
     await userEvent.click(screen.getByRole("button", { name: "檢查服務" }));
 
     expect(await screen.findByText("服務正常：mock_asr vdev")).toBeTruthy();
     expect(screen.getByText("100 MB / 2 slots")).toBeTruthy();
-    expect(screen.getByText("off")).toBeTruthy();
+    expect(screen.getByText("未啟用")).toBeTruthy();
   });
 
   it("keeps the console mounted when readiness is missing nested checks", async () => {
@@ -561,7 +589,8 @@ describe("App", () => {
       }),
     );
 
-    render(<App />);
+    renderPage("overview");
+    openConnection();
     await userEvent.click(screen.getByRole("button", { name: "檢查服務" }));
 
     expect(
@@ -569,10 +598,9 @@ describe("App", () => {
         "服務檢查部分失敗：Ready: HTTP 200: Invalid /ready response: checks must be an object",
       ),
     ).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "Web Console" })).toBeTruthy();
-    expect(screen.getAllByRole("region")).toHaveLength(6);
-    expect(screen.getByRole("region", { name: "Server 共用設定" })).toBeTruthy();
-    expect(screen.getByText("Router").parentElement?.textContent).toBe("Router-");
+    closeConnection();
+    expect(screen.getByRole("heading", { name: "總覽" })).toBeTruthy();
+    expect(screen.getByText("任務路由").parentElement?.textContent).toBe("任務路由-");
   });
 
   it("settles readiness diagnostics when rendered in React StrictMode", async () => {
@@ -617,11 +645,13 @@ describe("App", () => {
       }),
     );
 
+    window.history.replaceState(null, "", "#overview");
     render(
       <StrictMode>
         <App />
       </StrictMode>,
     );
+    openConnection();
     await userEvent.click(screen.getByRole("button", { name: "檢查服務" }));
 
     expect(await screen.findByText("服務正常：mock_asr vdev")).toBeTruthy();
@@ -665,12 +695,13 @@ describe("App", () => {
       }),
     );
 
-    render(<App />);
+    renderPage("overview");
+    openConnection();
     await userEvent.click(screen.getByRole("button", { name: "檢查服務" }));
 
     expect(await screen.findByText("服務檢查部分失敗：Models: HTTP 401: Missing API key")).toBeTruthy();
     expect(screen.getByText("100 MB / 2 slots")).toBeTruthy();
-    expect(screen.getByText("enabled")).toBeTruthy();
+    expect(screen.getByText("已啟用")).toBeTruthy();
   });
 
   it("redacts a peer-reflected API key before rendering diagnostic errors", async () => {
@@ -689,8 +720,10 @@ describe("App", () => {
       ),
     );
 
-    render(<App />);
+    renderPage();
+    openConnection();
     await userEvent.type(screen.getByLabelText("API key"), apiKey);
+    openConnection();
     await userEvent.click(screen.getByRole("button", { name: "檢查服務" }));
 
     const status = await screen.findByText(/服務檢查部分失敗/);
@@ -718,10 +751,12 @@ describe("App", () => {
       }),
     );
 
-    render(<App />);
+    renderPage();
+    openConnection();
     await userEvent.click(screen.getByRole("button", { name: "檢查服務" }));
     expect(requests).toHaveLength(3);
 
+    openConnection();
     await userEvent.click(screen.getByRole("button", { name: "檢查服務" }));
     expect(requests).toHaveLength(6);
     expect(requests.slice(0, 3).every((request) => request.signal?.aborted)).toBe(true);
@@ -800,7 +835,7 @@ describe("App", () => {
     }
     vi.stubGlobal("MediaRecorder", MockRecorder);
 
-    const { unmount } = render(<App />);
+    const { unmount } = renderPage();
     await userEvent.click(screen.getByRole("button", { name: "錄音" }));
 
     expect(await screen.findByText("錄音中")).toBeTruthy();
@@ -845,7 +880,7 @@ describe("App", () => {
     }
     vi.stubGlobal("MediaRecorder", MockRecorder);
 
-    const { unmount } = render(<App />);
+    const { unmount } = renderPage();
     const record = screen.getByRole("button", { name: "錄音" });
     act(() => {
       record.dispatchEvent(new MouseEvent("click", { bubbles: true }));
@@ -915,7 +950,7 @@ describe("App", () => {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
 
-    const { container, unmount } = render(<App />);
+    const { container, unmount } = renderPage();
     const input = container.querySelector(".file-input");
     expect(input).toBeInstanceOf(HTMLInputElement);
     await userEvent.upload(
@@ -970,7 +1005,7 @@ describe("App", () => {
     }
     vi.stubGlobal("MediaRecorder", FailingRecorder);
 
-    render(<App />);
+    renderPage();
     await userEvent.click(screen.getByRole("button", { name: "錄音" }));
 
     expect(await screen.findByText("recorder unavailable")).toBeTruthy();
@@ -990,7 +1025,7 @@ describe("App", () => {
     };
     saveHistory([record]);
     const download = vi.spyOn(downloads, "downloadText").mockImplementation(() => {});
-    render(<App />);
+    renderPage();
     await userEvent.click(screen.getByRole("button", { name: /^take\.wav/ }));
     const editor = screen.getByRole("textbox", { name: "轉錄內容" });
     const original = { name: /下載原始/ };
@@ -1010,7 +1045,7 @@ describe("App", () => {
 
   it("downloads the full manually typed draft with no original file action", async () => {
     const download = vi.spyOn(downloads, "downloadText").mockImplementation(() => {});
-    render(<App />);
+    renderPage();
     await userEvent.type(screen.getByRole("textbox", { name: "轉錄內容" }), "hello 世界");
     await userEvent.click(screen.getByRole("button", { name: "下載編輯框文字（TXT）" }));
     expect(download).toHaveBeenLastCalledWith(expect.stringMatching(/\.txt$/), "hello 世界");
@@ -1026,7 +1061,7 @@ describe("App", () => {
       value: { writeText },
     });
 
-    const { container } = render(<App />);
+    const { container } = renderPage();
     const output = container.querySelector(".transcript-output");
     expect(output).toBeInstanceOf(HTMLTextAreaElement);
 

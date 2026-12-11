@@ -104,6 +104,7 @@ ALLOWED_UPSTREAM_DIVERGENCE = frozenset(
         "config_server.py",
         "LLM/__init__.py",
         "core/client/hotword/manager.py",
+        "core/client/llm/llm_role_config.py",
         "core/client/llm/llm_role_loader.py",
         "core/client/llm/llm_watcher.py",
         "core/ui/hotword_menu_handler.py",

@@ -44,9 +44,11 @@ class LLMFileWatcher(FileSystemEventHandler):
         self._get_roles = get_roles
         
         self.observer = Observer()
-        from config_client import BASE_DIR
+        from config_client import BASE_DIR, ClientConfig
+        from fork_client.settings import settings_path
         self.base_dir = Path(BASE_DIR)
         self.llm_dir = self.base_dir / 'LLM'
+        self.profile = settings_path() if hasattr(ClientConfig, "roles") else None
         # Fork：同时监控 user/LLM/（优先）与 LLM/
         from user_config import role_dirs
         self.llm_dirs = [d for d in role_dirs() if d.is_dir()] or [self.llm_dir]
@@ -65,6 +67,8 @@ class LLMFileWatcher(FileSystemEventHandler):
 
     def _is_llm_py_file(self, file_path: str) -> bool:
         """检查是否是 LLM 目录下的有效 .py 文件"""
+        if self.profile is not None:
+            return Path(file_path).absolute() == self.profile
         if not file_path.endswith(WatcherConstants.PY_EXTENSION):
             return False
         if WatcherConstants.CACHE_DIR in file_path:
@@ -206,11 +210,12 @@ class LLMFileWatcher(FileSystemEventHandler):
 
     def start(self):
         """启动监控"""
-        # 监控 LLM 目录
-        for llm_dir in self.llm_dirs:
-            self.observer.schedule(self, str(llm_dir), recursive=False)
-        # 同时也监控 Base 目录（为了 hot files），non-recursive
-        self.observer.schedule(self, str(self.base_dir), recursive=False)
+        if self.profile is not None:
+            self.observer.schedule(self, str(self.profile.parent), recursive=False)
+        else:
+            for llm_dir in self.llm_dirs:
+                self.observer.schedule(self, str(llm_dir), recursive=False)
+            self.observer.schedule(self, str(self.base_dir), recursive=False)
         
         self.observer.start()
         self._is_started = True

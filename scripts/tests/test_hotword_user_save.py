@@ -67,37 +67,16 @@ class HotwordUserSaveTests(unittest.TestCase):
         self.assertEqual(self.target.read_text(encoding='utf-8'), 'custom')
         self.assertEqual(self.shipped.read_text(encoding='utf-8'), 'default')
 
-    def open_editor(self, opener):
+    def test_tray_opens_hotword_editor_in_control_center(self):
         tree = ast.parse((ROOT / 'core/client/manager/tray_manager.py').read_text(encoding='utf-8'))
-        cls = next(node for node in tree.body if isinstance(node, ast.ClassDef) and
-                   any(getattr(child, 'name', '') == '_add_hotword' for child in node.body))
+        cls = next(node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == "TrayManager")
         method = next(node for node in cls.body if getattr(node, 'name', '') == '_add_hotword')
-        namespace = {'logger': logging.getLogger(__name__), '_open_with_default_app': opener}
+        namespace = {}
         exec(compile(ast.Module(body=[method], type_ignores=[]), 'tray_manager.py', 'exec'), namespace)
-        namespace['_add_hotword'](None)
-
-    def test_editor_opens_initialized_persistent_path(self):
-        opener = Mock()
-        self.open_editor(opener)
-        opener.assert_called_once_with(str(self.target))
-        self.assertEqual(self.target.read_text(encoding='utf-8'), 'default')
-        self.assertEqual(self.shipped.read_text(encoding='utf-8'), 'default')
-
-    def test_editor_preserves_existing_custom_content(self):
-        self.target.parent.mkdir()
-        self.target.write_text('custom')
-        opener = Mock()
-        self.open_editor(opener)
-        opener.assert_called_once_with(str(self.target))
-        self.assertEqual(self.target.read_text(encoding='utf-8'), 'custom')
-
-    def test_editor_does_not_launch_when_directory_is_blocked(self):
-        self.target.parent.write_text('blocked')
-        opener = Mock()
-        with self.assertLogs(level='WARNING'):
-            self.open_editor(opener)
-        opener.assert_not_called()
-        self.assertEqual(self.shipped.read_text(encoding='utf-8'), 'default')
+        manager = Mock()
+        namespace['_add_hotword'](manager)
+        manager._open_control_center.assert_called_once_with("輸出")
+        self.assertFalse(self.target.exists())
 
     def make_manager(self, files=None, use_user_files=True):
         ns = definitions('core/client/hotword/manager.py',

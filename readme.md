@@ -250,12 +250,8 @@ CAPSWRITER_WEB_API_BASE=http://127.0.0.1:6017 \
   docker compose --profile web up -d capswriter-web
 ```
 
-Open `http://127.0.0.1:8080`, confirm the API root `http://127.0.0.1:6017`, paste the
-key into the masked field, then record or drop a file and download text/json/srt/vtt.
-
-![Real Web Console: connection settings and server diagnostics (Health, Ready, Router, FFmpeg all ok) on the left, an uploaded zh.wav transcribed to 開放時間：早上九點至下午五點。 in the middle, TTS and history on the right](docs/assets/web-console.png)
-
-<sub>Real capture against a local Qwen3-ASR 1.7B (CPU) server transcribing a 5.6-second Chinese test clip.</sub>
+Open `http://127.0.0.1:8080`, confirm the API root `http://127.0.0.1:6017`, and enter the key.
+For the integrated console, client profile and ASR experiments in development, see the [v4 development record](docs/V4.md).
 
 Development mode for frontend work (Node.js 24):
 

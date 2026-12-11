@@ -1,6 +1,6 @@
 """Desktop dictation recovery scenarios. GUI cases run in the Xvfb lifecycle job."""
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from fork_client.transcripts import TranscriptHistory
 
@@ -56,8 +56,7 @@ class TranscriptPanelTest(unittest.TestCase):
         self.history.finish(first, "第一句整理結果", "無法確認原目標視窗")
         pending = self.history.begin("第二句原文")
         self.panel.refresh()
-        self.panel.picker.current(1)
-        self.panel.picker.event_generate("<<ComboboxSelected>>")
+        self.panel.picker.selection_set(str(first))
         self.window.update()
         self.assertEqual(self.panel.status.cget("text"), "無法確認原目標視窗")
         self.assertEqual(self.panel.original.get("1.0", "end-1c"), "第一句原文")
@@ -68,7 +67,8 @@ class TranscriptPanelTest(unittest.TestCase):
         self.copy.assert_called_once_with("第一句整理結果！")
         self.assertEqual(self.panel.notice.cget("text"), "已複製")
         self.assertEqual(self.history.snapshot()[1].result, "第一句整理結果")
-        self.panel.clear_button.invoke()
+        with patch("fork_client.transcript_window.messagebox.askyesno", return_value=True):
+            self.panel.clear_button.invoke()
         self.assertFalse(self.history.snapshot())
         self.assertEqual(self.panel.editor.get("1.0", "end-1c"), "")
         self.assertTrue(self.panel.copy_button.instate(["disabled"]))
@@ -95,7 +95,7 @@ class TranscriptPanelTest(unittest.TestCase):
         self.panel.copy_button.invoke()
         self.copy.assert_called_once_with("正在訂正的草稿")
         self.assertEqual(len(self.panel.entries), self.history.limit)
-        self.panel.picker.current(0)
+        self.panel.picker.selection_set(self.panel.picker.get_children()[0])
         self.panel.show_selected()
         self.panel.refresh()
         self.assertEqual(self.panel.entries, self.history.snapshot())

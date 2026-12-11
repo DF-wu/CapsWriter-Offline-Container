@@ -1,5 +1,6 @@
 # Single deployment file. Start: docker compose up -d
-# Web UI: docker compose --profile web up -d (enable HTTP API + key in .env).
+# Integrated Web UI: enable HTTP API + key in .env, then open :6017.
+# The optional web profile remains compatible with separately hosted frontends.
 # CPU-safe by default. Uncomment the matching hardware block below for GPU access.
 # Model/settings/storage/runtime options are in .env.example; no overlay files.
 services:

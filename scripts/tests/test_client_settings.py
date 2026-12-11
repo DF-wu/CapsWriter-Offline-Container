@@ -54,7 +54,7 @@ class ClientSettingsTest(unittest.TestCase):
     def test_rejects_corrupt_and_unknown_version_without_rewriting(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "settings.json"
-            for contents in ("{broken", json.dumps({"version": 2, "overrides": {}})):
+            for contents in ("{broken", json.dumps({"version": 99, "overrides": {}})):
                 path.write_text(contents, encoding="utf-8")
                 with self.assertRaises(SettingsError):
                     load_overrides(path)
@@ -66,7 +66,7 @@ class ClientSettingsTest(unittest.TestCase):
             {"threshold": float("nan")}, {"threshold": -0.1}, {"paste": 1},
             {"addr": "[axolotl]"}, {"addr": "[127.0.0.1]"},
             {"addr": "ws://axolotl:6016"}, {"addr": "axolotl/path"},
-            {"input_device": " "}, {"language": ""}, {"paste_apps": []},
+            {"input_device": " "}, {"language": ""}, {"paste_apps": ["valid.exe", 1]},
         ):
             with self.subTest(field=next(iter(overrides))):
                 with self.assertRaises(SettingsError):
@@ -136,9 +136,9 @@ class ClientSettingsTest(unittest.TestCase):
                 with patch.dict("sys.modules", {"fork_client.settings_ui": ui, "core.client": None}):
                     with patch.object(start_client.sys, "platform", "win32"):
                         self.assertEqual(start_client.main([]), 0)
-            # The upgrade-safe user/ folder is seeded before first-run setup.
-            self.assertTrue((user_dir / "config_client.py").is_file())
-            self.assertTrue((user_dir / "hot.txt").is_file())
+            # Cancelling first-run setup leaves user files untouched.
+            self.assertFalse(user_dir.exists())
+            self.assertFalse((Path(directory) / "new.json").exists())
         ui.run_settings.assert_called_once_with(first_run=True)
 
 

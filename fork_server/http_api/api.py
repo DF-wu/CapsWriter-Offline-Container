@@ -25,6 +25,7 @@ import threading
 import time
 import uuid
 from typing import Optional
+from urllib.parse import urlsplit
 
 from fastapi import (
     FastAPI,
@@ -75,6 +76,7 @@ from .limits import (
 )
 from .multipart_form import close_form_files, parse_multipart_form
 from .openai_formatter import format_response
+from .operations import ObserveTranscriptions, Operations
 from .privacy import (
     log_internal_exception,
     log_prompt_context,
@@ -760,7 +762,15 @@ def _check_browser_origin(request: Request, allowed_origins: list[str]) -> None:
             status_code=403,
             headers={"Connection": "close"},
         )
-    if "*" not in allowed_origins and origin not in allowed_origins:
+    try:
+        same_origin = normalize_http_origin(f"{request.url.scheme}://{request.headers.get('host', '')}")
+    except ConfigError:
+        same_origin = None
+    same_site_allowed = same_origin == origin and (
+        auth_enabled(getattr(Config, "http_api_key", ""))
+        or urlsplit(origin).hostname in {"localhost", "127.0.0.1", "::1"}
+    )
+    if not same_site_allowed and "*" not in allowed_origins and origin not in allowed_origins:
         raise _request_error(
             "Origin is not allowed",
             status_code=403,
@@ -888,8 +898,9 @@ def create_app() -> FastAPI:
         ),
     )
 
+    operations = Operations()
     from .settings_routes import settings_router
-    app.include_router(settings_router(Config))
+    app.include_router(settings_router(Config, on_saved=lambda: operations.event("settings", "settings_saved")))
 
     max_upload_bytes, max_upload_mb = upload_limit_bytes(
         getattr(Config, "http_api_max_upload_mb", 100)
@@ -919,6 +930,7 @@ def create_app() -> FastAPI:
         RequestBodyLimitMiddleware,
         max_body_bytes=max_body_bytes,
     )
+    app.add_middleware(ObserveTranscriptions, operations=operations)
 
     cors_origins = _cors_origins()
     if cors_origins:
@@ -953,8 +965,7 @@ def create_app() -> FastAPI:
             "fork_version": fork_version,
         }
 
-    @app.get("/ready")
-    async def ready():
+    def current_readiness():
         payload, status_code = build_readiness(
             model=Config.model_type,
             version=__version__,
@@ -978,7 +989,28 @@ def create_app() -> FastAPI:
                 getattr(Config, "http_api_log_transcripts", False)
             ),
         )
+        operations.readiness_changed(payload["status"])
+        return payload, status_code
+
+    @app.get("/ready")
+    async def ready():
+        payload, status_code = current_readiness()
         return JSONResponse(content=payload, status_code=status_code)
+
+    @app.get("/v1/admin/overview")
+    async def operations_overview(authorization: Optional[str] = Header(None)):
+        if not auth_enabled(getattr(Config, "http_api_key", "")):
+            raise HTTPException(503, "Operations monitoring requires an HTTP API key")
+        _check_auth(authorization)
+        readiness, _ = current_readiness()
+        return JSONResponse(
+            {
+                "readiness": readiness,
+                "websocket_connections": task_router.websocket_connections(),
+                **operations.snapshot(transcription_admission),
+            },
+            headers={"Cache-Control": "no-store"},
+        )
 
     @app.get("/v1/models")
     async def list_models(authorization: Optional[str] = Header(None)):
@@ -1255,4 +1287,6 @@ def create_app() -> FastAPI:
             headers={"Connection": "close"},
         )
 
+    from .web_console import mount_web_console
+    mount_web_console(app)
     return app

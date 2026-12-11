@@ -164,11 +164,11 @@ class EntrypointTest(unittest.TestCase):
     def test_console_stays_visible_when_tray_disabled(self):
         hide = Mock()
         console = SimpleNamespace(hide_console=hide)
-        with patch("config_client.ClientConfig.enable_tray", False), \
+        with patch("fork_client.settings.initialize_profile", return_value={"enable_tray": False}), \
                 patch.dict(sys.modules, {"fork_client.console_window": console}):
             start_client._hide_console_for_autostart()
         hide.assert_not_called()
-        with patch("config_client.ClientConfig.enable_tray", True), \
+        with patch("fork_client.settings.initialize_profile", return_value={"enable_tray": True}), \
                 patch.dict(sys.modules, {"fork_client.console_window": console}):
             start_client._hide_console_for_autostart()
         hide.assert_called_once_with()
@@ -343,20 +343,20 @@ class SettingsSystemPageTest(unittest.TestCase):
     def test_autostart_still_applies_when_json_settings_are_unreadable(self):
         self.window.read_error = "broken"
         self.window.autostart_var.set(True)
-        with patch("fork_client.settings_ui.messagebox.showerror") as error:
-            self.assertFalse(self.window.save())
-        error.assert_called_once()
+        self.assertFalse(self.window.save())
+        self.assertIn("匯入", self.window.status.get())
         self.assertIsNotNone(self.registered())
         self.assertFalse(self.path.exists())
 
-    def test_registry_failure_keeps_other_changes_unsaved(self):
+    def test_registry_failure_reports_partial_success_and_keeps_autostart_draft(self):
         self.window.variables["addr"].set("axolotl")
         self.window.autostart_var.set(True)
         with patch.object(self.window.autostart, "set_enabled", side_effect=PermissionError("denied")), \
                 patch("fork_client.settings_ui.messagebox.showerror") as error:
             self.assertFalse(self.window.save())
         error.assert_called_once()
-        self.assertFalse(self.path.exists())
+        from fork_client.settings import load_overrides
+        self.assertEqual(load_overrides(self.path)["addr"], "axolotl")
         self.assertTrue(self.window.autostart_dirty)
 
 

@@ -53,7 +53,10 @@ class DockerfileTest(unittest.TestCase):
         workflow = (ROOT / ".github/workflows/publish-server-image.yml").read_text(encoding="utf-8")
         self.assertIn("UBUNTU_MIRROR_HOST=azure.archive.ubuntu.com", workflow)
         source = (ROOT / "docker/server/Dockerfile").read_text(encoding="utf-8")
-        for stage in re.split(r"(?m)^FROM ", source)[1:]:
+        stages = re.split(r"(?m)^FROM ", source)[1:]
+        ubuntu_stages = [stage for stage in stages if stage.startswith("nvidia/cuda:")]
+        self.assertEqual(len(ubuntu_stages), 2)
+        for stage in ubuntu_stages:
             with self.subTest(stage=stage.splitlines()[0]):
                 update = stage.index("apt-get -o APT::Update::Error-Mode=any update")
                 self.assertIn("ARG UBUNTU_MIRROR_HOST\n", stage[:update])

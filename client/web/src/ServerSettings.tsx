@@ -184,22 +184,27 @@ const ServerSettings = forwardRef<ServerSettingsHandle, { settings: ApiSettings 
             const disabled = busy || field.overridden_by_environment;
             const invalid = fieldErrors[field.key];
             const inputProps = { id, disabled, "aria-describedby": `${id}-help${invalid ? ` ${id}-error` : ""}`, "aria-invalid": Boolean(invalid) };
-            return <div className="server-setting" key={field.key}>
+            const edited = field.key in edits;
+            return <div className={`server-setting${edited ? " edited" : ""}`} key={field.key}>
               <label htmlFor={id}>{field.label}</label>
               {field.type === "boolean" ? <select {...inputProps} value={String(value)} onChange={(event) => change(field, event.target.value === "true")}><option value="true">開啟</option><option value="false">關閉</option></select>
                 : field.choices?.length ? <select {...inputProps} value={String(value ?? "")} onChange={(event) => change(field, event.target.value)}>{field.choices.map((choice) => <option key={String(choice)} value={String(choice)}>{String(choice)}</option>)}</select>
                 : <input {...inputProps} type={field.type === "string" ? "text" : "number"} value={String(value ?? "")} placeholder={field.default === null ? "自動" : undefined} min={field.minimum} max={field.maximum} step={field.type === "integer" ? 1 : "any"} onChange={(event) => change(field, event.target.value)} />}
-              <div id={`${id}-help`} className="settings-help">
-                <p>{field.description}</p>
-                <p>目前生效：<strong>{formatValue(field.value)}</strong> · 預設：{formatValue(field.default)}</p>
-                <p>已儲存：{field.saved_value === null ? "未覆寫" : formatValue(field.saved_value)}{field.restart_required ? "（等待重啟）" : ""}</p>
-                <p>目前來源：{sourceLabel(field.source)}</p>
-                <p>下次啟動：{formatValue(field.next_value !== undefined ? field.next_value : field.overridden_by_environment ? field.value : field.saved_value ?? field.default)}（{sourceLabel(field.next_source ?? (field.overridden_by_environment ? "environment" : field.saved_value !== null ? "saved" : "default"))}）</p>
-                {field.overridden_by_environment ? <p>由環境變數 <code>{field.environment_variable}</code> 控制；請在 Server 調整。</p> : null}
-                {field.key in edits && draft === null ? <p>待儲存：移除覆寫，恢復預設值。</p> : null}
+              <div id={`${id}-help`} className="settings-help setting-state">
+                <p>目前生效 <strong>{formatValue(field.value)}</strong> · {sourceLabel(field.source)}</p>
+                {field.restart_required && <p className="setting-pending">等待重啟 · {formatValue(field.next_value ?? field.saved_value ?? field.default)}</p>}
+                {field.overridden_by_environment && <p>環境變數 <code>{field.environment_variable}</code> 控制</p>}
+                {edited && draft === null && <p>待儲存：移除覆寫，恢復預設值。</p>}
+                <details><summary>欄位詳情</summary>
+                  <p>{field.description}</p>
+                  <p>預設 {formatValue(field.default)} · 已儲存 {field.saved_value === null ? "未覆寫" : formatValue(field.saved_value)}</p>
+                  <p>目前來源：{sourceLabel(field.source)}</p>
+                  <p>下次啟動：{formatValue(field.next_value !== undefined ? field.next_value : field.overridden_by_environment ? field.value : field.saved_value ?? field.default)}（{sourceLabel(field.next_source ?? (field.overridden_by_environment ? "environment" : field.saved_value !== null ? "saved" : "default"))}）</p>
+                </details>
               </div>
               {invalid ? <p id={`${id}-error`} className="field-error">{invalid}</p> : null}
-              <button className="secondary-action reset-setting" type="button" disabled={disabled || (field.saved_value === null && !(field.key in edits))} onClick={() => change(field, null)}>恢復預設：{field.label}</button>
+              <button className="secondary-action reset-setting" type="button" aria-label={`恢復預設：${field.label}`}
+                disabled={disabled || (field.saved_value === null && !edited)} onClick={() => change(field, null)}>還原</button>
             </div>;
           })}
         </div>

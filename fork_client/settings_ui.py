@@ -12,23 +12,77 @@ import sys
 import threading
 import time
 import tkinter as tk
-from tkinter import messagebox, ttk
+from tkinter import filedialog, messagebox, ttk
+from tkinter.scrolledtext import ScrolledText
 
 from .autostart import Autostart, UNSUPPORTED
 from .devices import device_label, input_device_choices
 from .practice import DiagnosticError, SAMPLE_SECONDS, microphone_sample, replay_sample, transcribe_sample
 from .shortcut_capture import ShortcutCapture
-from user_config import applied_overrides, user_dir
+from user_config import user_dir
+from .theme import BACKGROUND, BORDER, INK, SURFACE, FONT, configure
 from .settings import (
-    SettingsError, effective_settings, load_overrides, probe_connection,
-    save_overrides, settings_path, update_overrides, validate, websocket_url,
+    SettingsError, effective_settings, initialize_profile, probe_connection,
+    DEFAULTS, read_import, reset_profile, save_overrides, save_profile_changes, settings_path, validate, websocket_url,
 )
+
+
+class Navigation(ttk.Frame):
+    def __init__(self, parent, styled):
+        super().__init__(parent)
+        self.sidebar = ttk.Frame(self, style="CW.Nav.TFrame", padding=12)
+        self.sidebar.pack(side="left", fill="y")
+        self.canvas = tk.Canvas(self, highlightthickness=0, borderwidth=0)
+        if styled:
+            self.canvas.configure(background=BACKGROUND)
+        self.scrollbar = ttk.Scrollbar(self, command=self.canvas.yview)
+        self.scrollbar.pack(side="right", fill="y")
+        self.canvas.configure(yscrollcommand=self.scrollbar.set)
+        self.canvas.pack(side="left", fill="both", expand=True)
+        self.body = self.canvas.create_window(0, 0, anchor="nw")
+        self.canvas.bind("<Configure>", self.resize)
+        self.buttons = {}
+        self.selected = None
+
+    def add(self, page, *, text):
+        button = ttk.Button(self.sidebar, text=text, width=15, style="CW.Nav.TButton",
+                            command=lambda: self.select(page))
+        button.pack(fill="x", pady=2)
+        page.bind("<Configure>", self.resize)
+        self.buttons[page] = button
+
+    def resize(self, _event=None):
+        if self.selected is None:
+            return
+        self.canvas.itemconfigure(self.body, width=self.canvas.winfo_width())
+        self.canvas.configure(scrollregion=self.canvas.bbox(self.body))
+
+    def select(self, page=None):
+        if page is None:
+            return str(self.selected)
+        if page not in self.buttons:
+            return
+        if self.selected is not None:
+            self.buttons[self.selected].configure(style="CW.Nav.TButton")
+        self.selected = page
+        self.buttons[page].configure(style="CW.Selected.TButton")
+        self.canvas.itemconfigure(self.body, window=page)
+        self.canvas.yview_moveto(0)
+        self.resize()
+        self.event_generate("<<NotebookTabChanged>>")
+
+    def wheel(self, event):
+        if isinstance(event.widget, (tk.Text, ttk.Treeview, ttk.Combobox)):
+            return None
+        direction = -1 if event.num == 4 or event.delta > 0 else 1
+        self.canvas.yview_scroll(direction * 3, "units")
+        return "break"
 
 
 class SettingsWindow:
     def __init__(
         self, root: tk.Tk, config, from_client: bool = False,
-        autostart: Autostart | None = None, *, first_run: bool = False,
+        autostart: Autostart | None = None, *, first_run: bool = False, section: str | None = None,
     ):
         self.root = root
         self.config = config
@@ -52,33 +106,46 @@ class SettingsWindow:
         self.capture_dialog = None
         self.cancel_capture = None
         self.read_error = None
+        self.imported_fields = set()
+        self.profile_texts = {}
+        self.import_draft = {}
         try:
-            self.overrides = load_overrides(self.path)
-        except SettingsError as exc:
+            self.overrides = initialize_profile(self.path, persist=False)
+        except (SettingsError, OSError) as exc:
             self.overrides = {}
             self.read_error = str(exc)
         self.effective = effective_settings(config, self.overrides)
         self.shortcuts = copy.deepcopy(self.effective["shortcuts"])
-        root.title("CapsWriter · 首次設定" if first_run else "CapsWriter · 設定")
-        root.geometry("820x750")
-        root.minsize(720, 660)
+        self.styled = configure(root)
+        root.title("CapsWriter 控制中心")
+        root.geometry("900x680")
+        root.minsize(760, 550)
         root.protocol("WM_DELETE_WINDOW", self.close)
         root.bind("<Escape>", lambda _event: self.close())
         primary_action = self.save_and_close if first_run else self.save
         root.bind("<Control-s>", lambda _event: primary_action())
-        outer = ttk.Frame(root, padding=20)
-        outer.pack(fill="both", expand=True)
-        ttk.Label(outer, text="CapsWriter 設定", font=("Microsoft JhengHei UI", 18, "bold")).pack(anchor="w")
-        self.status = tk.StringVar(value="快捷鍵、麥克風等變更於重新啟動 Client 後生效；開機自動啟動於儲存時立即更新。")
-        self.notebook = ttk.Notebook(outer)
-        self.notebook.pack(fill="both", expand=True, pady=12)
+        header = ttk.Frame(root, padding=(20, 12))
+        header.pack(fill="x")
+        ttk.Label(header, text="CapsWriter", style="CW.Title.TLabel").pack(side="left")
+        self.link_state = tk.StringVar(value="○ 尚未測試連線")
+        ttk.Label(header, textvariable=self.link_state, style="CW.Muted.TLabel").pack(side="right")
+        ttk.Separator(root).pack(fill="x")
+        self.status = tk.StringVar(value="變更會在 Client 重啟後生效。")
+        self.notebook = Navigation(root, self.styled)
+        self.notebook.pack(fill="both", expand=True)
         self.pages = {}
-        self.notebook.enable_traversal()
-        for name in ("試講與檢查", "連線", "錄音與快捷鍵", "輸出", "啟動與系統", "設定來源"):
-            page = ttk.Frame(self.notebook, padding=16)
+        labels = {
+            "試講與檢查": "快速開始", "連線": "連線與辨識", "錄音與快捷鍵": "錄音與快捷鍵",
+            "輸出": "輸出與熱詞", "啟動與系統": "系統", "設定來源": "設定檔",
+        }
+        for index, (name, label) in enumerate(labels.items(), 1):
+            page = ttk.Frame(self.notebook.canvas, padding=20)
             page.columnconfigure(1, weight=1)
-            self.notebook.add(page, text=name)
+            self.notebook.add(page, text=label)
             self.pages[name] = page
+            root.bind(f"<Control-Key-{index}>", lambda _event, target=page: self.notebook.select(target))
+        for event in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+            root.bind(event, self.notebook.wheel, add="+")
         self.practice_page()
         self.connection_page()
         self.recording_page()
@@ -90,36 +157,50 @@ class SettingsWindow:
             self.variables[key].trace_add("write", self.invalidate_practice)
         for key in ("addr", "port"):
             self.variables[key].trace_add("write", self.invalidate_connection)
-        ttk.Label(outer, textvariable=self.status, wraplength=740).pack(fill="x", pady=(4, 12))
-        actions = ttk.Frame(outer)
+        ttk.Separator(root).pack(fill="x")
+        footer = ttk.Frame(root, padding=(20, 10))
+        footer.pack(fill="x")
+        ttk.Label(footer, textvariable=self.status, wraplength=700, style="CW.Muted.TLabel").pack(fill="x", pady=(0, 8))
+        actions = ttk.Frame(footer)
         actions.pack(fill="x")
-        ttk.Button(actions, text="恢復 Python 設定", command=self.reset).pack(side="left")
+        ttk.Button(actions, text="還原預設…", command=self.reset).pack(side="left")
         ttk.Button(actions, text="關閉", command=self.close).pack(side="right")
         if from_client:
             # 由執行中 Client 開啟時，一次完成儲存與重新啟動，不必再回到托盤操作。
-            ttk.Button(actions, text="儲存並重新啟動 Client", command=self.save_and_restart).pack(side="right", padx=(0, 8))
+            ttk.Button(actions, text="儲存並重新啟動", command=self.save_and_restart,
+                       style="CW.Primary.TButton").pack(side="right", padx=(0, 8))
         save_label = "儲存並啟動  Ctrl+S" if first_run else "儲存設定  Ctrl+S"
-        ttk.Button(actions, text=save_label, command=primary_action).pack(side="right", padx=8)
+        ttk.Button(actions, text=save_label, command=primary_action,
+                   style="TButton" if from_client else "CW.Primary.TButton").pack(side="right", padx=8)
         self.poll_after_id = root.after(100, self.poll)
         root.bind("<Destroy>", self.cancel_pending_work, add="+")
         if self.read_error:
-            self.status.set("設定檔有錯誤；修正原檔後重開，或選擇「恢復 Python 設定」。")
-            root.after_idle(lambda: messagebox.showerror("設定檔無法讀取", self.read_error, parent=root))
+            self.link_state.set("✕ 設定檔無法讀取")
+            self.status.set(f"{self.read_error}。可匯入備份或還原預設。")
         elif first_run:
             self.status.set("可先試講，再儲存設定並啟動 CapsWriter。")
         self.update_practice_summary()
-        self.practice_button.focus_set()
+        self.notebook.select(self.pages.get(section, self.pages["試講與檢查"]))
+        if section is None:
+            self.practice_button.focus_set()
+
+    def heading(self, page, title, *, row=0):
+        ttk.Label(page, text=title, style="CW.Heading.TLabel").grid(
+            row=row, column=0, columnspan=2, sticky="w", pady=(0, 14),
+        )
 
     def practice_page(self):
         page = self.pages["試講與檢查"]
+        self.heading(page, "快速開始")
         page.columnconfigure(0, weight=1)
         page.rowconfigure(6, weight=1)
         self.practice_summary = tk.StringVar()
         ttk.Label(page, textvariable=self.practice_summary, wraplength=620, justify="left").grid(
-            row=0, column=0, columnspan=2, sticky="w", pady=(0, 10),
+            row=1, column=0, columnspan=2, sticky="w", pady=(0, 10),
         )
         links = ttk.Frame(page)
-        links.grid(row=1, column=0, columnspan=2, sticky="w", pady=(0, 14))
+        links.grid(row=2, column=0, columnspan=2, sticky="w", pady=(0, 14))
+        ttk.Button(links, text="測試連線", command=self.test_connection).pack(side="left", padx=(0, 8))
         for label, tab in (("設定伺服器", "連線"), ("選擇麥克風與快捷鍵", "錄音與快捷鍵"), ("調整上屏格式", "輸出")):
             ttk.Button(links, text=label, command=lambda name=tab: self.notebook.select(self.pages[name])).pack(
                 side="left", padx=(0, 8),
@@ -127,10 +208,11 @@ class SettingsWindow:
         ttk.Label(
             page, text="按下試講後，請說「這是 CapsWriter 的語音輸入測試」。會以目前畫面上的設定將四秒錄音送至上述伺服器。",
             wraplength=620, justify="left",
-        ).grid(row=2, column=0, columnspan=2, sticky="w")
+        ).grid(row=3, column=0, columnspan=2, sticky="w")
         actions = ttk.Frame(page)
-        actions.grid(row=3, column=0, columnspan=2, sticky="w", pady=8)
-        self.practice_button = ttk.Button(actions, text="開始試講（4 秒）", command=self.start_practice)
+        actions.grid(row=4, column=0, columnspan=2, sticky="w", pady=8)
+        self.practice_button = ttk.Button(actions, text="開始試講（4 秒）", command=self.start_practice,
+                                          style="CW.Primary.TButton")
         self.practice_button.pack(side="left", padx=(0, 8))
         self.microphone_button = ttk.Button(
             actions, text="只測麥克風", command=lambda: self.start_practice(microphone_only=True),
@@ -143,24 +225,29 @@ class SettingsWindow:
             actions, text="只測麥克風時在本機回放", variable=self.replay_microphone,
         )
         self.replay_check.pack(side="left", padx=8)
-        ttk.Label(page, text="麥克風音量").grid(row=4, column=0, sticky="w")
+        self.volume_text = tk.StringVar(value="麥克風音量 0%")
+        ttk.Label(page, textvariable=self.volume_text, style="CW.Muted.TLabel").grid(row=5, column=0, sticky="w")
         self.practice_level = tk.DoubleVar()
         ttk.Progressbar(page, variable=self.practice_level, maximum=100).grid(
-            row=5, column=0, columnspan=2, sticky="ew", pady=(2, 10),
+            row=6, column=0, columnspan=2, sticky="ew", pady=(2, 10),
         )
         result = ttk.LabelFrame(page, text="試講結果", padding=8)
-        result.grid(row=6, column=0, columnspan=2, sticky="nsew")
+        result.grid(row=7, column=0, columnspan=2, sticky="nsew")
         controls = ttk.Frame(result)
         controls.pack(side="bottom", fill="x", pady=(6, 0))
         ttk.Button(controls, text="複製試講結果", command=self.copy_practice_result).pack(side="right")
         scrollbar = ttk.Scrollbar(result)
         scrollbar.pack(side="right", fill="y")
         self.practice_text = tk.Text(result, height=4, width=40, wrap="word", yscrollcommand=scrollbar.set)
+        if self.styled:
+            self.practice_text.configure(background=SURFACE, foreground=INK, font=(FONT, 10),
+                                         relief="flat", padx=8, pady=8, highlightbackground=BORDER,
+                                         highlightcolor="#1F5FBF", highlightthickness=1)
         self.practice_text.pack(side="left", fill="both", expand=True)
         scrollbar.configure(command=self.practice_text.yview)
         self.practice_status = tk.StringVar(value="試講結果會直接顯示於此，可編輯或選取複製。")
         ttk.Label(page, textvariable=self.practice_status, wraplength=620, justify="left").grid(
-            row=7, column=0, columnspan=2, sticky="w", pady=(8, 0),
+            row=8, column=0, columnspan=2, sticky="w", pady=(8, 0),
         )
 
     def copy_practice_result(self):
@@ -326,7 +413,7 @@ class SettingsWindow:
         self.connection_status = tk.StringVar(value="會測試 WebSocket 握手；不會錄音或上傳內容。")
         ttk.Label(page, textvariable=self.connection_status, wraplength=650).grid(row=5, column=0, columnspan=2, sticky="w")
         self.field(page, 6, "language", "辨識語言", "auto 自動偵測；支援的語言依 Server 模型而定。")
-        self.field(page, 8, "context", "辨識提示詞", "例如常用人名、地名與專業術語；效果依 Server 模型而定。")
+        self.editor_field(page, "context", "辨識提示詞", row=8, height=4)
 
     def recording_page(self):
         page = self.pages["錄音與快捷鍵"]
@@ -515,7 +602,9 @@ class SettingsWindow:
         self.field(page, 4, "traditional_convert", "轉為繁體中文", boolean=True)
         self.field(page, 6, "traditional_locale", "繁體地區", "zh-tw：臺灣；zh-hant：一般繁體；zh-hk：香港。", choices=("zh-tw", "zh-hant", "zh-hk"))
         self.field(page, 8, "trash_punc_thresh", "短句去尾端標點門檻", "單詞數低於此值時，移除進階設定指定的尾端標點。0 停用。")
-        self.field(page, 10, "llm_enabled", "啟用 LLM 潤色", "需另於 LLM/ 角色檔配置服務；首次使用可先關閉。", boolean=True)
+        self.field(page, 10, "llm_enabled", "啟用 LLM 潤色", "在設定檔頁管理角色。", boolean=True)
+        self.editor_field(page, "hotwords", "熱詞（每行一詞）", row=12)
+        self.editor_field(page, "replacement_rules", "替換規則", row=14)
 
     def system_page(self):
         page = self.pages["啟動與系統"]
@@ -539,7 +628,7 @@ class SettingsWindow:
         folders.grid(row=3, column=0, columnspan=2, sticky="w")
         for column, (label, path) in enumerate((("開啟日誌資料夾", log_directory()), ("開啟設定資料夾", self.path.parent), ("開啟 user 資料夾", user_dir()), ("開啟程式資料夾", program_directory()))):
             ttk.Button(folders, text=label, command=lambda path=path: self.open_folder(path)).grid(row=0, column=column, sticky="w", padx=(0, 8))
-        ttk.Label(page, text="排查問題請先看日誌資料夾的 client_latest.log；進階參數、熱詞與 LLM 角色請改 user 資料夾內的檔案，升級時不會被覆寫。", wraplength=650).grid(row=4, column=0, columnspan=2, sticky="w", pady=(8, 0))
+        ttk.Label(page, text="排查問題請先看 client_latest.log。", wraplength=550).grid(row=4, column=0, columnspan=2, sticky="w", pady=(8, 0))
 
     def mark_autostart_dirty(self, *_args):
         self.autostart_dirty = True
@@ -568,29 +657,137 @@ class SettingsWindow:
 
     def sources_page(self):
         page = self.pages["設定來源"]
-        ttk.Label(page, text=f"日常設定：{self.path}\n進階設定：{user_dir() / 'config_client.py'}（覆寫程式資料夾的 config_client.py）\n此表為已儲存、下次啟動將採用的值；不代表其他執行中的 Client 已套用。", wraplength=650).pack(anchor="w", pady=(0, 12))
-        self.sources = ttk.Treeview(page, columns=("key", "value", "source"), show="headings", height=15)
-        for key, title, width in (("key", "設定", 160), ("value", "下次啟動值", 310), ("source", "來源", 130)):
-            self.sources.heading(key, text=title)
-            self.sources.column(key, width=width)
-        self.sources.pack(fill="both", expand=True)
-        self.render_sources()
+        self.heading(page, "設定檔")
+        ttk.Label(page, text=str(self.path), wraplength=530).grid(row=1, column=0, columnspan=2, sticky="w")
+        actions = ttk.Frame(page)
+        actions.grid(row=2, column=0, columnspan=2, sticky="w", pady=(10, 14))
+        for label, command in (("匯出設定…", self.export_profile), ("匯入設定…", self.import_profile),
+                               ("開啟位置", lambda: self.open_folder(self.path.parent))):
+            ttk.Button(actions, text=label, command=command).pack(side="left", padx=(0, 6))
+        self.editor_field(page, "roles", "LLM 角色（JSON）", row=3, height=8)
+        self.editor_field(page, "advanced", "進階設定（JSON）", row=5, height=10)
 
-    def render_sources(self):
-        self.sources.delete(*self.sources.get_children())
-        user_keys = {name.split(".", 1)[1] for name in applied_overrides("config_client.py")
-                     if name.startswith("ClientConfig.")}
-        for key, value in effective_settings(self.config, self.overrides).items():
-            source = "日常設定" if key in self.overrides else (
-                "user/config_client.py" if key in user_keys else "config_client.py")
-            self.sources.insert("", "end", values=(key, json.dumps(value, ensure_ascii=False), source))
+    def editor_field(self, page, key, label, *, row, height=6):
+        ttk.Label(page, text=label).grid(row=row, column=0, columnspan=2, sticky="w", pady=(8, 4))
+        editor = ScrolledText(page, height=height, width=38, wrap="word")
+        if self.styled:
+            editor.configure(background=SURFACE, foreground=INK, font=(FONT, 10), relief="flat",
+                             padx=8, pady=8, highlightbackground=BORDER, highlightthickness=1)
+        editor.grid(row=row + 1, column=0, columnspan=2, sticky="ew")
+        if key == "context":
+            variable = tk.StringVar(value=self.effective["context"])
+            self.variables[key] = variable
+            self.widgets[key] = editor
+            variable.trace_add("write", lambda *_: self.mark_dirty(key))
+            variable.trace_add("write", lambda *_: self.sync_context(editor, variable))
+        self.profile_texts[key] = editor
+        editor.insert("1.0", self.editor_value(key))
+        editor.edit_modified(False)
+
+        def modified(_event):
+            if editor.edit_modified():
+                editor.edit_modified(False)
+                if key == "context":
+                    self.variables[key].set(editor.get("1.0", "end-1c"))
+                else:
+                    self.mark_dirty(key)
+
+        editor.bind("<<Modified>>", modified)
+
+    @staticmethod
+    def sync_context(editor, variable):
+        if editor.get("1.0", "end-1c") != variable.get():
+            editor.delete("1.0", "end")
+            editor.insert("1.0", variable.get())
+            editor.edit_modified(False)
+
+    def editor_value(self, key):
+        if key == "advanced":
+            keys = DEFAULTS.keys() - self.variables.keys() - {"shortcuts"}
+            return json.dumps({name: self.effective[name] for name in sorted(keys)}, ensure_ascii=False, indent=2)
+        value = self.effective[key]
+        return json.dumps(value, ensure_ascii=False, indent=2) if key == "roles" else value
+
+    def export_profile(self):
+        if self.read_error:
+            self.status.set("請先匯入可讀取的設定，或還原預設。")
+            return
+        if (self.touched or self.imported_fields) and not messagebox.askyesno("匯出已儲存的設定", "匯出上次儲存的內容，繼續嗎？", parent=self.root):
+            return
+        include_secrets = messagebox.askyesno("包含 LLM 金鑰？", "完整備份可包含角色金鑰。分享設定時請選「否」。", default="no", parent=self.root)
+        include_mic = messagebox.askyesno("包含麥克風？", "其他電腦可能沒有這個裝置。", default="no", parent=self.root)
+        target = filedialog.asksaveasfilename(parent=self.root, defaultextension=".json",
+                                              initialfile=time.strftime("CapsWriter-%Y%m%d.json"),
+                                              filetypes=[("CapsWriter JSON", "*.json")])
+        if not target:
+            return
+        try:
+            values = initialize_profile(self.path, persist=False)
+        except (SettingsError, OSError) as exc:
+            messagebox.showerror("匯出失敗", str(exc), parent=self.root)
+            return
+        if not include_secrets:
+            for role in values.get("roles", {}).values():
+                role.pop("api_key", None)
+        if not include_mic:
+            values.pop("input_device", None)
+        try:
+            if Path(target).resolve() == self.path.resolve():
+                raise SettingsError({"settings": "請選擇不同於使用中設定檔的路徑"})
+            save_overrides(values, Path(target))
+        except (SettingsError, OSError) as exc:
+            messagebox.showerror("匯出失敗", str(exc), parent=self.root)
+            return
+        self.status.set(f"已匯出 {target}")
+
+    def import_profile(self):
+        source = filedialog.askopenfilename(parent=self.root, filetypes=[("CapsWriter JSON", "*.json")])
+        if not source:
+            return
+        try:
+            _, values = read_import(Path(source))
+        except SettingsError as exc:
+            messagebox.showerror("匯入失敗", str(exc), parent=self.root)
+            return
+        draft = self.validate_form(focus=False)
+        if draft is None:
+            self.status.set("目前表單含有無效的變更。請修正後再匯入。")
+            return
+        changed = sorted(key for key, value in values.items() if {**self.effective, **draft}.get(key) != value)
+        body = f"將變更 {len(changed)} 個欄位\n{', '.join(changed)}\n\n套用到表單後，可先試講再儲存。"
+        if not messagebox.askyesno("匯入設定", body, parent=self.root):
+            return
+        self.import_draft = {**draft, **values}
+        self.reload_fields(self.import_draft)
+        self.imported_fields = set(self.import_draft)
+        self.touched.clear()
+        self.status.set(f"已載入 {Path(source).name}，請儲存以套用。")
 
     def collect(self):
-        values = {}
+        values = self.import_draft.copy()
         errors = {}
         for key in self.touched:
             if key == "shortcuts":
                 values[key] = copy.deepcopy(self.shortcuts)
+                continue
+            if key in self.profile_texts and key != "context":
+                contents = self.profile_texts[key].get("1.0", "end-1c")
+                if key in ("roles", "advanced"):
+                    try:
+                        value = json.loads(contents)
+                        if not isinstance(value, dict):
+                            raise ValueError
+                        if key == "advanced" and set(value) - (DEFAULTS.keys() - self.variables.keys() - {"shortcuts"}):
+                            raise ValueError
+                    except ValueError:
+                        errors[key] = "請輸入有效的設定 JSON 物件"
+                        continue
+                    if key == "advanced":
+                        values.update(value)
+                    else:
+                        values[key] = value
+                else:
+                    values[key] = contents
                 continue
             value = self.variables[key].get()
             if key in ("threshold", "trash_punc_thresh"):
@@ -616,20 +813,24 @@ class SettingsWindow:
                 if key in self.errors:
                     self.errors[key][0].set("錯誤：" + message)
             if focus:
-                self.status.set("請修正欄位旁的錯誤後再儲存。")
+                self.status.set(str(exc))
                 key = next(iter(exc.errors))
                 if key in self.widgets:
                     widget = self.widgets[key]
                     self.notebook.select(widget.master)
                     widget.focus_set()
+                elif key in self.profile_texts:
+                    widget = self.profile_texts[key]
+                    self.notebook.select(widget.master)
+                    widget.focus_set()
             return None
 
     def save(self) -> bool:
-        if self.read_error:
+        if self.read_error and not self.imported_fields:
             # 開機自動啟動存於登錄檔，與無法讀取的 JSON 無關，仍可單獨套用。
             if self.autostart_dirty:
                 self.apply_autostart()
-            messagebox.showerror("原設定檔需要修復", "為避免覆蓋無法讀取的設定，請先修正原檔，或選擇「恢復 Python 設定」。", parent=self.root)
+            self.status.set("請匯入可讀取的設定，或還原預設。")
             return False
         if self.shortcut_draft_dirty:
             self.notebook.select(self.pages["錄音與快捷鍵"])
@@ -638,17 +839,24 @@ class SettingsWindow:
         values = self.validate_form()
         if values is None:
             return False
-        if self.autostart_dirty and not self.apply_autostart():
-            return False
         try:
-            self.overrides = update_overrides(values, self.path)
+            if self.read_error:
+                self.overrides = effective_settings(self.config, values)
+                save_overrides(self.overrides, self.path)
+                self.read_error = None
+            else:
+                self.overrides = save_profile_changes(values, self.path)
         except (OSError, SettingsError) as exc:
             messagebox.showerror("儲存失敗", str(exc), parent=self.root)
             return False
         self.reload_fields()
         self.touched.clear()
+        self.imported_fields.clear()
+        self.import_draft.clear()
+        if self.autostart_dirty and not self.apply_autostart():
+            self.status.set("設定檔已儲存，Windows 自動啟動設定仍待套用。")
+            return False
         self.saved = True
-        self.render_sources()
         if self.from_client:
             self.status.set("已儲存。按「儲存並重新啟動 Client」立即套用，或稍後從系統匣選擇「重启」。")
         else:
@@ -665,23 +873,23 @@ class SettingsWindow:
             self.close()
 
     def reset(self):
-        if not messagebox.askyesno("恢復 Python 設定", "移除此裝置的所有日常覆寫，回到 config_client.py？下次啟動生效。", parent=self.root):
+        if not messagebox.askyesno("還原預設", "將設定、熱詞與角色還原為出廠預設？", parent=self.root):
             return
         try:
-            save_overrides({}, self.path)
-        except OSError as exc:
+            self.overrides = reset_profile(self.path)
+        except (OSError, SettingsError) as exc:
             messagebox.showerror("儲存失敗", str(exc), parent=self.root)
             return
         self.read_error = None
-        self.overrides = {}
         self.reload_fields()
-        self.render_sources()
         self.touched.clear()
+        self.imported_fields.clear()
+        self.import_draft.clear()
         self.saved = True
-        self.status.set("已恢復 Python 設定；請重新啟動 Client。")
+        self.status.set("已還原預設。請重新啟動 Client。")
 
-    def reload_fields(self):
-        self.effective = effective_settings(self.config, self.overrides)
+    def reload_fields(self, draft=None):
+        self.effective = effective_settings(self.config, {**self.overrides, **(draft or {})})
         for key, variable in self.variables.items():
             value = self.effective[key]
             if key == "input_device":
@@ -689,15 +897,22 @@ class SettingsWindow:
                 self.device_choices[label] = value
                 value = label
             value = "" if value is None else value
+            if key in ("threshold", "trash_punc_thresh"):
+                value = str(value)
             if variable.get() != value:
                 variable.set(value)
         self.shortcuts = copy.deepcopy(self.effective["shortcuts"])
         self.render_shortcuts()
+        for key, editor in self.profile_texts.items():
+            editor.delete("1.0", "end")
+            editor.insert("1.0", self.editor_value(key))
+            editor.edit_modified(False)
 
     def invalidate_connection(self, *_args):
         self.connection_probe = None
         self.test_button.state(["!disabled"])
         self.connection_status.set("連線設定已變更，請重新測試目前的主機與連接埠。")
+        self.link_state.set("○ 位址已變更")
 
     def test_connection(self):
         try:
@@ -705,11 +920,13 @@ class SettingsWindow:
         except SettingsError as exc:
             for key, message in exc.errors.items():
                 self.errors[key][0].set("錯誤：" + message)
+            self.notebook.select(self.pages["連線"])
             return
         probe = self.connection_probe = object()
         endpoint = websocket_url(values["addr"], values["port"])
         self.test_button.configure(state="disabled")
         self.connection_status.set(f"正在測試 {endpoint}，最多約 6 秒……")
+        self.link_state.set("↻ 測試連線中")
 
         def worker():
             try:
@@ -717,7 +934,7 @@ class SettingsWindow:
                 result = f"連線成功，{endpoint} 已接受握手。可到「試講與檢查」測試麥克風與辨識。"
             except Exception as exc:
                 result = f"無法連線到 {endpoint}。請確認 Server 已啟動、主機／連接埠與防火牆。\n{type(exc).__name__}: {exc}"
-            self.pending.put(("connection", (probe, result)))
+            self.pending.put(("connection", (probe, result, result.startswith("連線成功"))))
 
         threading.Thread(target=worker, daemon=True, name="settings-connection-test").start()
 
@@ -745,9 +962,10 @@ class SettingsWindow:
             while True:
                 kind, result = self.pending.get_nowait()
                 if kind == "connection":
-                    probe, message = result
+                    probe, message, connected = result
                     if probe is self.connection_probe:
                         self.connection_status.set(message)
+                        self.link_state.set("● WebSocket 已連線" if connected else "○ 無法連線")
                         self.test_button.configure(state="normal")
                 elif kind == "devices":
                     choices, message = result
@@ -759,10 +977,11 @@ class SettingsWindow:
         except queue.Empty:
             pass
         self.practice_level.set(min(self.practice_peak ** 0.5 * 100, 100))
+        self.volume_text.set(f"麥克風音量 {self.practice_level.get():.0f}%")
         self.poll_after_id = self.root.after(100, self.poll)
 
     def close(self):
-        if (self.touched or self.shortcut_draft_dirty or self.autostart_dirty) and not messagebox.askyesno("尚未儲存", "捨棄尚未儲存的變更並關閉？", parent=self.root):
+        if (self.touched or self.imported_fields or self.shortcut_draft_dirty or self.autostart_dirty) and not messagebox.askyesno("尚未儲存", "捨棄尚未儲存的變更並關閉？", parent=self.root):
             return
         if self.cancel_capture is not None:
             self.cancel_capture()
@@ -791,11 +1010,11 @@ def log_directory() -> Path:
     return Path(os.environ.get("CAPSWRITER_LOG_DIR") or program_directory() / "logs")
 
 
-def open_settings(from_client: bool = False, *, first_run: bool = False) -> SettingsWindow:
+def open_settings(from_client: bool = False, *, first_run: bool = False, section: str | None = None) -> SettingsWindow:
     from config_client import ClientConfig
 
     root = tk.Tk()
-    window = SettingsWindow(root, ClientConfig, from_client=from_client, first_run=first_run)
+    window = SettingsWindow(root, ClientConfig, from_client=from_client, first_run=first_run, section=section)
     root.mainloop()
     return window
 
