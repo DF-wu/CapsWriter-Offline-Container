@@ -1,0 +1,56 @@
+# Optional two-service deployment. See docs/inference-service.md.
+x-server-image: &server-image
+  image: ${CAPSWRITER_SPLIT_IMAGE:-capswriter-split:local}
+  build:
+    context: .
+    dockerfile: docker/server/Dockerfile
+  restart: unless-stopped
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  healthcheck:
+    test: [CMD, python, -m, docker.server.healthcheck]
+    interval: 30s
+    timeout: 5s
+    start_period: 20m
+    retries: 5
+
+services:
+  capswriter-server:
+    <<: *server-image
+    environment:
+      CAPSWRITER_INFERENCE_URL: ${CAPSWRITER_INFERENCE_URL:-http://capswriter-inferencer:6018}
+      CAPSWRITER_INFERENCE_KEY: ${CAPSWRITER_INFERENCE_KEY:?Set CAPSWRITER_INFERENCE_KEY in .env}
+      CAPSWRITER_INFERENCE_TIMEOUT: ${CAPSWRITER_INFERENCE_TIMEOUT:-310}
+      CAPSWRITER_HTTP_API_ENABLE: ${CAPSWRITER_HTTP_API_ENABLE:-false}
+      CAPSWRITER_HTTP_API_BIND: 0.0.0.0
+      CAPSWRITER_HTTP_API_KEY: ${CAPSWRITER_HTTP_API_KEY:-}
+      CAPSWRITER_HTTP_API_CORS_ORIGINS: ${CAPSWRITER_HTTP_API_CORS_ORIGINS:-}
+    ports:
+      - "${CAPSWRITER_SERVER_PUBLISH_HOST:-127.0.0.1}:${CAPSWRITER_SERVER_PORT:-6016}:6016"
+      - "${CAPSWRITER_HTTP_API_PUBLISH_HOST:-127.0.0.1}:${CAPSWRITER_HTTP_API_PORT:-6017}:6017"
+    volumes:
+      - capswriter-logs:/app/logs
+
+  capswriter-inferencer:
+    <<: *server-image
+    environment:
+      CAPSWRITER_INFERENCE_SERVICE: "1"
+      CAPSWRITER_INFERENCE_BIND: 0.0.0.0
+      CAPSWRITER_INFERENCE_KEY: ${CAPSWRITER_INFERENCE_KEY:?Set CAPSWRITER_INFERENCE_KEY in .env}
+      CAPSWRITER_MODEL_TYPE: ${CAPSWRITER_MODEL_TYPE:-qwen_asr}
+      CAPSWRITER_INFERENCE_HARDWARE: ${CAPSWRITER_INFERENCE_HARDWARE:-cpu}
+      CAPSWRITER_QWEN_GGUF_SOURCE: ${CAPSWRITER_QWEN_GGUF_SOURCE:-}
+      CAPSWRITER_QWEN_GGUF_SHA256: ${CAPSWRITER_QWEN_GGUF_SHA256:-}
+      CAPSWRITER_QWEN_GGUF_BACKEND: ${CAPSWRITER_QWEN_GGUF_BACKEND:-cpu}
+      CAPSWRITER_NUM_THREADS: ${CAPSWRITER_NUM_THREADS:-4}
+    volumes:
+      - capswriter-models:/app/models
+      - capswriter-imports:/app/model-imports
+      - capswriter-inference-logs:/app/logs
+      - ./hot-server.txt:/app/hot-server.txt:ro
+
+volumes:
+  capswriter-models:
+  capswriter-imports:
+  capswriter-logs:
+  capswriter-inference-logs:

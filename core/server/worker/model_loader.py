@@ -12,6 +12,7 @@ from config_server import (
     ModelPaths
 )
 from ..engines.factory import EngineFactory
+from fork_server.inference_client import InferenceClient
 from ..engines.base import EngineCapabilities
 from . import logger
 
@@ -37,6 +38,12 @@ class ModelLoader:
         2. 扫描引擎能力 (Capabilities)
         3. 自适应挂载缺失能力的插件 (Punc, Aligner)
         """
+        remote = InferenceClient.configured()
+        if remote is not None:
+            self.recognizer = remote
+            self.punc_model = remote
+            return
+
         # 1. 延迟导入通用库
         with console.status("载入模块中...", spinner="bouncingBall", spinner_style="yellow"):
             import sherpa_onnx

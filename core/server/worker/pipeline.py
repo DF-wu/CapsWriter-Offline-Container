@@ -15,6 +15,7 @@ from core.server.formatter import TextFormatter
 from core.tools.token_sync import sync_tokens_from_text
 from core.server.engines.base import EngineCapabilities
 from core.server.privacy import transcript_logging, transcript_logging_enabled
+from fork_server.inference_client import InferenceClient
 from .audio import process_audio_task
 from . import logger
 
@@ -25,6 +26,29 @@ from core.server.merger import (
     process_tokens_safely,
     tokens_to_text,
 )
+
+
+def decode_segment(recognizer, aligner, samples, *, sample_rate, source, context, language):
+    if isinstance(recognizer, InferenceClient):
+        return recognizer.recognize(
+            samples, sample_rate=sample_rate, source=source, context=context,
+            language=language, log_transcript=transcript_logging_enabled(),
+        )
+
+    stream = recognizer.create_stream()
+    stream.accept_waveform(sample_rate, samples)
+    recognizer.decode_stream(stream, context=context, language=language)
+    segment = stream.result
+    if (
+        source == 'file' and EngineCapabilities.TIMESTAMPS not in recognizer.capabilities
+        and aligner and segment.text.strip()
+    ):
+        logger.debug("正在对文件分片执行对齐补齐")
+        alignment = aligner.align(audio=samples, text=segment.text, language=language, offset_sec=0.0)
+        if alignment and alignment.items:
+            segment.tokens = [item.text for item in alignment.items]
+            segment.timestamps = [item.start_time for item in alignment.items]
+    return segment
 
 
 class TaskPipeline:
@@ -93,11 +117,10 @@ class TaskPipeline:
             raise
 
     def _recognize_segment(self, task: Task, result: Result, samples) -> None:
-        stream = self.recognizer.create_stream()
-        stream.accept_waveform(task.samplerate, samples)
-        self.recognizer.decode_stream(stream, context=task.context, language=task.language)
-
-        segment = stream.result
+        segment = decode_segment(
+            self.recognizer, self.aligner, samples,
+            sample_rate=task.samplerate, source=task.type, context=task.context, language=task.language,
+        )
         if transcript_logging_enabled():
             logger.info(f'模型输出：{segment.text}')
             console.print(f'\033[0G  模型输出：[cyan]{segment.text}', soft_wrap=True)
@@ -106,31 +129,12 @@ class TaskPipeline:
             console.print('\033[0G  模型输出：[dim]<redacted>', soft_wrap=True)
         self._process_simple_merge(result, segment.text)
 
-        tokens = segment.tokens
-        timestamps = segment.timestamps
-        if (
-            task.type == 'file'
-            and EngineCapabilities.TIMESTAMPS not in self.recognizer.capabilities
-            and self.aligner
-            and segment.text.strip()
-        ):
-            logger.debug("正在对文件分片执行对齐补齐")
-            alignment = self.aligner.align(
-                audio=samples,
-                text=segment.text,
-                language=task.language,
-                offset_sec=0.0,
-            )
-            if alignment and alignment.items:
-                tokens = [item.text for item in alignment.items]
-                timestamps = [item.start_time for item in alignment.items]
-
         # Token 拼接器会在尚无历史 token 时直接采用本片段。
         result.tokens, result.timestamps = merge_tokens_by_sequence_matcher(
             prev_tokens=result.tokens,
             prev_timestamps=result.timestamps,
-            new_tokens=process_tokens_safely(tokens),
-            new_timestamps=list(timestamps),
+            new_tokens=process_tokens_safely(segment.tokens),
+            new_timestamps=list(segment.timestamps),
             offset=task.offset,
             overlap=task.overlap,
         )

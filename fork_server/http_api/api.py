@@ -81,6 +81,7 @@ from .privacy import (
     log_transcription_result,
 )
 from .readiness import build_readiness, readiness_auth_enabled
+from fork_server.inference_client import InferenceClient
 from .runtime_config import ConfigError, normalize_cors_origins, normalize_http_origin
 from .task_router import router as task_router
 from .transcription_tasks import (
@@ -955,6 +956,7 @@ def create_app() -> FastAPI:
 
     @app.get("/ready")
     async def ready():
+        inference = InferenceClient.configured()
         payload, status_code = build_readiness(
             model=Config.model_type,
             version=__version__,
@@ -978,6 +980,12 @@ def create_app() -> FastAPI:
                 getattr(Config, "http_api_log_transcripts", False)
             ),
         )
+        if inference is not None:
+            inference_ready = await asyncio.to_thread(inference.ready)
+            payload["checks"]["inferencer_ready"] = inference_ready
+            if not inference_ready:
+                payload["status"] = "degraded"
+                status_code = 503
         return JSONResponse(content=payload, status_code=status_code)
 
     @app.get("/v1/models")

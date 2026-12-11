@@ -37,8 +37,8 @@ def enable_block(source, name):
 
 @unittest.skipUnless(compose_command(), "Docker Compose CLI is required; no daemon needed")
 class ComposeRenderTest(unittest.TestCase):
-    def render(self, env=None, block=None, profile=None):
-        source = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
+    def render(self, env=None, block=None, profile=None, filename="docker-compose.yml"):
+        source = (ROOT / filename).read_text(encoding="utf-8")
         for name in block or []:
             source = enable_block(source, name)
         clean = {k: v for k, v in os.environ.items()
@@ -87,6 +87,16 @@ class ComposeRenderTest(unittest.TestCase):
         self.assertEqual(web["environment"]["CAPSWRITER_WEB_ALLOW_PUBLIC_API_KEY"], "false")
         self.assertEqual(web["ports"][0]["host_ip"], "127.0.0.1")
         self.assertEqual(model["services"]["capswriter-server"]["environment"]["CAPSWRITER_HTTP_API_ENABLE"], "false")
+
+    def test_split_deployment_mounts_models_only_on_private_inferencer(self):
+        model = self.render({"CAPSWRITER_INFERENCE_KEY": "compose-test-only"}, filename="compose.inference.yml")
+        self.assertEqual(set(model["services"]), {"capswriter-server", "capswriter-inferencer"})
+        server = model["services"]["capswriter-server"]
+        inferencer = model["services"]["capswriter-inferencer"]
+        self.assertEqual(server["environment"]["CAPSWRITER_INFERENCE_URL"], "http://capswriter-inferencer:6018")
+        self.assertNotIn("ports", inferencer)
+        self.assertNotIn("/app/models", {mount["target"] for mount in server["volumes"]})
+        self.assertIn("/app/models", {mount["target"] for mount in inferencer["volumes"]})
 
     def test_idle_unload_timeout_reaches_server(self):
         key = "CAPSWRITER_MODEL_IDLE_UNLOAD_SECONDS"
