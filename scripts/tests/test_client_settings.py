@@ -17,12 +17,31 @@ from fork_client.practice import DiagnosticError, microphone_sample, replay_samp
 from fork_client.shortcut_keys import normalize_shortcut
 from fork_client.settings import (
     SettingsError, apply_overrides, effective_settings, load_overrides,
-    probe_connection, save_overrides, validate, websocket_url,
+    probe_connection, save_overrides, save_profile_changes, validate, websocket_url,
 )
 import start_client
 
 
 class ClientSettingsTest(unittest.TestCase):
+    def test_portable_profile_preserves_keys_only_for_matching_role_endpoints(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "client-settings.json"
+            role = {"provider": "openai", "api_url": "https://example.test/v1", "model": "previous", "api_key": "fixture"}
+            save_overrides({"input_device": "Desk mic", "roles": {name: role for name in ("same", "moved", "cleared")}}, path)
+            imported = {
+                "same": {"provider": "openai", "api_url": role["api_url"], "model": "new"},
+                "moved": {"provider": "openai", "api_url": "https://replacement.test/v1"},
+                "cleared": {"provider": "openai", "api_url": role["api_url"], "api_key": ""},
+            }
+            save_profile_changes({"roles": imported}, path)
+            saved = load_overrides(path)
+            self.assertEqual(saved["input_device"], "Desk mic")
+            self.assertEqual(saved["roles"]["same"]["api_key"], "fixture")
+            self.assertEqual(saved["roles"]["same"]["model"], "new")
+            self.assertNotIn("api_key", saved["roles"]["moved"])
+            self.assertEqual(saved["roles"]["cleared"]["api_key"], "")
+            self.assertNotIn("api_key", imported["same"])
+
     def test_round_trip_only_overrides_and_retains_advanced_settings(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "settings.json"

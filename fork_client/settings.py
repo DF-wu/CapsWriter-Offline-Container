@@ -267,8 +267,17 @@ def update_overrides(changes: dict, path: Path | None = None) -> dict:
 
 
 def save_profile_changes(changes: dict, path: Path) -> dict:
+    changes = validate(changes)
     with _settings_lock(path):
         current = initialize_profile(path, persist=False)
+        for name, role in changes.get("roles", {}).items():
+            previous = current.get("roles", {}).get(name, {})
+            same_endpoint = all(
+                role.get(field, ROLE_DEFAULTS[field]) == previous.get(field, ROLE_DEFAULTS[field])
+                for field in ("provider", "api_url")
+            )
+            if "api_key" not in role and "api_key" in previous and same_endpoint:
+                role["api_key"] = previous["api_key"]
         current = validate({**current, **changes})
         _write_overrides(current, path)
         return current
