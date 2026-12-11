@@ -2,7 +2,7 @@
 
 CapsWriter-Offline 在 WebSocket 服務之外，可選擇性提供與 [OpenAI Whisper Audio API](https://platform.openai.com/docs/api-reference/audio) 同形的 HTTP 端點。任何使用 OpenAI SDK 的程式只要把 `base_url` 指向本服務，即可零修改改用本地離線識別。
 
-> **核心承諾**：完整離線、與既有 WebSocket 識別共用同一個模型行程、可丟給任何 OpenAI 相容客戶端使用。
+WebSocket 與 HTTP 預設共用辨識行程。使用完整 CrispASR GGUF 時，可為原生長檔另啟 Musci 行程。
 
 ---
 
@@ -21,6 +21,7 @@ CapsWriter-Offline 在 WebSocket 服務之外，可選擇性提供與 [OpenAI Wh
 | `CAPSWRITER_HTTP_API_MAX_UPLOAD_MB` | `100` | 單次上傳上限（MB） |
 | `CAPSWRITER_HTTP_API_TASK_TIMEOUT` | `600` | 單次轉錄超時（秒）；ffmpeg 解碼與等待識別共用 |
 | `CAPSWRITER_HTTP_API_MAX_CONCURRENT_REQUESTS` | `2` | 同時允許進入上傳/解碼/等待識別的 HTTP 轉錄請求數 |
+| `CAPSWRITER_CRISPASR_ISOLATE_LONG_FILES` | `false` | 完整 GGUF 模式下為原生長檔另啟 Musci 行程。此行程於第一筆長檔載入，需額外 RAM 或 VRAM。 |
 | `CAPSWRITER_SERVER_MAX_WEBSOCKET_CONNECTIONS` | `8` | 同時 admitted 的 WebSocket client 上限；超額以 `1013` 拒絕 |
 | `CAPSWRITER_SERVER_MAX_WEBSOCKET_TASK_SECONDS` | `3600` | 單一 WebSocket task 的累計音訊秒數上限；超出時只終止該 composite stream |
 | `CAPSWRITER_HTTP_API_CORS_ORIGINS` | _(空)_ | 逗號分隔的瀏覽器 origin allowlist；空字串表示不加 CORS middleware |
@@ -94,13 +95,13 @@ OpenAI Whisper 規格的 multipart 端點。
 | 欄位 | 必填 | 預設 | 說明 |
 |---|---|---|---|
 | `file` | ✅ | — | 音訊檔；ffmpeg 能解的格式都行（mp3/wav/m4a/flac/ogg/webm/...） |
-| `model` | 是 | — | 必須為 `whisper-1` 的 OpenAI 相容 ID；**實際模型由 `CAPSWRITER_MODEL_TYPE` 決定** |
+| `model` | 是 | — | `whisper-1` 走相容轉錄。完整 CrispASR GGUF 模式也接受 `capswriter-crispasr`，直接執行整檔轉錄。 |
 | `language` | — | `auto` | 語言提示；接受 `chinese`/`english` 等統一名稱，也接受常見 OpenAI-style alias 如 `zh`、`en`、`ja`、`ko`；最長 32 字元，只允許英數與 `-`（`_` 會轉成 `-`） |
 | `prompt` | — | _(無)_ | 轉為 upstream `Task.context` 傳給 recognizer；會正規化換行並截斷到前 2048 字元 |
-| `response_format` | — | `json` | 五選一：`json`/`text`/`verbose_json`/`srt`/`vtt` |
-| `temperature` | — | `0.0` | OpenAI 相容占位 |
+| `response_format` | — | `json` | `json`、`text`、`verbose_json`、`srt` 或 `vtt`。`capswriter-crispasr` 另接受 `diarized_json`，左右聲道內容相同時回 `400`。 |
+| `temperature` | — | `0.0` | `whisper-1` 使用相容欄位。`capswriter-crispasr` 把提供的值交給原生推論。省略時沿用伺服器設定。 |
 
-上傳檔案會以 1 MiB chunk 讀取並即時套用 `CAPSWRITER_HTTP_API_MAX_UPLOAD_MB`，超限會立刻回 `413`，避免把整個大檔讀入記憶體。
+上傳和音訊時長超限會回 `413`。原生長檔從 multipart 暫存檔逐段解碼至 WAV，工作完成、取消或逾時後清理。`diarized_json` 使用聲道區分講者。單聲道及同軌雙聲道可改用其他輸出格式。
 
 **Headers**：
 
@@ -212,7 +213,7 @@ Ready 時回 `200`：
 
 ### 2.5 `GET /v1/models`
 
-OpenAI SDK 某些初始化路徑會打這個。回應一筆 wire compatibility model 紀錄；實際 engine 仍由 `CAPSWRITER_MODEL_TYPE` 決定：
+回應至少包含 `whisper-1`。實際推論引擎由 `CAPSWRITER_MODEL_TYPE` 決定。完整 CrispASR GGUF 模式另列出 `capswriter-crispasr`。
 
 ```json
 {"object": "list", "data": [{
@@ -335,7 +336,7 @@ console.log(r);
 
 ### 4.1 共用 recognizer
 
-整個服務只有**一個** recognizer 子進程。WebSocket 與 HTTP 任務都丟同一個 `state.queue_in`。模型只載入一次。
+WebSocket 與 HTTP 預設使用同一個辨識行程和 `state.queue_in`。開啟 `CAPSWRITER_CRISPASR_ISOLATE_LONG_FILES` 時，`capswriter-crispasr` 每次接受一筆原生長檔到另一個 Musci 行程。該行程在第一筆請求載入，重疊的原生請求回 `429`。預設兩個 HTTP 併發名額可讓一筆 `whisper-1` 與原生長檔並行。取消原生請求會回收其行程，由下一筆原生請求重新載入。
 
 ### 4.2 結果回流
 
@@ -357,14 +358,14 @@ HTTP request 成功、timeout、server error、upload 後斷線或客戶端取�
 - **結果派發有硬上限**：`queue_out` 最多 8 筆；每個 WebSocket peer 只有一個 active send 與最多 8 個依 task 排序的 pending snapshot。同 task intermediate 可 coalesce，不同 task final 會保留；send 超過五秒或 overflow 只隔離該 peer，不會阻塞 HTTP result 或其他 client。
 - **HTTP 請求有上限**：`CAPSWRITER_HTTP_API_MAX_CONCURRENT_REQUESTS` 限制同時進入上傳、解碼與等待識別的 request 數，避免大量請求同時佔用記憶體與 ffmpeg subprocess。
 - **解碼/格式化並行**：ffmpeg 解碼與 OpenAI 格式化在 asyncio loop 內可重疊。
-- **想高並發/低延遲 SLA**：在 HTTP 前加佇列或 LB 並橫向擴充 server 實例；不要在單一進程內多開 recognizer。
+- **聽寫與長檔並行**可用上文的獨立 Musci 行程。多筆長檔同時推論則需橫向擴充。
 
 預設兩個 active HTTP request 的 upload 與 decoded PCM 額度為
 `2 × (104,857,600 + 230,400,000) = 670,515,200` bytes。再計入 8 格 input queue、
 8 格 worker buffer、一個 active worker segment，以及兩個 HTTP producer 各自可能
 blocked 的一段，保守 logical HTTP audio-payload ceiling 恰為 `748,339,200` bytes
 （713.671875 MiB）。這不含模型、allocator、ffmpeg working memory、序列化瞬間 copy，
-也不含依連線個別有界的 WebSocket frame/cache。
+也不含依連線個別有界的 WebSocket frame/cache。該預算描述 `whisper-1` 分段路徑。原生長檔以暫存磁碟保存上傳和 PCM，CrispASR 行程另有推論記憶體用量。
 
 ---
 
@@ -409,7 +410,7 @@ HTTP API 預設只記錄 task id、時延、音訊大小、格式、語言與文
 
 | 限制 | 原因 | 影響 |
 |---|---|---|
-| `model` / `temperature` 為占位 | 由 `CAPSWRITER_MODEL_TYPE` 決定模型；無 sampling | OpenAI SDK 寫什麼都不影響 |
+| `whisper-1` 的 `temperature` 為相容欄位 | sampling 依伺服器辨識設定而定 | 需要逐次調整時可在完整 GGUF 模式使用 `capswriter-crispasr` |
 | 語言提示依 backend 支援度生效 | Qwen3-ASR 與 Fun-ASR-Nano 的支援語言不同 | 不支援的語言會落回該 backend 的預設行為 |
 | 無 streaming（SSE） | OpenAI Whisper API 本身亦無 streaming | 需 streaming 請用 WebSocket |
 | `/v1/audio/translations` 永不實作 | 本地模型不做翻譯 | 客戶端如用 `translate()`，請改 `transcribe()` |

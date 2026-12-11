@@ -8,6 +8,7 @@ Start with one successful dictation. The server runs recognition. The client rec
 
 | I want to… | Start here |
 |---|---|
+| Upgrade an existing v3 installation | [Back up, migrate, verify, and roll back](migration-v3-to-v4.md) |
 | Upgrade an existing V2 installation | [Back up, migrate, verify and roll back](migration-v2-to-v3.md) |
 | Dictate my first sentence on Windows | [Choose a package, test the microphone, and type into an app](getting-started.md#path-a-windows-desktop) |
 | Run the V3 server on Linux or a NAS | [Deploy the release image and check readiness](getting-started.md#path-c-linux-container-server) |

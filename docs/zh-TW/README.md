@@ -8,6 +8,7 @@
 
 | 我想做什麼 | 從這裡開始 |
 |---|---|
+| 將既有 v3 部署升級至 v4 | [備份、升級、驗收與回退](migration-v3-to-v4.md) |
 | 將既有 V2 部署升級至 V3 | [備份、升級、驗收與回復](migration-v2-to-v3.md) |
 | 用 Windows 快捷鍵輸入第一句話 | [選安裝包、試麥克風、確認上屏](getting-started.md#路徑-awindows-desktop) |
 | 在 Linux 或 NAS 架 V3 服務 | [部署正式映像並確認服務就緒](getting-started.md#路徑-c-linux-container-server) |
