@@ -1,30 +1,23 @@
 # 支援與安全
 
-> [文件首頁](README.md) · [English](../en/support-security.md) · [Release notes](release-notes.md)
+> [文件首頁](README.md) · [English](../en/support-security.md) · [發行說明](release-notes.md)
 
-本頁定義 fork v2 的「支援」意義與預設 security／privacy posture，並區分 automated
-contract evidence 與 manual release evidence。
+本頁說明 CapsWriter V3 的支援範圍，以及預設的安全與隱私設定。支援矩陣分別列出自動測試涵蓋的行為，以及發行前須以實機或實際建置產物確認的項目。
 
-![CapsWriter verification pipeline：涵蓋 upstream divergence、portable desktop／CLI、server／API／Docker、Web／TUI gates 與 cleanup](../assets/verification-pipeline.svg)
+![CapsWriter 驗證流程，涵蓋上游差異、桌面與 CLI、伺服器與 API、Docker、Web 與 TUI，以及產物清理](../assets/verification-pipeline.svg)
 
-文字等價說明：獨立 checks 會驗證 upstream drift、portable Python contract、以
-hash 安裝的 Windows PyInstaller build、ZIP relocation 與 EXE import smoke、
-server／API／Docker behavior、Web build／browser path、hash-locked TUI、文件與
-generated-artifact cleanup。真實 model、audio、GPU、display、browser device、
-tray／hook 與 known audio 仍是 automated CI 以外的明確 release evidence。
+各項自動檢查涵蓋上游差異、Python 跨平台行為、使用雜湊鎖定相依套件的 Windows PyInstaller 建置、ZIP 解壓後的移動測試、EXE 匯入檢查、伺服器與 API、Docker、Web 建置與瀏覽器操作、使用鎖定套件的 TUI、文件及產物清理。發行前還須實際載入模型、轉錄已知內容的音訊，並在目標環境確認 GPU、顯示系統、瀏覽器裝置、系統匣與全域快捷鍵等適用功能。
 
 ## 支援詞彙
 
-- **支援：**有 documented entrypoint 與 automated portable contract；release
-  operator 仍需蒐集表中列出的 hardware／artifact evidence。
-- **有限支援：**預期用途可用，但某項重要行為因 platform 不同，並在下方說明。
-- **不支援：**fork 刻意拒絕或未實作；清楚 fail／fallback 是預期結果。
-- **沒有 release gate：**code 可能偶然可執行，但在有 pinned automated／manual
-  gate 前，本專案不做 support claim。
+- **支援**。有明確的啟動方式與跨平台自動測試。發行前仍須完成表中列出的實機或產物驗證。
+- **有限支援**。可用於預期用途，表中會說明重要的平台限制。
+- **不支援**。此分支未實作或刻意停用，預期會顯示錯誤或改用替代方式。
+- **沒有 release gate**。目前缺少固定的自動測試與實機驗證流程，尚未列入支援範圍。
 
-## Platform 與 surface matrix
+## 平台與功能支援矩陣
 
-| Surface | 狀態 | Automated evidence | 必要 manual／release evidence |
+| 平台或功能 | 狀態 | 自動測試 | 發行前須驗證的項目 |
 |---|---|---|---|
 | Windows desktop package | 支援 | Windows 2022／Python 3.12 hash-only dependency install、PyInstaller build、relocation／ZIP extraction、reparse-point inspection、兩個 EXE import smoke，以及四組 source matrix | 真實 Windows 的 tray、shortcut、microphone、FFmpeg、model/runtime asset、known audio、選用 API、CPU、DirectML 與 GPU profile，以及 clean child shutdown |
 | Linux X11 desktop shortcut | 有限支援 | Backend detection、callback mapping、listener wiring、failure downgrade tests | 真實 X11 session、keyboard/mouse device、所選 shortcut 與 text-injection workflow |
@@ -39,10 +32,10 @@ tray／hook 與 known audio 仍是 automated CI 以外的明確 release evidence
 | 無 GUI CLI | Windows／Linux Python 3.10、3.12 支援 | 四組 OS／Python portability matrix 與 packaged zipapp smoke | 需要 `speak` 時的 target local TTS command／voice |
 | Textual TUI core file workflow | Windows／Linux Python 3.10–3.12 支援 | Ubuntu 24.04／Windows 2022 × Python 3.10／3.12 四組 hash-locked no-skip Pilot matrix | Target terminal rendering；Windows release 需要 Windows terminal run |
 | TUI 選用 microphone | Native stack／device 可用時支援 | Bounded recorder unit／Pilot contracts | Target OS 的 `sounddevice`、PortAudio、permission、real device、cleanup |
-| macOS product | 沒有 release gate | 只有個別 portable helper 可能有 tests | 無 project-level desktop／server／client support claim |
+| [Intel Ventura 原生 Musci 伺服器](macos-intel-server.md) | 支援 Ventura 13.5 及其後的 13.x 版本 | 跨平台測試涵蓋主機條件、Radeon 選擇、模型版本固定與啟動流程 | 從新檢出的原始碼建置，以 CPU 和 Radeon 分別驗證兩套模型的 WebSocket 最終逐字稿，並保留 GPU 運算計時、排程與關閉紀錄 |
+| macOS 桌面、Apple Silicon 與其他 Mac 配置 | 尚未納入發行驗證 | 個別可攜輔助程式測試 | 各項功能需另行驗證 |
 
-「Windows + Linux fork」指的是上表的 documented surfaces，不代表每一種 display
-server、browser、audio device 或 accelerator 都有相同行為。
+支援範圍以上表列出的功能與配置為準。
 
 ## Security defaults
 
@@ -162,6 +155,7 @@ output 不足。
 - portable Ubuntu／Windows matrix logs；
 - isolated API contract 與四組 Ubuntu／Windows TUI no-skip logs；
 - root verification、Web build／browser／image smoke、docs、cleanup logs；
+- 宣稱支援 Mac 原生伺服器時，保留 [Intel Ventura 實機驗證](macos-intel-server.md#實機發行驗證)；
 - 發布 Windows binary 時實際上傳 ZIP、digest，以及 hash-install／build／
   relocation／兩個 EXE self-check workflow results；
 - 宣稱 Linux desktop shortcut 時的 real X11 results；
@@ -175,6 +169,4 @@ Command 請見[驗證](../verification.md)，目前 snapshot 請見
 
 ## Lifecycle
 
-Fork v2 為 active。Legacy fork v1 保持隔離，只接受重大、安全、相容性、model
-asset 維護。不可把 v2 整體 merge 到 v1；應人工 port 小型 reviewed fix，並在
-target generation 測試。詳見 [v1／v2 維護政策](versioning.md)。
+V3 為目前的發行分支。詳見[版本與維護政策](versioning.md)。

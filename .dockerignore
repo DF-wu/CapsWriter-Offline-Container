@@ -21,6 +21,7 @@ client/web/*.tsbuildinfo
 .fork-archive-*/
 
 # Local tooling state
+.capswriter-macos/
 .claude/
 .serena/
 .sisyphus/

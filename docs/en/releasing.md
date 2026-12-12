@@ -40,6 +40,10 @@ every write. To also rule out publishing during a running refresh, enable
 **Settings → General → Releases → Immutable releases**: GitHub then rejects any
 asset change after publication.
 
+## Intel Ventura source profile
+
+For a release that advertises the native Musci server, run the [Intel Ventura hardware gate](macos-intel-server.md#hardware-release-gate) from the exact candidate source. Add the sanitized build and smoke results to the release validation evidence. The portable tests run in the standard verification jobs. The source archive carries the recipe and dependency lock.
+
 ## Steps
 
 1. Merge the release PR and wait for `ci`, `portability` and both image

@@ -10,13 +10,13 @@
 
 [![Release](https://img.shields.io/github/v/release/DF-wu/CapsWriter-Offline-Container?include_prereleases&label=release)](https://github.com/DF-wu/CapsWriter-Offline-Container/releases)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20Linux-334155)](docs/zh-TW/desktop-portability.md)
+[![支援矩陣](https://img.shields.io/badge/support-Windows%20%7C%20Linux%20%7C%20Intel%20Mac%20server-334155)](docs/zh-TW/support-security.md)
 [![Docker](https://img.shields.io/badge/docker-ready-2496ED?logo=docker&logoColor=white)](docker-compose.yml)
 [![OpenAI compatible](https://img.shields.io/badge/OpenAI%20audio-compatible-10A37F)](docs/zh-TW/openai-api.md)
 
 </div>
 
-**開始使用 V3** · [在 Windows 聽寫](docs/zh-TW/getting-started.md#路徑-awindows-desktop) · [架設 Linux 伺服器](docs/zh-TW/getting-started.md#路徑-c-linux-container-server) · [用 NVIDIA 執行 Musci](docs/zh-TW/qwen-gguf-override.md#在-nvidia-執行-musci)
+**開始使用 V3** · [在 Windows 聽寫](docs/zh-TW/getting-started.md#路徑-awindows-desktop) · [架設 Linux 伺服器](docs/zh-TW/getting-started.md#路徑-c-linux-container-server) · [架設 Intel Mac 伺服器](docs/zh-TW/macos-intel-server.md) · [用 NVIDIA 執行 Musci](docs/zh-TW/qwen-gguf-override.md#在-nvidia-執行-musci)
 
 Windows x64 套件與 SHA-256 校驗碼可從 [V3.0.1 正式版](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v3.0.1)下載。已在使用 V2，請依 [V2 → V3 升級指南](docs/zh-TW/migration-v2-to-v3.md)備份並升級。
 
@@ -90,6 +90,7 @@ Server 提供兩個介面，給不同的 Client 使用：
 | 在腳本／SSH／CI 裡批次轉錄 | 任一已開 HTTP 的 Server | CLI | [CLI 指南](docs/zh-TW/cli-client.md) |
 | 把現有 OpenAI Whisper 程式改成本機 | 任一已開 HTTP 的 Server | OpenAI SDK／curl | [API 指南](docs/zh-TW/openai-api.md) |
 | Linux 桌面語音輸入 | 同一台 Linux（source） | Linux X11 桌面 Client | [開始使用：Linux X11](docs/zh-TW/getting-started.md#路徑-blinux-x11-desktop) |
+| 在 Intel Ventura 本機執行 Musci | 無圖形介面的原生 CPU 或 Radeon 伺服器 | 本機 V3 WebSocket 用戶端 | [Intel Mac 原生伺服器](docs/zh-TW/macos-intel-server.md) |
 
 ## 快速開始 A：Windows 桌面語音輸入
 

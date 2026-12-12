@@ -17,6 +17,7 @@ from typing import BinaryIO
 import wave
 
 import numpy as np
+from fork_server import native_macos
 
 from ..queue_limits import MAX_TASK_AUDIO_SECONDS
 from .base import BaseASREngine, EngineCapabilities, RecognitionStream
@@ -27,6 +28,7 @@ LOOPBACK = "127.0.0.1"
 SAMPLE_RATE = 16000
 MAX_RESPONSE_BYTES = 1024 * 1024
 _CUDA_INIT_LINE = b"crispasr_init_gpu_backend: using preferred GPU backend: CUDA0"
+_VULKAN_INIT_LINE = b"crispasr_init_gpu_backend: using preferred GPU backend: Vulkan0"
 _CUDA_LIBRARY_DIRS = (
     "/opt/capswriter/crisp-cuda/nvidia/cuda_runtime/lib",
     "/opt/capswriter/crisp-cuda/nvidia/cublas/lib",
@@ -71,6 +73,26 @@ def _confirm_cuda_init(stderr: BinaryIO, confirmed: threading.Event) -> None:
         # Discard all later output, including request logs, without filling the pipe.
         while stderr.read(65536):
             pass
+
+
+def _confirm_vulkan_init(stderr: BinaryIO, confirmed: threading.Event, device: str, trace: bool) -> None:
+    """Confirm the masked adapter and the backend that actually initialized."""
+    prefix = f"ggml_vulkan: 0 = {device} (MoltenVK) |".encode("ascii")
+    selected = initialized = False
+    at_line_start = True
+    with stderr:
+        while line := stderr.readline(4096):
+            if at_line_start and line.endswith(b"\n"):
+                selected |= line.startswith(prefix)
+                initialized |= line.rstrip(b"\r\n") in (
+                    _VULKAN_INIT_LINE, _VULKAN_INIT_LINE + b" (via registry 'Vulkan')",
+                )
+                if selected and initialized and not confirmed.is_set():
+                    print(f"CrispASR initialized Vulkan0 on {device} (MoltenVK).", file=sys.stderr, flush=True)
+                    confirmed.set()
+                if trace and line.lstrip().startswith((b"## SPLIT #", b"MUL_MAT", b"Total time:", b"ggml_vulkan memory:")):
+                    print(line.decode("ascii", "replace").rstrip(), file=sys.stderr, flush=True)
+            at_line_start = line.endswith(b"\n")
 
 
 class _FullAudioStream(RecognitionStream):
@@ -123,6 +145,8 @@ class QwenFullGGUFEngine(BaseASREngine):
         runtime_path: Path,
         *,
         backend: str = "cpu",
+        vulkan_device: tuple[int, str] | None = None,
+        vulkan_trace: bool = False,
         chunk_size: float = 30.0,
         startup_timeout: float = 180.0,
         request_timeout: float = 300.0,
@@ -136,9 +160,13 @@ class QwenFullGGUFEngine(BaseASREngine):
             raise FileNotFoundError(f"Full-audio Qwen3-ASR GGUF missing: {self.model_path}")
         if not self.runtime_path.is_file():
             raise FileNotFoundError(f"CrispASR executable missing: {self.runtime_path}")
-        if backend not in {"cpu", "cuda"}:
-            raise ValueError("CrispASR backend must be cpu or cuda")
+        if backend not in {"cpu", "cuda", "vulkan"}:
+            raise ValueError("CrispASR backend must be cpu, cuda or vulkan")
+        if backend == "vulkan" and (sys.platform != "darwin" or vulkan_device is None):
+            raise ValueError("Vulkan requires the native macOS launcher and a probed Radeon.")
         self.backend = backend
+        self.vulkan_device = vulkan_device
+        self.vulkan_trace = vulkan_trace
         if not math.isfinite(chunk_size) or not 1 <= chunk_size <= MAX_TASK_AUDIO_SECONDS:
             raise ValueError(f"CrispASR chunk size must be 1 to {MAX_TASK_AUDIO_SECONDS:g} seconds")
         if not all(math.isfinite(value) and value > 0 for value in (startup_timeout, request_timeout)):
@@ -204,6 +232,7 @@ class QwenFullGGUFEngine(BaseASREngine):
             self._port = reservation.getsockname()[1]
         self._api_key = secrets.token_hex(32)
         cuda_init = threading.Event() if self.backend == "cuda" else None
+        vulkan_init = threading.Event() if self.backend == "vulkan" else None
         argv = [
             str(self.runtime_path),
             "--server",
@@ -211,7 +240,7 @@ class QwenFullGGUFEngine(BaseASREngine):
             "-m", str(self.model_path),
             "--host", LOOPBACK,
             "--port", str(self._port),
-            *(["--gpu-backend", "cuda", "--device", "0"] if cuda_init else ["--no-gpu"]),
+            *(["--gpu-backend", self.backend, "--device", "0"] if cuda_init or vulkan_init else ["--no-gpu"]),
             "--lid-backend", "off",
             "--language", "auto",
         ]
@@ -222,6 +251,13 @@ class QwenFullGGUFEngine(BaseASREngine):
             if not name.startswith("CRISPASR_")
         }
         environment["CRISPASR_API_KEYS"] = self._api_key
+        if vulkan_init:
+            physical_index, device_name = self.vulkan_device
+            environment["GGML_VK_VISIBLE_DEVICES"] = str(physical_index)
+            environment["CRISPASR_CORE_ATTN_EAGER_F32"] = "1"
+            if self.vulkan_trace:
+                environment.update(GGML_SCHED_DEBUG="2", GGML_VK_PERF_LOGGER="1",
+                                   GGML_VK_PERF_LOGGER_FREQUENCY="1", GGML_VK_MEMORY_LOGGER="1")
         if sys.platform.startswith("linux"):
             # Avoid loading an ABI-incompatible ggml selected for split Qwen.
             library_dirs = [str(self.runtime_path.parent)]
@@ -233,7 +269,7 @@ class QwenFullGGUFEngine(BaseASREngine):
             env=environment,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
-            stderr=subprocess.PIPE if cuda_init else subprocess.DEVNULL,
+            stderr=subprocess.PIPE if cuda_init or vulkan_init else subprocess.DEVNULL,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
         deadline = time.monotonic() + self.startup_timeout
@@ -241,6 +277,12 @@ class QwenFullGGUFEngine(BaseASREngine):
             if cuda_init:
                 threading.Thread(
                     target=_confirm_cuda_init, args=(self._process.stderr, cuda_init),
+                    name="crispasr-stderr", daemon=True,
+                ).start()
+            if vulkan_init:
+                threading.Thread(
+                    target=_confirm_vulkan_init,
+                    args=(self._process.stderr, vulkan_init, device_name, self.vulkan_trace),
                     name="crispasr-stderr", daemon=True,
                 ).start()
             while (remaining := deadline - time.monotonic()) > 0:
@@ -270,6 +312,10 @@ class QwenFullGGUFEngine(BaseASREngine):
                         "CrispASR did not initialize CUDA0. Check the NVIDIA driver "
                         "and container GPU access."
                     )
+                if vulkan_init and not vulkan_init.wait(min(1.0, max(0.0, deadline - time.monotonic()))):
+                    raise RuntimeError("CrispASR did not confirm Vulkan0 on the selected Radeon.")
+                if native_macos.active():
+                    print(f"CrispASR loopback port {self._port}.", file=sys.stderr, flush=True)
                 return
             raise TimeoutError(f"CrispASR did not load the Qwen3-ASR model within {self.startup_timeout:g}s")
         except BaseException:

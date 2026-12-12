@@ -155,6 +155,7 @@ def load_process_manager_namespace() -> dict:
                                    line=lambda *_args, **_kwargs: None),
         "logger": logger,
         "Manager": lambda: SimpleNamespace(list=lambda: []),
+        "native_macos": SimpleNamespace(active=lambda: False),
         "math": math,
         "os": os,
         "Process": object,

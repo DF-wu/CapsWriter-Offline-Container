@@ -10,13 +10,13 @@ English · [繁體中文](README.zh-TW.md)
 
 [![Release](https://img.shields.io/github/v/release/DF-wu/CapsWriter-Offline-Container?include_prereleases&label=release)](https://github.com/DF-wu/CapsWriter-Offline-Container/releases)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20Linux-334155)](docs/en/desktop-portability.md)
+[![Support matrix](https://img.shields.io/badge/support-Windows%20%7C%20Linux%20%7C%20Intel%20Mac%20server-334155)](docs/en/support-security.md)
 [![Docker](https://img.shields.io/badge/docker-ready-2496ED?logo=docker&logoColor=white)](docker-compose.yml)
 [![OpenAI compatible](https://img.shields.io/badge/OpenAI%20audio-compatible-10A37F)](docs/en/openai-api.md)
 
 </div>
 
-**Get started with V3** · [Dictate on Windows](docs/en/getting-started.md#path-a-windows-desktop) · [Run a Linux server](docs/en/getting-started.md#path-c-linux-container-server) · [Use Musci on NVIDIA](docs/en/qwen-gguf-override.md#run-musci-on-nvidia)
+**Get started with V3** · [Dictate on Windows](docs/en/getting-started.md#path-a-windows-desktop) · [Run a Linux server](docs/en/getting-started.md#path-c-linux-container-server) · [Run an Intel Mac server](docs/en/macos-intel-server.md) · [Use Musci on NVIDIA](docs/en/qwen-gguf-override.md#run-musci-on-nvidia)
 
 Download the Windows x64 ZIPs and checksums from the [V3.0.1 release](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v3.0.1). Already running V2? Follow the [V2 → V3 migration guide](docs/en/migration-v2-to-v3.md).
 
@@ -93,6 +93,7 @@ The server exposes two interfaces for different clients:
 | Batch-transcribe from scripts / SSH / CI | Any server with HTTP enabled | CLI | [CLI guide](docs/en/cli-client.md) |
 | Move existing OpenAI Whisper code on-prem | Any server with HTTP enabled | OpenAI SDK / curl | [API guide](docs/en/openai-api.md) |
 | Dictate on a Linux desktop | The same Linux machine (source) | Linux X11 desktop client | [Getting started: Linux X11](docs/en/getting-started.md) |
+| Run Musci locally on Intel Ventura | Headless native CPU or Radeon server | Local V3 WebSocket client | [Native Intel Mac server](docs/en/macos-intel-server.md) |
 
 ## Quick start A: Windows desktop dictation
 

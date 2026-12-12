@@ -13,6 +13,7 @@ import re
 from urllib.parse import unquote, urlsplit
 
 from fork_server.http_api.runtime_config import ConfigError
+from fork_server import native_macos
 
 SOURCE_ENV = "CAPSWRITER_QWEN_GGUF_SOURCE"
 BACKEND_ENV = "CAPSWRITER_QWEN_GGUF_BACKEND"
@@ -29,6 +30,8 @@ MAX_MODEL_BYTES = 8 * 1024**3
 def full_gguf_backend(environ: Mapping[str, str] | None = None) -> str:
     env = os.environ if environ is None else environ
     backend = env.get(BACKEND_ENV, "").strip().lower() or "cpu"
+    if backend == "vulkan" and native_macos.active():
+        return backend
     if backend not in {"cpu", "cuda"}:
         raise ConfigError(f"{BACKEND_ENV} must be cpu or cuda")
     hardware = env.get("CAPSWRITER_INFERENCE_HARDWARE", "").strip() or env.get("CAPSWRITER_GPU_MODE", "")
@@ -54,6 +57,8 @@ def crisp_runtime_variant() -> str:
 
 
 def crisp_runtime_path(variant: str | None = None) -> Path:
+    if variant is None and native_macos.active():
+        return native_macos.STATE / "build" / full_gguf_backend() / "bin" / "crispasr"
     return CACHE_ROOT / f"crispasr-{CRISP_VERSION}-{variant or crisp_runtime_variant()}" / "crispasr"
 
 _MUSCI_REPO = "https://huggingface.co/cstr/musci-asr-qwen-1019-GGUF/resolve"
@@ -84,6 +89,8 @@ class QwenOverride:
 
     @property
     def model_path(self) -> Path:
+        if native_macos.active() and any(self.url == entry[0] for entry in _MUSCI_MODELS.values()):
+            return native_macos.STATE / "models" / Path(urlsplit(self.url).path).name
         if self.url == "local":
             return LOCAL_MODEL_PATH
         return self.cache_dir / MODEL_FILENAME

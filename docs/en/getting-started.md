@@ -67,6 +67,10 @@ docker compose logs --tail=50 capswriter-server
 
 The first start downloads the selected model. Once `docker compose ps` reports `healthy`, you can send audio. Restarts reuse verified weights. Changing models replaces the weights in the volume and requires a download for the new selection. [Switch models or start offline](deployment.md#model-persistence-and-bootstrap-locking) · [GPU and network deployment](../compose.md)
 
+## Path D · Intel Mac server
+
+On a qualifying Intel Ventura host, the native source launcher serves Musci on local WebSocket. Use the Mac guide to build the CPU or Radeon runtime, fetch verified weights, and run the supplied known-audio check. [Native Intel Mac server](macos-intel-server.md)
+
 ## Connect a client
 
 Desktop clients use WebSocket on `6016`. The Web Console, CLI, TUI, and SDK use HTTP on `6017`. If someone else operates the server, use the API address and key they supply. For your own deployment, edit these values in the server's `.env`, replacing the example key with a random key of your own. This example allows a browser and CLI running on the Docker host:

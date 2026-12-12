@@ -296,6 +296,10 @@ Both verification and publication jobs also require `refs/heads/master`, so a
 manual dispatch from a feature branch cannot overwrite the production
 `latest` tag.
 
+## Intel Ventura source verification
+
+The portable suite exercises host eligibility, Radeon selection, the model manifest and startup guards. On a qualifying Intel Mac, verify both Musci checkpoints through the actual loopback server. The Radeon check also requires timed device work and single-device scheduler splits. See the [English hardware gate](en/macos-intel-server.md#hardware-release-gate) or [繁體中文實機發行驗證](zh-TW/macos-intel-server.md#實機發行驗證).
+
 ## Evidence expected before release
 
 For a release candidate, keep these artifacts or logs:

@@ -67,6 +67,10 @@ docker compose logs --tail=50 capswriter-server
 
 首次啟動會下載選定的模型。等 `docker compose ps` 顯示 `healthy` 後，即可送出第一筆音訊。下次啟動會直接沿用已驗證的權重。若改用其他模型，伺服器會先移除原本的一套，再下載這次選定的權重。[切換模型與離線啟動](deployment.md#model-persistence-與-bootstrap-lock) · [GPU 與網路部署](../compose.md)
 
+## 路徑 D · Intel Mac 伺服器
+
+符合條件的 Intel Ventura 主機可從原始碼啟動 Musci，提供本機 WebSocket 服務。請依 Mac 指南建置 CPU 或 Radeon 版本、下載經驗證的權重，並執行隨附的已知音訊測試。[Intel Mac 原生伺服器](macos-intel-server.md)
+
 ## 連接 client
 
 桌面 Client 使用 WebSocket `6016`。Web、CLI、TUI 與 SDK 使用 HTTP `6017`。若 Server 已由其他人部署，直接使用其提供的 API 位址和金鑰。自行部署時，在 Server 的 `.env` 編輯下列值，將範例金鑰換成自己產生的隨機字串。此例供同一台主機上的瀏覽器與 CLI 使用：
