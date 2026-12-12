@@ -44,7 +44,6 @@ import {
   clearHistory,
   loadHistory,
   loadSettings,
-  saveHistory,
   saveSettings,
 } from "./lib/storage";
 import { loadVoices, speakText } from "./lib/speech";
@@ -554,9 +553,10 @@ export default function App() {
       setTranscript(result);
       setEditedText(null);
       setTtsText(result.text);
-      setHistory(addHistory(makeRecord(result, audio)));
-      setStatusKind("ok");
-      setStatusText(`完成：${result.text.length} 字`);
+      const next = addHistory(makeRecord(result, audio));
+      setHistory(next.history);
+      setStatusKind(next.saved ? "ok" : "degraded");
+      setStatusText(next.saved ? `完成：${result.text.length} 字` : "轉錄完成，未儲存至歷史，請先下載");
     } catch (error) {
       if (!mountedRef.current || runId !== transcriptionRunRef.current) return;
       if (error instanceof DOMException && error.name === "AbortError") {
@@ -629,7 +629,11 @@ export default function App() {
     ) {
       return;
     }
-    clearHistory();
+    if (!clearHistory()) {
+      setStatusKind("error");
+      setStatusText("無法清除瀏覽器歷史");
+      return;
+    }
     setHistory([]);
     setStatusKind("ok");
     setStatusText("歷史已清除");
@@ -1065,7 +1069,6 @@ export default function App() {
                     title="下載"
                     aria-label={`下載 ${record.sourceName}`}
                     onClick={() => {
-                      saveHistory(history);
                       downloadText(
                         `capswriter-${record.id}.${extensionForFormat(record.format)}`,
                         typeof record.raw === "string" ? record.raw : JSON.stringify(record.raw, null, 2),

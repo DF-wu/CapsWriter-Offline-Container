@@ -265,6 +265,55 @@ describe("App", () => {
     expect(loadHistory()).toEqual([]);
   });
 
+  it("does not report a successful clear when local storage refuses removal", async () => {
+    saveHistory([{
+      id: "original", createdAt: "2026-07-17T00:00:00Z", sourceName: "private.wav",
+      durationSeconds: 1, format: "text", text: "private", raw: "private",
+    }]);
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    vi.spyOn(Storage.prototype, "removeItem").mockImplementation(() => {
+      throw new Error("storage blocked");
+    });
+    renderPage();
+    await userEvent.click(screen.getByRole("button", { name: "清除全部歷史" }));
+    expect(screen.getByText("無法清除瀏覽器歷史")).toBeTruthy();
+    expect(screen.getByText("private.wav")).toBeTruthy();
+    expect(loadHistory()).toHaveLength(1);
+  });
+
+  it("never restores history cleared in another tab when downloading a result", async () => {
+    saveHistory([{
+      id: "original", createdAt: "2026-07-17T00:00:00Z", sourceName: "private.wav",
+      durationSeconds: 1, format: "text", text: "private", raw: "private",
+    }]);
+    const download = vi.spyOn(downloads, "downloadText").mockImplementation(() => {});
+    renderPage();
+    localStorage.clear();
+    await userEvent.click(screen.getByRole("button", { name: "下載 private.wav" }));
+    expect(download).toHaveBeenCalledWith("capswriter-original.txt", "private");
+    expect(loadHistory()).toEqual([]);
+  });
+
+  it("keeps the original downloadable and warns when the history write fails", async () => {
+    const raw = { text: "保留原文" };
+    vi.stubGlobal("fetch", vi.fn(async () => jsonResponse(raw)));
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:meeting");
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    const download = vi.spyOn(downloads, "downloadText").mockImplementation(() => {});
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("quota exceeded");
+    });
+    const { container } = renderPage();
+    await userEvent.upload(container.querySelector(".file-input") as HTMLInputElement,
+      new File(["RIFF"], "meeting.wav", { type: "audio/wav" }));
+    fireEvent.click(screen.getByRole("button", { name: "轉錄" }));
+    expect(await screen.findByText(/轉錄完成，未儲存至歷史/)).toBeTruthy();
+    expect(screen.getByRole("textbox", { name: "轉錄內容" })).toHaveProperty("value", raw.text);
+    fireEvent.click(screen.getByRole("button", { name: "下載原始辨識結果" }));
+    expect(download).toHaveBeenCalledWith(expect.stringMatching(/\.json$/), JSON.stringify(raw, null, 2));
+    expect(loadHistory()).toEqual([]);
+  });
+
   it("opens the audio file picker from the keyboard", async () => {
     const user = userEvent.setup();
     const { container } = renderPage();
