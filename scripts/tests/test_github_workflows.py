@@ -50,6 +50,30 @@ def workflow_job(source: str, job_name: str) -> str:
 
 
 class GitHubWorkflowTest(unittest.TestCase):
+    def test_ci_avoids_duplicate_branch_runs_and_only_cancels_superseded_prs(self) -> None:
+        for filename in ("ci.yml", "portability.yml"):
+            with self.subTest(filename=filename):
+                trigger = read_workflow(filename).split("\njobs:", 1)[0]
+                self.assertIn('  push:\n    branches: [master]\n    tags: ["**"]', trigger)
+                self.assertIn("  pull_request:\n  workflow_dispatch:", trigger)
+                self.assertIn("group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}", trigger)
+                self.assertIn("cancel-in-progress: ${{ github.event_name == 'pull_request' }}", trigger)
+
+    def test_compose_cli_is_required_but_render_suite_runs_once_via_discovery(self) -> None:
+        verify = workflow_job(read_workflow("ci.yml"), "verify")
+        self.assertIn("docker compose version", verify)
+        self.assertNotIn("scripts.tests.test_compose_render", verify)
+        self.assertIn("python scripts/verify_all.py", verify)
+
+    def test_integrated_console_is_tested_before_packaging_and_publication(self) -> None:
+        for filename in ("release.yml", "publish-server-image.yml"):
+            with self.subTest(filename=filename):
+                verify = workflow_job(read_workflow(filename), "verify")
+                self.assertIn("cache: npm", verify)
+                self.assertIn("cache-dependency-path: client/web/package-lock.json", verify)
+                self.assertIn("run: python scripts/verify_all.py\n", verify)
+                self.assertNotIn("--skip-web", verify)
+
     def test_workflows_pin_runner_images(self) -> None:
         for path in sorted(WORKFLOWS.glob("*.yml")):
             source = path.read_text(encoding="utf-8")
@@ -187,6 +211,10 @@ class GitHubWorkflowTest(unittest.TestCase):
         self.assertIn('python-version: "3.12"', job)
         self.assertIn('PYTHONNOUSERSITE: "1"', job)
         self.assertIn("CAPSWRITER_BUILD_VARIANT: ${{ inputs.variant }}", job)
+        self.assertIn("cache: pip", job)
+        self.assertIn("cache-dependency-path: |\n            requirements/windows-build-bootstrap.lock\n            requirements/windows-build.lock", job)
+        self.assertIn("client\\web\\dist\\index.html", job)
+        self.assertIn("client\\web\\dist\\assets", job)
         self.assertIn("ref: ${{ inputs.ref }}", job)
         # Inputs reach scripts only through the environment, never inline.
         self.assertNotIn("${{ inputs.", run_blocks(job))
@@ -274,7 +302,6 @@ class GitHubWorkflowTest(unittest.TestCase):
             with self.subTest(job=name):
                 self.assertIn("needs: resolve", job)
                 self.assertIn("ref: ${{ needs.resolve.outputs.sha }}", job)
-        self.assertIn("python scripts/verify_all.py --skip-web", verify)
         self.assertIn("CAPSWRITER_UPSTREAM_BASE: upstream/master", verify)
         self.assertIn("--requirement requirements/api-test.lock", verify)
         self.assertIn("scripts/verify_api_contract.py", verify)
@@ -515,7 +542,6 @@ class GitHubWorkflowTest(unittest.TestCase):
         self.assertIn(f"uses: actions/setup-node@{PINNED_ACTIONS['actions/setup-node']}", verify)
         self.assertIn('node-version: "24"', verify)
         self.assertIn("CAPSWRITER_UPSTREAM_BASE: upstream/master", verify)
-        self.assertIn("python scripts/verify_all.py --skip-web", verify)
         self.assertIn('python -m venv "$RUNNER_TEMP/api-contract"', verify)
         self.assertIn("--require-hashes", verify)
         self.assertIn("--only-binary=:all:", verify)
@@ -529,6 +555,7 @@ class GitHubWorkflowTest(unittest.TestCase):
         self.assertIn("--entrypoint python \"$candidate\" -m pip check", publish)
         self.assertIn("sentencepiece", publish)
         self.assertIn("from fork_server.bootstrap import", publish)
+        self.assertIn("/app/client/web/dist", publish)
         self.assertIn("os.getuid() == 0", publish)
         self.assertIn("--entrypoint sh \"$candidate\" -n", publish)
         self.assertLess(

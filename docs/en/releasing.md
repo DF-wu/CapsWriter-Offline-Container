@@ -26,7 +26,7 @@ no Linux tarball (the image is the Linux deliverable).
 | Job | Runner | Gate |
 |---|---|---|
 | `resolve` | Ubuntu 24.04 | Tag matches `fork-vX.Y.Z[-suffix]` and its commit is on `master` |
-| `verify` | Ubuntu 24.04 | `scripts/verify_all.py --skip-web` (source, docs, upstream divergence, server and script suites) and the functional HTTP API contract in an isolated hash-locked environment |
+| `verify` | Ubuntu 24.04 | `scripts/verify_all.py` (source, docs, upstream divergence, server and script suites, Web console tests and production build) and the functional HTTP API contract in an isolated hash-locked environment |
 | `desktop-tests` | Windows 2022 | The same desktop/packaging unit suites as `portability.yml`, plus the dependency-free CLI verifier |
 | `windows-package` | Windows 2022 | [`windows-package.yml`](../../.github/workflows/windows-package.yml) for `full` and `client`: hash-locked build, relocation, layout and reparse-point checks, client-only exclusions, `--artifact-self-check` of every EXE, and a `start_client.exe --status` smoke |
 | `publish-draft` | Ubuntu 24.04 | Downloads the exact tested ZIPs, adds the source ZIP, writes and re-verifies `SHA256SUMS`, looks up the `sha-<commit>` image digests and creates or refreshes the draft |

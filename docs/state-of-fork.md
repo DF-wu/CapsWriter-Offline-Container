@@ -201,7 +201,7 @@ ASR／標點／對齊模型與推論算法仍由 upstream `core/server/engines/*
 - Standalone hotword `.py` 與 notebook demo 都以 `CAPSWRITER_OLLAMA_CHAT_TIMEOUT` 限制 local Ollama request。
 - GUI tray restart 與 hotword-file default opener subprocesses 使用 detached stdio/session launch，避免使用者動作或重啟 child 繼承 console/verification handles。
 - [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) 以 pinned `ubuntu-24.04` runner 跑 root gate，且 checkout 不保留 git credentials。
-- [`.github/workflows/publish-server-image.yml`](../.github/workflows/publish-server-image.yml) 先跑 `python scripts/verify_all.py --skip-web`，通過後才 push 完整 commit SHA 的 immutable server tag 與 provenance/SBOM；獨立 10 分鐘 promotion job 會重查目前 `master` tip，再以已驗證 digest 更新並回讀 `latest`。
+- [`.github/workflows/publish-server-image.yml`](../.github/workflows/publish-server-image.yml) 先跑 `python scripts/verify_all.py`，通過後才 push 完整 commit SHA 的 immutable server tag 與 provenance/SBOM。獨立 10 分鐘 promotion job 會重查目前 `master` tip，再以已驗證 digest 更新並回讀 `latest`。
 - [`.github/workflows/publish-web-image.yml`](../.github/workflows/publish-web-image.yml) 對 Web Docker smoke 使用同一 release gate／immutable-tag／guarded-digest-promotion 流程。兩條 workflow 都以固定 per-ref group 序列化、設定 job deadline、使用 pinned runner/actions、non-persistent checkout credentials，且只有 registry mutation jobs 取得 `packages: write`。
 
 ---

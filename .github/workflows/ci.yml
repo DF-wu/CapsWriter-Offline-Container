@@ -2,8 +2,14 @@ name: ci
 
 on:
   push:
+    branches: [master]
+    tags: ["**"]
   pull_request:
   workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -36,10 +42,9 @@ jobs:
           cache: npm
           cache-dependency-path: client/web/package-lock.json
 
-      - name: Verify single Compose deployment variants (no daemon or GPU)
-        run: |
-          docker compose version
-          python -m unittest scripts.tests.test_compose_render -v
+      # verify_all discovers test_compose_render, which skips without the CLI.
+      - name: Require Docker Compose for the render tests
+        run: docker compose version
 
       - name: Verify
         env:
@@ -95,8 +100,10 @@ jobs:
       - name: Install lifecycle dependencies and display
         run: |
           python -m pip install --require-hashes --only-binary=:all: -r requirements/lifecycle-test.lock
-          sudo apt-get update
-          sudo apt-get install -y xvfb xauth
+          if ! command -v xvfb-run || ! command -v Xvfb || ! command -v xauth; then
+            sudo apt-get update
+            sudo apt-get install -y xvfb xauth
+          fi
       - name: Verify shutdown races, idle model unloading, native settings UI and ASR adapter without skips
         env:
           CAPSWRITER_LOG_DIR: ${{ runner.temp }}/capswriter-lifecycle-logs

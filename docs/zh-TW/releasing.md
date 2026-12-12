@@ -25,7 +25,7 @@
 | Job | Runner | Gate |
 |---|---|---|
 | `resolve` | Ubuntu 24.04 | Tag 符合 `fork-vX.Y.Z[-suffix]`，且 commit 在 `master` 上 |
-| `verify` | Ubuntu 24.04 | `scripts/verify_all.py --skip-web`（source、文件、上游差異、Server 與 scripts 測試）以及在隔離 hash-lock 環境執行的 HTTP API 功能性 contract |
+| `verify` | Ubuntu 24.04 | `scripts/verify_all.py`（原始碼、文件、上游差異、Server 與腳本測試、Web 工作臺測試及正式組建）以及在獨立環境安裝已鎖定雜湊的相依套件後執行的 HTTP API 契約測試 |
 | `desktop-tests` | Windows 2022 | 與 `portability.yml` 相同的桌面／打包 unit suites，加上免依賴 CLI 驗證 |
 | `windows-package` | Windows 2022 | 以 [`windows-package.yml`](../../.github/workflows/windows-package.yml) 建置 `full` 與 `client`：hash-lock 建置、搬移、目錄與 reparse point 檢查、Client 版排除檢查、每個 EXE 的 `--artifact-self-check`，以及 `start_client.exe --status` smoke |
 | `publish-draft` | Ubuntu 24.04 | 下載剛測過的 ZIP、加入 source ZIP、產生並重新驗證 `SHA256SUMS`、查詢 `sha-<commit>` image digest，建立或更新 draft |

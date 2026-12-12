@@ -47,11 +47,13 @@ jobs:
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "24"
+          cache: npm
+          cache-dependency-path: client/web/package-lock.json
 
-      - name: Verify server release gate
+      - name: Verify server and integrated Web console
         env:
           CAPSWRITER_UPSTREAM_BASE: upstream/master
-        run: python scripts/verify_all.py --skip-web
+        run: python scripts/verify_all.py
 
       - name: Create isolated API contract environment
         run: python -m venv "$RUNNER_TEMP/api-contract"
@@ -144,6 +146,16 @@ jobs:
           fi
           candidate="$IMAGE@$DIGEST"
           docker pull "$candidate"
+          docker run --rm --network none --read-only \
+            --entrypoint sh "$candidate" -ec '
+              cd /app/client/web/dist
+              test -s index.html
+              test -s favicon.svg
+              for suffix in js css; do
+                set -- assets/*."$suffix"
+                test -s "$1"
+              done
+            '
           docker run --rm --network none --read-only \
             --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m \
             --entrypoint python "$candidate" -m pip check
