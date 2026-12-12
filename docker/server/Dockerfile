@@ -1,3 +1,10 @@
+FROM node:24-alpine@sha256:a0b9bf06e4e6193cf7a0f58816cc935ff8c2a908f81e6f1a95432d679c54fbfd AS web-builder
+WORKDIR /web
+COPY client/web/package.json client/web/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY client/web/ ./
+RUN npm run build
+
 FROM nvidia/cuda:11.8.0-devel-ubuntu22.04@sha256:94fd755736cb58979173d491504f0b573247b1745250249415b07fefc738e41f AS llama-cuda-builder
 ARG UBUNTU_MIRROR_HOST
 RUN if [ -n "$UBUNTU_MIRROR_HOST" ]; then \
@@ -53,6 +60,7 @@ RUN python -m pip install --no-deps --only-binary=:all: --require-hashes \
         --target /opt/capswriter/crisp-cuda -r /app/requirements/crisp-cuda.lock
 
 COPY . /app
+COPY --from=web-builder /web/dist /app/client/web/dist
 
 RUN mkdir -p /app/logs /app/models /app/model-imports /app/settings \
     && useradd --create-home --shell /bin/bash appuser \

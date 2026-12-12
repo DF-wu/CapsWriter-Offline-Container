@@ -238,12 +238,8 @@ CAPSWRITER_WEB_API_BASE=http://127.0.0.1:6017 \
   docker compose --profile web up -d capswriter-web
 ```
 
-開啟 `http://127.0.0.1:8080`，在 API 欄位確認 `http://127.0.0.1:6017`，於遮罩欄位
-貼上 key，就可以錄音或拖入檔案，並下載 text／json／srt／vtt。
-
-![Web Console 實機截圖：左欄連線設定與 Server 診斷（Health、Ready、Router、FFmpeg 皆為 ok），中欄已上傳 zh.wav 並轉錄出「開放時間：早上九點至下午五點。」，右欄為 TTS 與歷史](docs/assets/web-console.png)
-
-<sub>真實截圖：連到本機 Qwen3-ASR 1.7B（CPU）Server，轉錄 5.6 秒的中文測試音檔。</sub>
+開啟 `http://127.0.0.1:8080`，確認 API 位址為 `http://127.0.0.1:6017`，並輸入金鑰。
+開發中的整合工作臺、Windows 單檔設定和推論後端評估見 [v4 開發紀錄](docs/V4.md)。
 
 想改前端時用開發模式（需 Node.js 24）：
 

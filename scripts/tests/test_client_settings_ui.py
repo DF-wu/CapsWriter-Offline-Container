@@ -44,15 +44,18 @@ class ClientSettingsUITest(unittest.TestCase):
             with patch("fork_client.settings_ui.messagebox.askyesno", return_value=True):
                 self.window.close()
 
-    def test_save_only_changed_fields_and_reset_to_python_config(self):
+    def test_save_full_profile_and_restore_defaults(self):
         self.window.variables["addr"].set("axolotl")
         self.window.variables["paste"].set(True)
         self.window.save()
-        self.assertEqual(load_overrides(self.path), {"addr": "axolotl", "paste": True})
+        saved = load_overrides(self.path)
+        self.assertEqual((saved["addr"], saved["paste"]), ("axolotl", True))
+        self.assertEqual(saved["shortcuts"], ClientConfig.shortcuts)
+        self.assertIn("roles", saved)
         self.assertFalse(self.window.touched)
         with patch("fork_client.settings_ui.messagebox.askyesno", return_value=True):
             self.window.reset()
-        self.assertEqual(load_overrides(self.path), {})
+        self.assertEqual(load_overrides(self.path)["addr"], ClientConfig.addr)
         self.assertEqual(self.window.variables["addr"].get(), ClientConfig.addr)
 
     def test_invalid_numeric_value_prevents_save_and_selects_field_page(self):
@@ -230,7 +233,7 @@ class ClientSettingsUITest(unittest.TestCase):
         self.assertIn("Caps Lock", first_run.practice_summary.get())
         first_run.save_and_close()
         self.assertTrue(first_run.saved)
-        self.assertEqual(load_overrides(self.path), {})
+        self.assertEqual(load_overrides(self.path)["addr"], ClientConfig.addr)
         self.assertFalse(root.winfo_exists())
 
     def capture_events(self, keys):

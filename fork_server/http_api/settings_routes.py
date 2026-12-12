@@ -22,7 +22,7 @@ def _error(status, message, fields=None):
                         headers={"WWW-Authenticate": "Bearer"} if status == 401 else None)
 
 
-def settings_router(config):
+def settings_router(config, on_saved=None):
     router = APIRouter()
 
     def access(request):
@@ -65,7 +65,10 @@ def settings_router(config):
             data = decode_settings_json(body)
             if not isinstance(data, dict) or set(data) != {"values", "revision"}:
                 raise ConfigError("Request must contain values and revision only")
-            return await run_in_threadpool(store.update, data["values"], data["revision"])
+            snapshot = await run_in_threadpool(store.update, data["values"], data["revision"])
+            if on_saved is not None:
+                on_saved()
+            return snapshot
         except RevisionConflict:
             return _error(409, "Settings changed; reload before saving")
         except (ValueError, UnicodeError) as exc:

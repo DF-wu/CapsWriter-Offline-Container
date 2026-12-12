@@ -6,6 +6,7 @@ import io
 import json
 import math
 import os
+from collections.abc import Iterable
 from pathlib import Path
 import secrets
 import socket
@@ -19,6 +20,7 @@ import wave
 import numpy as np
 
 from ..queue_limits import MAX_TASK_AUDIO_SECONDS
+from ..schema import NativeTranscription
 from .base import BaseASREngine, EngineCapabilities, RecognitionStream
 from .language import ENGINE_QWEN_ASR, get_language
 
@@ -96,7 +98,7 @@ def _wav_bytes(audio: np.ndarray) -> bytes:
     return buffer.getvalue()
 
 
-def _multipart(fields: dict[str, str], audio: bytes) -> tuple[str, bytes]:
+def _multipart_parts(fields: dict[str, str]) -> tuple[str, bytes, bytes]:
     boundary = secrets.token_hex(24)
     parts = []
     for name, value in fields.items():
@@ -108,10 +110,20 @@ def _multipart(fields: dict[str, str], audio: bytes) -> tuple[str, bytes]:
     parts.extend((
         f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="audio.wav"\r\n'
         "Content-Type: audio/wav\r\n\r\n".encode(),
-        audio,
-        f"\r\n--{boundary}--\r\n".encode(),
     ))
-    return f"multipart/form-data; boundary={boundary}", b"".join(parts)
+    return f"multipart/form-data; boundary={boundary}", b"".join(parts), f"\r\n--{boundary}--\r\n".encode()
+
+
+def _multipart(fields: dict[str, str], audio: bytes) -> tuple[str, bytes]:
+    content_type, prefix, suffix = _multipart_parts(fields)
+    return content_type, b"".join((prefix, audio, suffix))
+
+
+def _file_body(prefix: bytes, audio: BinaryIO, suffix: bytes) -> Iterable[bytes]:
+    yield prefix
+    while chunk := audio.read(64 * 1024):
+        yield chunk
+    yield suffix
 
 
 class QwenFullGGUFEngine(BaseASREngine):
@@ -128,6 +140,7 @@ class QwenFullGGUFEngine(BaseASREngine):
         request_timeout: float = 300.0,
         temperature: float = 0.0,
         max_tokens: int | None = None,
+        eager: bool = True,
     ):
         super().__init__(None)
         self.model_path = Path(model_path).absolute()
@@ -158,7 +171,8 @@ class QwenFullGGUFEngine(BaseASREngine):
         self._port = 0
         self._api_key = ""
         self._closed = False
-        self._start()
+        if eager:
+            self._start()
 
     @property
     def capabilities(self) -> list[EngineCapabilities]:
@@ -173,14 +187,18 @@ class QwenFullGGUFEngine(BaseASREngine):
         path: str,
         timeout: float,
         *,
-        body: bytes | None = None,
+        body: bytes | Iterable[bytes] | None = None,
         content_type: str | None = None,
-    ) -> dict:
+        content_length: int | None = None,
+        text_response: bool = False,
+    ) -> dict | str:
         connection = http.client.HTTPConnection(LOOPBACK, self._port, timeout=timeout)
         try:
             headers = {"Authorization": f"Bearer {self._api_key}"}
             if content_type:
                 headers["Content-Type"] = content_type
+            if content_length is not None:
+                headers["Content-Length"] = str(content_length)
             connection.request(method, path, body, headers)
             with connection.getresponse() as response:
                 if response.status != 200:
@@ -189,7 +207,9 @@ class QwenFullGGUFEngine(BaseASREngine):
                 if len(payload) > MAX_RESPONSE_BYTES:
                     raise RuntimeError("Qwen3-ASR runtime response exceeded its size limit")
                 try:
-                    result = json.loads(payload)
+                    if text_response:
+                        return payload.decode("utf-8")
+                    result = json.loads(payload, parse_constant=_invalid_json_constant)
                 except (UnicodeError, ValueError):
                     raise RuntimeError("Qwen3-ASR runtime returned invalid JSON") from None
                 if not isinstance(result, dict):
@@ -198,7 +218,7 @@ class QwenFullGGUFEngine(BaseASREngine):
         finally:
             connection.close()
 
-    def _start(self) -> None:
+    def _start(self, cancelled=None) -> None:
         with socket.socket() as reservation:
             reservation.bind((LOOPBACK, 0))
             self._port = reservation.getsockname()[1]
@@ -244,6 +264,8 @@ class QwenFullGGUFEngine(BaseASREngine):
                     name="crispasr-stderr", daemon=True,
                 ).start()
             while (remaining := deadline - time.monotonic()) > 0:
+                if cancelled is not None and cancelled():
+                    raise RuntimeError("Qwen3-ASR request was cancelled while loading its model")
                 status = self._process.poll()
                 if status is not None:
                     raise RuntimeError(
@@ -301,20 +323,7 @@ class QwenFullGGUFEngine(BaseASREngine):
             return
         if self._process is None or self._process.poll() is not None:
             self._start()
-        # The pinned runtime accepts spelled-out language names for Qwen3 and
-        # passes them verbatim to the model. This covers names absent in its
-        # internal ISO lookup, such as Cantonese and Filipino.
-        requested_language = get_language(ENGINE_QWEN_ASR, language) if language else None
-        fields = {
-            "language": requested_language or "auto",
-            "response_format": "json",
-            "chunk_seconds": str(self.chunk_size),
-            "temperature": str(self.temperature),
-        }
-        if context:
-            fields["context"] = context
-        if self.max_tokens is not None:
-            fields["max_tokens"] = str(self.max_tokens)
+        fields = self._transcription_fields(context, language, "json", self.temperature)
         content_type, body = _multipart(fields, _wav_bytes(stream.audio))
         try:
             result = self._request(
@@ -333,6 +342,73 @@ class QwenFullGGUFEngine(BaseASREngine):
         stream.result.text = text
         stream.result.duration = stream.audio.size / SAMPLE_RATE
 
+    def _transcription_fields(self, context, language, response_format, temperature) -> dict[str, str]:
+        # The pinned runtime accepts spelled-out language names for Qwen3 and
+        # passes them verbatim to the model. This covers names absent in its
+        # internal ISO lookup, such as Cantonese and Filipino.
+        requested_language = get_language(ENGINE_QWEN_ASR, language) if language else None
+        fields = {
+            "language": requested_language or "auto",
+            "response_format": response_format,
+            "chunk_seconds": str(self.chunk_size),
+            "temperature": str(temperature),
+        }
+        if context:
+            fields["context"] = context
+        if self.max_tokens is not None:
+            fields["max_tokens"] = str(self.max_tokens)
+        return fields
+
+    def transcribe_native(self, native: NativeTranscription, *, context, language, cancelled,
+                          deadline_monotonic: float | None = None) -> dict | str:
+        if self._closed or cancelled():
+            raise RuntimeError("Qwen3-ASR request was cancelled")
+        if self._process is None or self._process.poll() is not None:
+            self._start(cancelled=cancelled)
+        timeout = self.request_timeout
+        if deadline_monotonic is not None:
+            timeout = deadline_monotonic - time.monotonic()
+            if timeout <= 0:
+                raise TimeoutError("CrispASR transcription deadline expired")
+        temperature = self.temperature if native.temperature is None else native.temperature
+        fields = self._transcription_fields(context, language, native.response_format, temperature)
+        if native.response_format == "diarized_json":
+            fields.update(diarize="true", diarize_method="energy")
+        content_type, prefix, suffix = _multipart_parts(fields)
+        finished = threading.Event()
+
+        def stop_when_cancelled():
+            while not finished.wait(0.05):
+                if cancelled():
+                    self._stop_process()
+                    return
+
+        watcher = threading.Thread(target=stop_when_cancelled, name="crispasr-request", daemon=True)
+        watcher.start()
+        try:
+            try:
+                with open(native.wav_path, "rb") as audio:
+                    audio_size = os.fstat(audio.fileno()).st_size
+                    payload = self._request(
+                        "POST", "/v1/audio/transcriptions", timeout,
+                        body=_file_body(prefix, audio, suffix),
+                        content_type=content_type, content_length=len(prefix) + audio_size + len(suffix),
+                        text_response=native.response_format in {"text", "srt", "vtt"},
+                    )
+            finally:
+                finished.set()
+                watcher.join()
+        except (OSError, http.client.HTTPException):
+            self._stop_process()
+            raise RuntimeError("Qwen3-ASR native request stopped before completion") from None
+        if isinstance(payload, dict) and not isinstance(payload.get("text"), str):
+            raise RuntimeError("Qwen3-ASR runtime response did not contain transcription text")
+        return payload
+
     def cleanup(self):
         self._closed = True
         self._stop_process()
+
+
+def _invalid_json_constant(value: str):
+    raise ValueError(f"Invalid native JSON constant {value}")

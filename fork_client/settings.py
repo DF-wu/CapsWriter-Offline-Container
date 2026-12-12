@@ -1,8 +1,4 @@
-"""Validated, per-user settings layered over the advanced Python configuration.
-
-Importing this module never initializes audio, keyboard hooks, or model runtimes.
-Only explicit overrides are persisted; all other settings follow config_client.py.
-"""
+"""Atomic Windows client profiles. Importing this module does not initialize devices."""
 from __future__ import annotations
 
 import copy
@@ -16,15 +12,24 @@ import re
 import tempfile
 
 from .devices import valid_input_device
+from .roles import RoleConfig
 from .shortcut_keys import normalize_shortcut
+from config_client import ClientConfig
+from audio_segment_limits import (
+    MAX_LANGUAGE_CHARS, MAX_SEGMENT_OVERLAP_SECONDS, MAX_TASK_AUDIO_SECONDS, MIN_SEGMENT_DURATION_SECONDS,
+    is_segment_sample_aligned,
+)
 
 
-FIELDS = {
-    "addr", "port", "shortcuts", "threshold", "input_device", "paste",
-    "restore_clip", "traditional_convert", "traditional_locale", "save_audio",
-    "trash_punc_thresh", "context", "language", "llm_enabled",
+VERSION = 2
+MAX_PROFILE_BYTES = 2 * 1024 * 1024
+DEFAULTS = {key: copy.deepcopy(value) for key, value in vars(ClientConfig).items() if not key.startswith("_")}
+TEXT_ASSETS = {"hotwords": "hot.txt", "replacement_rules": "hot-rule.txt"}
+FIELDS = set(DEFAULTS) | set(TEXT_ASSETS) | {"roles"}
+BOOLEAN_FIELDS = {key for key, value in DEFAULTS.items() if type(value) is bool}
+ROLE_DEFAULTS = {
+    key: value for key, value in vars(RoleConfig()).items() if key != "module_name"
 }
-BOOLEAN_FIELDS = {"paste", "restore_clip", "traditional_convert", "save_audio", "llm_enabled"}
 
 
 class SettingsError(ValueError):
@@ -59,14 +64,68 @@ def _valid_host(value: object) -> bool:
         )
 
 
-def validate(overrides: object) -> dict:
+def _number(value, minimum, maximum) -> bool:
+    return type(value) in (int, float) and minimum <= value <= maximum
+
+
+def _validate_advanced(key: str, value) -> str | None:
+    if key in TEXT_ASSETS:
+        return None if isinstance(value, str) and len(value) <= 200_000 else "請輸入 20 萬字元以內的文字"
+    if key == "roles":
+        if not isinstance(value, dict) or len(value) > 128:
+            return "請使用角色名稱對應設定物件的 JSON，最多 128 個角色"
+        for name, role in value.items():
+            if not isinstance(name, str) or not name.strip() or len(name) > 200 or not isinstance(role, dict):
+                return "角色名稱或設定格式無效"
+            for field, setting in role.items():
+                default = ROLE_DEFAULTS.get(field)
+                if isinstance(default, float):
+                    valid = _number(setting, -1e9, 1e9)
+                else:
+                    valid = default is not None and type(setting) is type(default)
+                if not valid:
+                    return f"角色的 {field} 格式無效"
+        return None
+    if key in ("paste_apps", "trash_punc_apps"):
+        return None if isinstance(value, (list, tuple)) and all(isinstance(item, str) for item in value) else "請使用應用程式名稱清單"
+    if key in ("enter_apps", "udp_broadcast_targets"):
+        if not isinstance(value, (list, tuple)):
+            return "請使用成對的值組成清單"
+        for pair in value:
+            if not isinstance(pair, (list, tuple)) or len(pair) != 2 or not isinstance(pair[0], str):
+                return "清單項目必須包含名稱和數值"
+            if key == "enter_apps" and not _number(pair[1], 0, 3600):
+                return "等待時間須介於 0–3600 秒"
+            if key == "udp_broadcast_targets" and (not _valid_host(pair[0]) or type(pair[1]) is not int or not 1 <= pair[1] <= 65535):
+                return "請輸入主機和有效的 UDP 連接埠"
+        return None
+    if key in ("mic_seg_duration", "file_seg_duration"):
+        return None if _number(value, MIN_SEGMENT_DURATION_SECONDS, MAX_TASK_AUDIO_SECONDS) else "分段須為 1–64 秒"
+    if key in ("mic_seg_overlap", "file_seg_overlap"):
+        return None if _number(value, 0, MAX_SEGMENT_OVERLAP_SECONDS) else "重疊須為 0–8 秒"
+    if key in ("hot_thresh", "hot_similar"):
+        return None if _number(value, 0, 1) else "請填 0–1 的數值"
+    if key == "audio_name_len":
+        return None if type(value) is int and 0 <= value <= 200 else "請填 0–200 的整數"
+    if key == "udp_control_addr":
+        return None if _valid_host(value) else "請輸入 IP 或主機名稱"
+    if key == "udp_control_port":
+        return None if type(value) is int and 1 <= value <= 65535 else "連接埠必須介於 1–65535"
+    if key == "log_level":
+        return None if value in ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL") else "請輸入有效的記錄層級"
+    if key in ("llm_stop_key", "trash_punc"):
+        return None if isinstance(value, str) and len(value) <= 200 else "請輸入 200 字元以內的文字"
+    return None
+
+
+def validate(overrides: object, *, full_profile: bool = False) -> dict:
     if not isinstance(overrides, dict):
         raise SettingsError({"settings": "設定必須是 JSON 物件"})
     errors = {}
     normalized = copy.deepcopy(overrides)
     for key, value in overrides.items():
         if key not in FIELDS:
-            errors[key] = "不支援此日常設定；進階參數請保留於 config_client.py"
+            errors[key] = "不支援的客戶端設定"
         elif key in BOOLEAN_FIELDS and type(value) is not bool:
             errors[key] = "請使用 true 或 false"
         elif key == "addr" and not _valid_host(value):
@@ -90,8 +149,9 @@ def validate(overrides: object) -> dict:
         elif key == "traditional_locale" and value not in ("zh-hant", "zh-tw", "zh-hk"):
             errors[key] = "請選 zh-hant、zh-tw 或 zh-hk"
         elif key in ("context", "language"):
-            if not isinstance(value, str) or len(value) > (4000 if key == "context" else 50):
-                errors[key] = "文字過長或格式錯誤"
+            limit = 4000 if key == "context" else MAX_LANGUAGE_CHARS
+            if not isinstance(value, str) or len(value) > limit:
+                errors[key] = f"請填入不超過 {limit} 個字元的文字"
             elif key == "language" and not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]*", value):
                 errors[key] = "請填語言代碼，例如 auto、chinese、english"
         elif key == "shortcuts":
@@ -123,26 +183,52 @@ def validate(overrides: object) -> dict:
                 seen.add(identity)
             if not errors.get(key) and not any(item["enabled"] for item in value):
                 errors[key] = "至少需啟用一個快捷鍵"
+        else:
+            error = _validate_advanced(key, value)
+            if error:
+                errors[key] = error
+    for prefix in ("mic", "file"):
+        length, overlap = f"{prefix}_seg_duration", f"{prefix}_seg_overlap"
+        if (not full_profile and not (length in normalized and overlap in normalized)) or length in errors or overlap in errors:
+            continue
+        duration = normalized.get(length, DEFAULTS[length])
+        seconds_overlap = normalized.get(overlap, DEFAULTS[overlap])
+        if seconds_overlap >= duration:
+            errors[overlap] = "重疊秒數須小於分段秒數"
+        elif duration + seconds_overlap > MAX_TASK_AUDIO_SECONDS:
+            errors[length] = "分段及重疊合計不得超過 64 秒"
+        elif not (is_segment_sample_aligned(duration) and is_segment_sample_aligned(duration + seconds_overlap)):
+            errors[length] = "分段和重疊須對齊 16 kHz 音訊取樣點，可使用小數三位以內的秒數"
     if errors:
         raise SettingsError(errors)
     return normalized
 
 
-def load_overrides(path: Path | None = None) -> dict:
-    path = settings_path() if path is None else Path(path)
-    if not path.exists():
-        return {}
+def _read_profile(path: Path) -> tuple[int, dict]:
     try:
-        if path.stat().st_size > 128 * 1024:
-            raise ValueError("設定檔不可超過 128 KiB")
-        data = json.loads(path.read_text(encoding="utf-8"))
-        if not isinstance(data, dict) or set(data) != {"version", "overrides"} or type(data["version"]) is not int or data["version"] != 1:
-            raise ValueError("不支援的設定格式或版本；預期 version: 1")
-        return validate(data["overrides"])
+        with path.open("rb") as source:
+            contents = source.read(MAX_PROFILE_BYTES + 1)
+        if len(contents) > MAX_PROFILE_BYTES:
+            raise ValueError("設定檔不可超過 2 MiB")
+        data = json.loads(contents.decode("utf-8-sig"))
+        if (not isinstance(data, dict) or set(data) != {"version", "overrides"}
+                or type(data["version"]) is not int or data["version"] not in (1, VERSION)):
+            raise ValueError("支援版本 1 和版本 2 的 CapsWriter JSON 設定")
+        return data["version"], validate(data["overrides"])
+    except FileNotFoundError:
+        raise
     except SettingsError:
         raise
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, RecursionError) as exc:
         raise SettingsError({"settings": f"無法讀取 {path}：{exc}"}) from exc
+
+
+def load_overrides(path: Path | None = None) -> dict:
+    path = settings_path() if path is None else Path(path)
+    try:
+        return _read_profile(path)[1]
+    except FileNotFoundError:
+        return {}
 
 
 @contextmanager
@@ -188,17 +274,41 @@ def update_overrides(changes: dict, path: Path | None = None) -> dict:
     with _settings_lock(path):
         current = load_overrides(path)
         current.update(normalized)
-        _write_overrides(current, path)
+        _write_overrides(validate(current), path)
     return current
 
 
+def save_profile_changes(changes: dict, path: Path) -> dict:
+    changes = validate(changes)
+    with _settings_lock(path):
+        current = initialize_profile(path, persist=False)
+        for name, role in changes.get("roles", {}).items():
+            previous = current.get("roles", {}).get(name, {})
+            same_endpoint = all(
+                role.get(field, ROLE_DEFAULTS[field]) == previous.get(field, ROLE_DEFAULTS[field])
+                for field in ("provider", "api_url")
+            )
+            if "api_key" not in role and "api_key" in previous and same_endpoint:
+                role["api_key"] = previous["api_key"]
+        current = validate({**current, **changes})
+        _write_overrides(current, path)
+        return current
+
+
 def _write_overrides(normalized: dict, path: Path) -> None:
+    validate(normalized, full_profile=True)
+    try:
+        contents = json.dumps({"version": VERSION, "overrides": normalized},
+                              ensure_ascii=False, indent=2, allow_nan=False) + "\n"
+        if len(contents.encode("utf-8")) > MAX_PROFILE_BYTES:
+            raise ValueError("設定檔不可超過 2 MiB")
+    except (ValueError, TypeError, RecursionError) as exc:
+        raise SettingsError({"settings": str(exc)}) from exc
     temporary = None
     try:
         with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, prefix=f".{path.name}.", suffix=".tmp", delete=False) as output:
             temporary = Path(output.name)
-            json.dump({"version": 1, "overrides": normalized}, output, ensure_ascii=False, indent=2, allow_nan=False)
-            output.write("\n")
+            output.write(contents)
             output.flush()
             os.fsync(output.fileno())
         os.replace(temporary, path)
@@ -208,13 +318,111 @@ def _write_overrides(normalized: dict, path: Path) -> None:
 
 
 def effective_settings(config, overrides: dict) -> dict:
-    base = {key: copy.deepcopy(getattr(config, key, None)) for key in sorted(FIELDS)}
+    base = {key: copy.deepcopy(getattr(config, key, value)) for key, value in sorted(DEFAULTS.items())}
+    base.update({"hotwords": "", "replacement_rules": "", "roles": {}})
     base.update(validate(overrides))
     return base
 
 
+def _legacy_values(root: Path, user: Path | None, *, include_root_config: bool = False) -> dict:
+    """Read settings from the trusted local installation during migration."""
+    from user_config import UserConfigError, _load_module, _overlays_suppressed
+
+    values = {}
+    config_files = [root / "config_client.py"] if include_root_config else []
+    if user is not None:
+        config_files.append(user / "config_client.py")
+    try:
+        with _overlays_suppressed():
+            for file in config_files:
+                if file.is_file():
+                    module = _load_module(file, "_capswriter_legacy_client")
+                    config = getattr(module, "ClientConfig", None)
+                    if config is not None:
+                        values.update({key: value for key, value in vars(config).items() if key in DEFAULTS})
+        for key, name in TEXT_ASSETS.items():
+            file = user / name if user is not None else root / name
+            if user is not None and not file.is_file():
+                file = root / name
+            values[key] = file.read_text(encoding="utf-8-sig") if file.is_file() else ""
+
+        role_files: dict[str, Path] = {}
+        role_dirs = [root / "LLM"]
+        if user is not None:
+            role_dirs.append(user / "LLM")
+        for folder in role_dirs:
+            role_files.update({file.stem: file for file in folder.glob("*.py") if file.stem != "__init__"})
+        roles = values["roles"] = {}
+        for name, file in sorted(role_files.items()):
+            role = _load_module(file, "_capswriter_legacy_role")
+            if hasattr(role, "provider") and hasattr(role, "model"):
+                roles[name] = {key: getattr(role, key) for key in ROLE_DEFAULTS if hasattr(role, key)}
+    except (UserConfigError, OSError, UnicodeError) as exc:
+        raise SettingsError({"settings": f"讀取舊版設定失敗：{exc}"}) from exc
+    return values
+
+
+def initialize_profile(path: Path | None = None, *, persist: bool = True) -> dict:
+    from user_config import program_root, user_dir
+
+    path = settings_path() if path is None else Path(path)
+
+    def read_or_migrate():
+        try:
+            version, current = _read_profile(path)
+            if version == VERSION:
+                return current, False
+        except FileNotFoundError:
+            current = {}
+        legacy = _legacy_values(program_root(), user_dir())
+        return validate({**DEFAULTS, **legacy, **current}), True
+
+    if not persist:
+        return read_or_migrate()[0]
+    # Read an existing v2 profile without touching the sidecar on startup.
+    try:
+        version, current = _read_profile(path)
+        if version == VERSION:
+            return current
+    except FileNotFoundError:
+        pass
+    with _settings_lock(path):
+        profile, migrated = read_or_migrate()
+        if migrated:
+            _write_overrides(profile, path)
+    return profile
+
+
+def reset_profile(path: Path | None = None) -> dict:
+    from user_config import program_root
+
+    root = program_root()
+    values = validate({**DEFAULTS, **_legacy_values(root, None)})
+    save_overrides(values, path)
+    return values
+
+
+def read_import(path: Path) -> tuple[int, dict]:
+    try:
+        return _read_profile(path)
+    except FileNotFoundError as exc:
+        raise SettingsError({"settings": "找不到要匯入的設定檔"}) from exc
+
+
+def import_legacy_profile(old_root: Path, path: Path | None = None) -> dict:
+    from user_config import program_root
+
+    root = Path(old_root).expanduser().resolve()
+    if root == program_root() or not (root / "config_client.py").is_file():
+        raise SettingsError({"settings": "請指定包含 config_client.py 的舊版 CapsWriter 資料夾"})
+    values = _legacy_values(root, root / "user", include_root_config=True)
+    profile = validate({**DEFAULTS, **values})
+    save_overrides(profile, path)
+    return profile
+
+
 def apply_overrides(config, path: Path | None = None) -> dict:
-    overrides = load_overrides(path)
+    overrides = validate(load_overrides(path), full_profile=True)
     for key, value in overrides.items():
         setattr(config, key, copy.deepcopy(value))
     return overrides

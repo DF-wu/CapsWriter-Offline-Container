@@ -17,6 +17,10 @@ from typing import Optional
 
 import websockets
 
+from audio_segment_limits import (
+    MAX_LANGUAGE_CHARS, MAX_SEGMENT_OVERLAP_SECONDS, MIN_SEGMENT_DURATION_SECONDS,
+    is_segment_sample_aligned,
+)
 from ..state import console
 from ..schema import Task
 from config_server import ServerConfig as Config
@@ -41,9 +45,6 @@ status_mic = Status('正在接收音频', spinner='point')
 
 MAX_TASK_ID_CHARS = 128
 MAX_CONTEXT_CHARS = 8192
-MAX_LANGUAGE_CHARS = 32
-MIN_SEGMENT_DURATION_SECONDS = 1.0
-MAX_SEGMENT_OVERLAP_SECONDS = 8.0
 MAX_SEGMENTS_PER_MESSAGE = 66
 
 
@@ -206,14 +207,7 @@ def validate_audio_message(message: dict) -> tuple[AudioMessage, bytes]:
             f"{MAX_TASK_AUDIO_SECONDS:g}s"
         )
 
-    stride_bytes = AudioFormat.seconds_to_bytes(seg_duration)
-    segment_bytes = AudioFormat.seconds_to_bytes(seg_duration + seg_overlap)
-    if stride_bytes < AudioFormat.BYTES_PER_SAMPLE:
-        raise InvalidAudioMessage("seg_duration is shorter than one audio sample")
-    if (
-        stride_bytes % AudioFormat.BYTES_PER_SAMPLE
-        or segment_bytes % AudioFormat.BYTES_PER_SAMPLE
-    ):
+    if not (is_segment_sample_aligned(seg_duration) and is_segment_sample_aligned(seg_duration + seg_overlap)):
         raise InvalidAudioMessage("segment geometry must be float32 sample-aligned")
 
     context = _bounded_control_free_text(

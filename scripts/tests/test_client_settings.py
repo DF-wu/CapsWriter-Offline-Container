@@ -17,12 +17,53 @@ from fork_client.practice import DiagnosticError, microphone_sample, replay_samp
 from fork_client.shortcut_keys import normalize_shortcut
 from fork_client.settings import (
     SettingsError, apply_overrides, effective_settings, load_overrides,
-    probe_connection, save_overrides, validate, websocket_url,
+    probe_connection, save_overrides, save_profile_changes, validate, websocket_url,
 )
 import start_client
 
 
 class ClientSettingsTest(unittest.TestCase):
+    def test_multiline_prompt_round_trips_and_language_matches_the_wire_limit(self):
+        prompt = "CapsWriter\r\nMusci\t中文"
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "client-settings.json"
+            save_overrides({"context": prompt, "language": "a" * 32}, path)
+            with self.assertRaisesRegex(SettingsError, "32"):
+                save_profile_changes({"language": "a" * 33}, path)
+            self.assertEqual(load_overrides(path), {"context": prompt, "language": "a" * 32})
+
+    def test_segment_limits_apply_to_the_combined_saved_profile(self):
+        for field, value in (("mic_seg_duration", 120), ("file_seg_duration", 0.5), ("mic_seg_overlap", 9)):
+            with self.subTest(field=field), self.assertRaises(SettingsError):
+                validate({field: value})
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "client-settings.json"
+            save_overrides({"mic_seg_duration": 61, "mic_seg_overlap": 3}, path)
+            with self.assertRaisesRegex(SettingsError, "合計不得超過 64 秒"):
+                save_profile_changes({"mic_seg_overlap": 4}, path)
+            self.assertEqual(load_overrides(path)["mic_seg_overlap"], 3)
+            with self.assertRaisesRegex(SettingsError, "對齊"):
+                save_profile_changes({"file_seg_duration": 1.00002, "file_seg_overlap": 0}, path)
+
+    def test_portable_profile_preserves_keys_only_for_matching_role_endpoints(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "client-settings.json"
+            role = {"provider": "openai", "api_url": "https://example.test/v1", "model": "previous", "api_key": "fixture"}
+            save_overrides({"input_device": "Desk mic", "roles": {name: role for name in ("same", "moved", "cleared")}}, path)
+            imported = {
+                "same": {"provider": "openai", "api_url": role["api_url"], "model": "new"},
+                "moved": {"provider": "openai", "api_url": "https://replacement.test/v1"},
+                "cleared": {"provider": "openai", "api_url": role["api_url"], "api_key": ""},
+            }
+            save_profile_changes({"roles": imported}, path)
+            saved = load_overrides(path)
+            self.assertEqual(saved["input_device"], "Desk mic")
+            self.assertEqual(saved["roles"]["same"]["api_key"], "fixture")
+            self.assertEqual(saved["roles"]["same"]["model"], "new")
+            self.assertNotIn("api_key", saved["roles"]["moved"])
+            self.assertEqual(saved["roles"]["cleared"]["api_key"], "")
+            self.assertNotIn("api_key", imported["same"])
+
     def test_round_trip_only_overrides_and_retains_advanced_settings(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "settings.json"
@@ -54,7 +95,7 @@ class ClientSettingsTest(unittest.TestCase):
     def test_rejects_corrupt_and_unknown_version_without_rewriting(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "settings.json"
-            for contents in ("{broken", json.dumps({"version": 2, "overrides": {}})):
+            for contents in ("{broken", json.dumps({"version": 99, "overrides": {}})):
                 path.write_text(contents, encoding="utf-8")
                 with self.assertRaises(SettingsError):
                     load_overrides(path)
@@ -66,7 +107,7 @@ class ClientSettingsTest(unittest.TestCase):
             {"threshold": float("nan")}, {"threshold": -0.1}, {"paste": 1},
             {"addr": "[axolotl]"}, {"addr": "[127.0.0.1]"},
             {"addr": "ws://axolotl:6016"}, {"addr": "axolotl/path"},
-            {"input_device": " "}, {"language": ""}, {"paste_apps": []},
+            {"input_device": " "}, {"language": ""}, {"paste_apps": ["valid.exe", 1]},
         ):
             with self.subTest(field=next(iter(overrides))):
                 with self.assertRaises(SettingsError):
@@ -136,9 +177,9 @@ class ClientSettingsTest(unittest.TestCase):
                 with patch.dict("sys.modules", {"fork_client.settings_ui": ui, "core.client": None}):
                     with patch.object(start_client.sys, "platform", "win32"):
                         self.assertEqual(start_client.main([]), 0)
-            # The upgrade-safe user/ folder is seeded before first-run setup.
-            self.assertTrue((user_dir / "config_client.py").is_file())
-            self.assertTrue((user_dir / "hot.txt").is_file())
+            # Cancelling first-run setup leaves user files untouched.
+            self.assertFalse(user_dir.exists())
+            self.assertFalse((Path(directory) / "new.json").exists())
         ui.run_settings.assert_called_once_with(first_run=True)
 
 

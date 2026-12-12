@@ -54,6 +54,8 @@ ALLOWED_UPSTREAM_DIVERGENCE = frozenset(
         # Issue #29: guard selection and retain recording ownership through cleanup.
         "core/client/llm/llm_get_selection.py",
         "core/client/llm/llm_output_typing.py",
+        # v4 roles may share an endpoint while using different credentials.
+        "core/client/llm/llm_client_pool.py",
         "core/client/manager/file_runner.py",
         "core/client/manager/mic_runner.py",
         "core/client/manager/tray_manager.py",
@@ -104,6 +106,7 @@ ALLOWED_UPSTREAM_DIVERGENCE = frozenset(
         "config_server.py",
         "LLM/__init__.py",
         "core/client/hotword/manager.py",
+        "core/client/llm/llm_role_config.py",
         "core/client/llm/llm_role_loader.py",
         "core/client/llm/llm_watcher.py",
         "core/ui/hotword_menu_handler.py",

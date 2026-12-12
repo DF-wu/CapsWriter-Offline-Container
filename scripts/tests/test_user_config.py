@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from contextlib import contextmanager, redirect_stderr
+from contextlib import redirect_stdout, contextmanager, redirect_stderr
 import importlib.util
 import io
 import os
@@ -167,7 +167,7 @@ class OverlayTest(unittest.TestCase):
             user_config.apply_overlay(namespace, "config_server.py", data_paths)
             self.assertEqual(namespace["ServerConfig"].hotwords_path, Path("elsewhere.txt"))
 
-    def test_real_config_modules_apply_user_overlay_on_import(self) -> None:
+    def test_server_applies_overlay_and_client_migrates_profile(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             user = Path(tmp)
             (user / "config_client.py").write_text(
@@ -178,10 +178,11 @@ class OverlayTest(unittest.TestCase):
             )
             (user / "hot-server.txt").write_text("mine\n", encoding="utf-8")
             with patch.dict(os.environ, {user_config.USER_DIR_ENV: tmp}):
-                client = load(ROOT / "config_client.py", "_test_real_config_client")
+                from fork_client.settings import initialize_profile
+                migrated = initialize_profile(user / "test-client.json")
                 server = load(ROOT / "config_server.py", "_test_real_config_server")
 
-            self.assertEqual(client.ClientConfig.addr, "192.0.2.20")
+            self.assertEqual(migrated["addr"], "192.0.2.20")
             self.assertIs(server.ServerConfig.enable_tray, False)
             self.assertEqual(server.ServerConfig.hotwords_path, (user / "hot-server.txt").resolve())
             self.assertEqual(
@@ -330,20 +331,25 @@ class ClientEntrypointTest(unittest.TestCase):
     def test_import_config_argument_reports_and_returns_status(self) -> None:
         import start_client
 
-        stdout = io.StringIO()
-        with patch("user_config.import_legacy", return_value=["匯入 x"]) as run, \
-                patch("sys.stdout", stdout):
-            self.assertEqual(start_client.main(["--import-config", "D:/old"]), 0)
-        run.assert_called_once_with("D:/old")
-        self.assertIn("匯入 x", stdout.getvalue())
+        import json
+        import os
+        from fork_client.settings import load_overrides
 
-        stderr = io.StringIO()
-        with patch(
-            "user_config.import_legacy",
-            side_effect=user_config.UserConfigError("bad"),
-        ), patch("sys.stderr", stderr):
-            self.assertEqual(start_client.main(["--import-config", "D:/old"]), 2)
-        self.assertIn("bad", stderr.getvalue())
+        with tempfile.TemporaryDirectory() as temporary:
+            source = Path(temporary) / "backup.json"
+            target = Path(temporary) / "current.json"
+            source.write_text(json.dumps({"version": 1, "overrides": {"addr": "asr.local"}}))
+            with patch.dict(os.environ, {"CAPSWRITER_CLIENT_SETTINGS": str(target)}):
+                with redirect_stdout(io.StringIO()) as stdout:
+                    self.assertEqual(start_client.main(["--import-config", str(source)]), 0)
+                self.assertIn("已匯入", stdout.getvalue())
+                self.assertEqual(load_overrides(target)["addr"], "asr.local")
+
+                source.write_text("broken")
+                with redirect_stderr(io.StringIO()) as stderr:
+                    self.assertEqual(start_client.main(["--import-config", str(source)]), 2)
+                self.assertIn("匯入設定失敗", stderr.getvalue())
+                self.assertEqual(load_overrides(target)["addr"], "asr.local")
 
 
 if __name__ == "__main__":

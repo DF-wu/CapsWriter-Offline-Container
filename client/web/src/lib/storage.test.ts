@@ -234,7 +234,21 @@ describe("settingsWithRuntimeDefaults", () => {
       throw new Error("quota exceeded");
     });
 
-    expect(addHistory(record)).toEqual([record]);
+    expect(addHistory(record)).toEqual({ history: [record], saved: false });
+  });
+
+  it("does not evict an old record for an oversized result that cannot be saved", () => {
+    const history: TranscriptRecord[] = Array.from({ length: 20 }, (_, i) => ({
+      id: String(i), createdAt: "2026-07-07T00:00:00.000Z", sourceName: "sample.wav",
+      durationSeconds: 1, format: "text", text: "hello", raw: "hello",
+    }));
+    saveHistory(history);
+    const oversized = { ...history[0], id: "new", raw: "x".repeat(500_001) };
+    expect(addHistory(oversized).saved).toBe(false);
+    expect(loadHistory()).toEqual(history);
+    const next = { ...history[0], id: "next" };
+    expect(addHistory(next).saved).toBe(true);
+    expect(loadHistory()).toEqual([next, ...history.slice(0, 19)]);
   });
 
   it("ignores non-array persisted history", () => {
@@ -250,7 +264,7 @@ describe("settingsWithRuntimeDefaults", () => {
     localStorage.setItem(HISTORY_KEY, JSON.stringify({ bad: "shape" }));
 
     expect(loadHistory()).toEqual([]);
-    expect(addHistory(record)).toEqual([record]);
+    expect(addHistory(record)).toEqual({ history: [record], saved: true });
   });
 
   it("filters malformed persisted history records", () => {
@@ -328,6 +342,6 @@ describe("settingsWithRuntimeDefaults", () => {
       throw new Error("storage blocked");
     });
 
-    expect(() => clearHistory()).not.toThrow();
+    expect(clearHistory()).toBe(false);
   });
 });

@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+import threading
 import unittest
 from unittest.mock import Mock, patch
 import wave
@@ -88,6 +89,30 @@ class FullGGUFEngineTest(unittest.TestCase):
         engine.decode_stream(stream)
         self.assertEqual(stream.result.text, "recovered")
         self.assertEqual(self.popen.call_count, 2)
+
+    def test_cancelled_native_request_releases_the_resident_runtime(self):
+        from core.server.schema import NativeTranscription
+
+        engine = self.make_engine()
+        cancelled = threading.Event()
+        terminated = threading.Event()
+        self.process.terminate.side_effect = terminated.set
+
+        def stalled_request(*args, **kwargs):
+            self.assertEqual(args[:2], ("POST", "/v1/audio/transcriptions"))
+            body = b"".join(kwargs["body"])
+            self.assertIn(b'name="diarize_method"\r\n\r\nenergy\r\n', body)
+            self.assertEqual(kwargs["content_length"], len(body))
+            cancelled.set()
+            self.assertTrue(terminated.wait(2))
+            raise OSError("closed")
+
+        self.request.side_effect = stalled_request
+        native = NativeTranscription(str(self.model), "diarized_json", None)
+        with self.assertRaisesRegex(RuntimeError, "stopped before completion"):
+            engine.transcribe_native(native, context="", language="auto", cancelled=cancelled.is_set)
+        self.process.terminate.assert_called_once()
+        self.assertIsNone(engine._process)
 
     def test_cuda_requires_native_gpu_init_and_keeps_mixed_language_auto(self):
         import numpy as np

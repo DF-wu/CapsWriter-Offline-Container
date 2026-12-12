@@ -244,7 +244,7 @@ def _create_icon(icon_path: Optional[str] = None):
 class _TraySystem:
     """托盘系统内部类"""
     
-    def __init__(self, name: Optional[str] = None, icon_path: Optional[str] = None, more_options: list = None, restart_args: Optional[list[str]] = None):
+    def __init__(self, name: Optional[str] = None, icon_path: Optional[str] = None, more_options: list = None, restart_args: Optional[list[str]] = None, primary_action=None):
         # 延迟导入 pystray
         import pystray
         from pystray import MenuItem as item
@@ -262,10 +262,10 @@ class _TraySystem:
             kernel32.SetConsoleTitleW(self.title)
 
         # 定义菜单
-        menu_items = [
-            item(f"{self.title}", lambda: None, enabled=False),
-            item('👁️ 显示/隐藏', self.toggle_window, default=True),
-        ]
+        menu_items = [item(f"{self.title}", lambda: None, enabled=False)]
+        if primary_action is not None:
+            menu_items.append(item("開啟控制中心", primary_action, default=True))
+        menu_items.append(item("顯示或隱藏主控台", self.toggle_window, default=primary_action is None))
 
         # 添加额外选项
         if more_options:
@@ -276,8 +276,8 @@ class _TraySystem:
                 else:
                     menu_items.append(item(opt_name, opt_func))
 
-        menu_items.append(item('🔄 重启', self.on_restart))
-        menu_items.append(item('❌ 退出', self.on_exit))
+        menu_items.append(item('重新啟動', self.on_restart))
+        menu_items.append(item('結束', self.on_exit))
 
         self.icon = pystray.Icon(
             "console_tray",
@@ -392,7 +392,7 @@ class _TraySystem:
         self._monitor_thread.start()
 
 
-def enable_min_to_tray(name: Optional[str] = None, icon_path: Optional[str] = None, exit_callback=None, more_options: list = None, restart_args: Optional[list[str]] = None) -> bool:
+def enable_min_to_tray(name: Optional[str] = None, icon_path: Optional[str] = None, exit_callback=None, more_options: list = None, restart_args: Optional[list[str]] = None, primary_action=None) -> bool:
     """
     启用最小化到托盘功能
 
@@ -430,7 +430,7 @@ def enable_min_to_tray(name: Optional[str] = None, icon_path: Optional[str] = No
         if _tray_instance is not None:
             return True  # 已启动
 
-        _tray_instance = _TraySystem(name, icon_path, more_options, restart_args)
+        _tray_instance = _TraySystem(name, icon_path, more_options, restart_args, primary_action)
         _tray_instance.start()
     return True
 

@@ -11,7 +11,7 @@ V3 的用戶端、語音資料流、推論與持久化請見[繁體中文系統�
 
 | 目標 | 怎麼做到 |
 |---|---|
-| 未來 `git merge origin/master` 可審查 | 主要 fork 加值在獨立目錄 `fork_server/` / `docker/` / `client/{cli,web,tui}/`。101 個 upstream-tracked divergence 由 guard 與同步 SOP 管理 |
+| 未來 `git merge origin/master` 可審查 | 主要 fork 加值在獨立目錄 `fork_server/` / `docker/` / `client/{cli,web,tui}/`。102 個 upstream-tracked divergence 由 guard 與同步 SOP 管理 |
 | 上游更新識別引擎時可持續受惠 | 模型推論算法仍以 upstream 為基線；`core/server/engines/` 只保留已記錄的 bounded I/O 與 privacy logging 接觸點 |
 | 易理解、易維護 | Sidecar hook 使用子類化／module replacement；直接接觸 upstream 的部分則按責任分組並由 regression 固定契約 |
 | 容器啟動可預測 | env 驅動的設定 + 自動模型下載 + GPU 偵測 + CPU fallback |
@@ -84,7 +84,7 @@ requirements/server-docker.lock         ← Docker image runtime transitive depe
 start_server_docker.py                  ← Fork 入口 (與上游 start_server.py 並存)
 ```
 
-**刻意 diverge 的 upstream-tracked 檔案：101 個**。以下用 merge/review
+**刻意 diverge 的 upstream-tracked 檔案：102 個**。以下用 merge/review
 責任分組；括號數量合計即 guard 的完整 allowlist。
 
 | 群組（數量） | Upstream-tracked 路徑 | 保留原因 |
@@ -93,7 +93,7 @@ start_server_docker.py                  ← Fork 入口 (與上游 start_server.
 | 重導向主控台編碼（1） | `core/__init__.py` | 保留選定的 stdout/stderr 編碼，在 colorama 前設定 backslashreplace；Windows 重導向 cp1252 時，中文訊息不得中斷辨識處理 |
 | Repository、build、release（7） | `.gitignore`、`CLAUDE.md`、`assets/BUILD_GUIDE.md`、`build.spec`、`readme.md`、`requirements-server.txt`、`zip_release.py` | Fork 視角與 contributor metadata、universal Windows server packaging、可重現 dependency、cache/secret hygiene，以及 bounded release subprocess |
 | LLM role 安全預設（3） | `LLM/default.py`、`LLM/大助理.py`、`docs/角色功能如何使用.md` | 移除 API-key-like placeholder、停用開箱即聯網角色，並讓使用說明與安全預設一致 |
-| 使用者設定與熱詞持久化（7） | `config_client.py`、`config_server.py`、`LLM/__init__.py`、`core/client/hotword/manager.py`、`core/client/llm/{llm_role_loader.py,llm_watcher.py}`、`core/ui/hotword_menu_handler.py` | 保留 `user/` 覆寫載入、熱詞 fallback 與角色熱重載，並檢查托盤寫入及 debounce 流程。 |
+| 使用者設定與熱詞持久化（8） | `config_client.py`、`config_server.py`、`LLM/__init__.py`、`core/client/hotword/manager.py`、`core/client/llm/{llm_role_config.py,llm_role_loader.py,llm_watcher.py}`、`core/ui/hotword_menu_handler.py` | 保留 Server 的 `user/` 覆寫與 Client 單檔遷移、熱詞與角色重載。Client 角色型別由設定頁與執行期共用。 [v4 開發紀錄](V4.md) |
 | Desktop portability、bounded audio、lifecycle 與組合快捷鍵（30） | `core/client/audio/{file_manager.py,recorder.py,stream.py}`、`core/client/clipboard/clipboard.py`、`core/client/connection/websocket_manager.py`、`core/client/global_hotkey/{__init__.py,global_hotkey.py}`、`core/client/hotword/{hotword_standalone.py,hotword_standalone.ipynb}`、`core/client/llm/{llm_get_selection.py,llm_output_typing.py}`、`core/client/manager/{file_runner.py,mic_runner.py,tray_manager.py}`、`core/client/output/{result_processor.py,text_output.py}`、`core/client/shortcut/{emulator.py,event_handler.py,key_mapper.py,shortcut_config.py,shortcut_manager.py,task.py}`、`core/client/state.py`、`core/client/transcribe/{file_transcriber.py,media_tool.py,srt_adjuster.py}`、`core/tools/window_detector.py`、`core/ui/{tray.py,toast_manager.py}`、`start_client.py` | 保留 Windows 行為與 artifact self-check，同時讓 headless／pure Wayland 啟動不需載入 `pynput`，並提供 X11/unsupported-session detection、Windows `keyboard.write`／Linux non-root `pynput` text injection、bounded callback/queue/WebSocket、ordered audio、UUID4 task identity、concurrent file receive/deadline，共用 Tk 事件迴圈開啟逐字稿面板，以及所有外部 desktop/media process 的 timeout、detached stdio 與 cleanup guard |
 | Protocol 與安全錯誤傳遞（3） | `core/protocol.py`、`core/server/connection/ws_send.py`、`core/server/schema.py` | 在不破壞成功訊息相容性的前提下，傳遞安全的 worker error，並在 `Task` 尾端加入 HTTP privacy/deadline metadata |
 | WebSocket ingress 與 transport controls（2） | `core/server/connection/{server_manager.py,ws_recv.py}` | 依 configured bind 解析 IPv4/IPv6 family；限制 frame/prefetch，嚴格驗證 metadata/PCM/單一 active stream，並在 event loop 以 put_nowait 重試，對有界 worker queue 施加背壓 |
@@ -112,7 +112,7 @@ Issue #8 新增 `shortcut_config.py` 為第 77 個接觸點：建構快捷鍵時
 V3 聽寫保留單一錄音工作直到送完或取消清理，並在選取文字與送出前檢查 Windows 前景視窗。服務端會在空終止標記定稿並將短尾段計入音訊時長。詳見 [V3 設計與驗收](zh-TW/v3-readiness.md)。
 
 `scripts/check_upstream_divergence.py` 以 `origin/master` 直接對工作樹比較，
-因此已提交、staged 與 unstaged 的 tracked 修改都會進入這 101 檔檢查；fork-only
+因此已提交、staged 與 unstaged 的 tracked 修改都會進入這 102 檔檢查；fork-only
 新增路徑與 untracked work-in-progress 不會被誤算成 upstream divergence。
 
 ## 4. Hook 策略
@@ -246,4 +246,4 @@ ForkedCapsWriterServer().start()
 2. **第二選擇**：fork 內 monkey-patch（runtime 替換）
 3. **第三選擇**：直接修改上游檔。這時必須在本文件與 `upstream-sync-guide.md` 的 known divergent files 清單加一筆，說明原因與 merge 時的處理方式。
 
-第三類包含上方 101 個已知檔案。新增 upstream divergence 時同步維護 guard 與文件。
+第三類包含上方 102 個已知檔案。新增 upstream divergence 時同步維護 guard 與文件。

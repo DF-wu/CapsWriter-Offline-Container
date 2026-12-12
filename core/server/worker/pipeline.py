@@ -61,6 +61,22 @@ class TaskPipeline:
         with transcript_logging(getattr(task, "log_transcript", True)):
             return self._process(task)
 
+    def process_native(self, task: Task, cancelled) -> Result:
+        """Let the resident CrispASR model process one whole file."""
+        transcribe = getattr(self.recognizer, "transcribe_native", None)
+        if transcribe is None:
+            raise RuntimeError("The loaded recognition engine does not support native transcription")
+        payload = transcribe(
+            task.native, context=task.context, language=task.language, cancelled=cancelled,
+            deadline_monotonic=task.deadline_monotonic,
+        )
+        return Result(
+            task_id=task.task_id, socket_id=task.socket_id, type=task.type,
+            time_start=task.time_start, time_submit=task.time_submit, time_complete=time.time(),
+            is_final=True, text=payload["text"] if isinstance(payload, dict) else payload,
+            native_payload=payload,
+        )
+
     def _process(self, task: Task) -> Result:
         """处理音频片段，并在终止消息到达时完成会话。"""
         try:

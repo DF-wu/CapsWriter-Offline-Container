@@ -1,4 +1,5 @@
-export type ResponseFormat = "json" | "text" | "srt" | "verbose_json" | "vtt";
+export type ResponseFormat = "json" | "text" | "srt" | "verbose_json" | "vtt" | "diarized_json";
+export const CRISPASR_MODEL = "capswriter-crispasr";
 
 export interface ApiSettings {
   baseUrl: string;
@@ -13,12 +14,14 @@ export interface HealthResponse {
   status: string;
   model: string;
   version: string;
+  fork_version?: string;
 }
 
 export interface ReadinessResponse {
   status: "ok" | "degraded" | string;
   model: string;
   version: string;
+  fork_version?: string;
   checks: {
     task_router_bound: boolean;
     recognizer_process_alive: boolean;
@@ -34,6 +37,31 @@ export interface ReadinessResponse {
     cors_origins_count: number;
     [key: string]: boolean | number;
   };
+}
+
+export interface OperationSample {
+  start: number;
+  succeeded: number;
+  failed: number;
+  mean_ms: number | null;
+}
+
+export interface OperationEvent {
+  time: number;
+  level: "info" | "warning" | "error";
+  source: string;
+  code: string;
+  status: number | null;
+}
+
+export interface OperationsOverview {
+  readiness: ReadinessResponse;
+  uptime_seconds: number;
+  websocket_connections: number | null;
+  admission: { active: number; waiting: number; max_active: number; max_pending: number };
+  totals: { succeeded: number; failed: number };
+  metrics: OperationSample[];
+  events: OperationEvent[];
 }
 
 export interface ModelListResponse {
@@ -52,6 +80,7 @@ export interface VerboseSegment {
   start: number;
   end: number;
   text: string;
+  speaker?: string;
 }
 
 export interface VerboseWord {

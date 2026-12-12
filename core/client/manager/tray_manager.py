@@ -80,17 +80,17 @@ class TrayManager:
             icon_path,
             exit_callback=self.app.stop,
             restart_args=[RESTART_WAIT_ARGUMENT],
+            primary_action=self._open_settings,
             more_options=[
-                ('⚙️ 設定', self._open_settings),
-                ('🚀 開機自動啟動', self._toggle_autostart, self._autostart_checked),
-                ('📄 日誌', self._open_logs),
-                ('📋 复制结果', self._copy_last_result),
                 ('最近逐字稿', self._open_transcripts),
-                ('📁 日记', self._open_diary),
-                ('📝 上下文', self._add_context),
-                ('✨ 热词', self._add_hotword),
-                ('🧹 清除记忆', self._clear_memory),
-                ('♻️ 重开音频', self._restart_audio),
+                ('複製最近結果', self._copy_last_result),
+                ('編輯熱詞', self._add_hotword),
+                ('編輯辨識提示詞', self._add_context),
+                ('清除 LLM 記憶', self._clear_memory),
+                ('開機自動啟動', self._toggle_autostart, self._autostart_checked),
+                ('開啟日誌資料夾', self._open_logs),
+                ('開啟日記資料夾', self._open_diary),
+                ('重開音訊裝置', self._restart_audio),
             ]
         )
         if not started:
@@ -126,12 +126,17 @@ class TrayManager:
             logger.info("用户请求重启音频")
 
     def _open_settings(self):
+        self._open_control_center()
+
+    def _open_control_center(self, section=None):
         """A separate process owns the Tk main loop; recording stays uninterrupted."""
         with self._settings_lock:
             if self._settings_process is not None and self._settings_process.poll() is None:
                 logger.info("設定視窗已開啟，不重複啟動")
                 return
             arguments = ['--settings', SETTINGS_FROM_CLIENT_ARGUMENT]
+            if section:
+                arguments.append(section)
             if getattr(sys, "frozen", False):
                 command = [sys.executable, *arguments]
             else:
@@ -205,22 +210,10 @@ class TrayManager:
             logger.warning(f"无法打开日记文件夹: {error}")
 
     def _add_hotword(self):
-        """用系统默认方式打开热词文件回调"""
-        
-        try:
-            from user_config import writable_data_file
-            target = str(writable_data_file('hot.txt'))
-            _open_with_default_app(target)
-        except Exception as e:
-            logger.warning(f"无法打开热词文件: {e}")
+        self._open_control_center("輸出")
 
     def _add_context(self):
-        """打开编辑上下文界面回调"""
-        try:
-            from ..ui import on_edit_context
-            on_edit_context()
-        except ImportError as e:
-            logger.warning(f"无法导入上下文菜单处理器: {e}")
+        self._open_control_center("連線")
 
     def _open_transcripts(self):
         try:
