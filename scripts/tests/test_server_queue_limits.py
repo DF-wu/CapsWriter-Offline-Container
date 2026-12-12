@@ -23,6 +23,21 @@ SERVER_DEPS_AVAILABLE = all(
     "server runtime dependencies are not installed",
 )
 class ServerQueueLimitTest(unittest.TestCase):
+    def test_desktop_multiline_prompts_are_compatible_with_strict_wire_validation(self):
+        from core.protocol import AudioMessage
+        from core.server.connection import ws_recv
+
+        prompt = "CapsWriter\r\nMusci\t中\u200b文"
+        for source in ("mic", "file"):
+            with self.subTest(source=source):
+                message = AudioMessage("task", source, "", True, 1.0, context=prompt, language="a" * 32)
+                payload = json.loads(message.to_json())
+                validated, _ = ws_recv.validate_audio_message(payload)
+                self.assertEqual(validated.context, "CapsWriter Musci 中文")
+                self.assertEqual(message.context, prompt)
+                with self.assertRaises(ws_recv.InvalidAudioMessage):
+                    ws_recv.validate_audio_message({**payload, "context": prompt})
+
     def test_cross_process_input_queue_is_bounded(self) -> None:
         from core.server.queue_limits import (
             INPUT_QUEUE_MAX_TASKS,

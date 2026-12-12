@@ -16,7 +16,7 @@ from .roles import RoleConfig
 from .shortcut_keys import normalize_shortcut
 from config_client import ClientConfig
 from audio_segment_limits import (
-    MAX_SEGMENT_OVERLAP_SECONDS, MAX_TASK_AUDIO_SECONDS, MIN_SEGMENT_DURATION_SECONDS,
+    MAX_LANGUAGE_CHARS, MAX_SEGMENT_OVERLAP_SECONDS, MAX_TASK_AUDIO_SECONDS, MIN_SEGMENT_DURATION_SECONDS,
     is_segment_sample_aligned,
 )
 
@@ -149,8 +149,9 @@ def validate(overrides: object, *, full_profile: bool = False) -> dict:
         elif key == "traditional_locale" and value not in ("zh-hant", "zh-tw", "zh-hk"):
             errors[key] = "請選 zh-hant、zh-tw 或 zh-hk"
         elif key in ("context", "language"):
-            if not isinstance(value, str) or len(value) > (4000 if key == "context" else 50):
-                errors[key] = "文字過長或格式錯誤"
+            limit = 4000 if key == "context" else MAX_LANGUAGE_CHARS
+            if not isinstance(value, str) or len(value) > limit:
+                errors[key] = f"請填入不超過 {limit} 個字元的文字"
             elif key == "language" and not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]*", value):
                 errors[key] = "請填語言代碼，例如 auto、chinese、english"
         elif key == "shortcuts":

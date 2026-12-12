@@ -23,6 +23,15 @@ import start_client
 
 
 class ClientSettingsTest(unittest.TestCase):
+    def test_multiline_prompt_round_trips_and_language_matches_the_wire_limit(self):
+        prompt = "CapsWriter\r\nMusci\t中文"
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "client-settings.json"
+            save_overrides({"context": prompt, "language": "a" * 32}, path)
+            with self.assertRaisesRegex(SettingsError, "32"):
+                save_profile_changes({"language": "a" * 33}, path)
+            self.assertEqual(load_overrides(path), {"context": prompt, "language": "a" * 32})
+
     def test_segment_limits_apply_to_the_combined_saved_profile(self):
         for field, value in (("mic_seg_duration", 120), ("file_seg_duration", 0.5), ("mic_seg_overlap", 9)):
             with self.subTest(field=field), self.assertRaises(SettingsError):

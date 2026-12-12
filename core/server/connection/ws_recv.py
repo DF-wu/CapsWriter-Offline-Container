@@ -17,7 +17,10 @@ from typing import Optional
 
 import websockets
 
-from audio_segment_limits import MAX_SEGMENT_OVERLAP_SECONDS, MIN_SEGMENT_DURATION_SECONDS, is_segment_sample_aligned
+from audio_segment_limits import (
+    MAX_LANGUAGE_CHARS, MAX_SEGMENT_OVERLAP_SECONDS, MIN_SEGMENT_DURATION_SECONDS,
+    is_segment_sample_aligned,
+)
 from ..state import console
 from ..schema import Task
 from config_server import ServerConfig as Config
@@ -42,7 +45,6 @@ status_mic = Status('正在接收音频', spinner='point')
 
 MAX_TASK_ID_CHARS = 128
 MAX_CONTEXT_CHARS = 8192
-MAX_LANGUAGE_CHARS = 32
 MAX_SEGMENTS_PER_MESSAGE = 66
 
 
