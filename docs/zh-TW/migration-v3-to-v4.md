@@ -15,6 +15,11 @@
 | HTTP 用戶端 | SDK、CLI 與 TUI 可繼續指定 `whisper-1`。要用 Musci 的原生長檔模式，先在 `/v1/models` 確認 `capswriter-crispasr`，再指定該名稱。`diarized_json` 要求左右聲道有不同內容，單聲道及同軌雙聲道回傳 HTTP 400。改用 JSON、TXT 或字幕可繼續轉錄這些音檔。 |
 | Musci 權重 | `musci-q4_k` 指向 Q4_K imatrix 權重。從舊 Q4_K 升級需準備對應的新檔，或讓首次啟動下載。若使用別名並填過舊的 `CAPSWRITER_QWEN_GGUF_SHA256`，請清空以採用固定的新雜湊。自備 `local` 權重請備份實際檔案與其雜湊。 [Musci 模型與硬體](qwen-gguf-override.md) |
 
+## 語言、提示詞與轉錄歷史
+
+- `language` 最多 32 個字元，與 Server 的 WebSocket 限制相同。舊設定若超長，先備份，將 JSON 的 `overrides.language` 或舊設定的 `language` 改為 `auto` 或模型支援的語言代碼，再重新啟動或匯入。多行 `context` 無須手動修改：設定保留原文，傳送時換行及定位字元轉為空格，其他不允許的控制字元會移除。
+- Web 歷史沿用原本的瀏覽器儲存格式，最多 20 筆。看到未儲存提示時，請在換檔或關閉分頁前下載原始結果及編輯後的 TXT。清除失敗時請確認瀏覽器的網站資料權限。下載不會重新寫入歷史。
+
 ## Windows Client
 
 1. 從系統匣結束 Client。備份完整舊安裝，其中的 `user/`、程式目錄內的自訂 Python 設定、熱詞、規則及 `LLM/` 都可能參與遷移。另存錄音、日記與逐字稿。若設過 `CAPSWRITER_USER_DIR` 或 `CAPSWRITER_CLIENT_SETTINGS`，請備份它們實際指向的資料。完整備份請限自己可讀，其中可能含有 LLM 金鑰。

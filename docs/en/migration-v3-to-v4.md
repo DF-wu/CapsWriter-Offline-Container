@@ -15,6 +15,11 @@ This guide starts from v3.0.1. Keep an intact v3 installation and its data until
 | HTTP API | Existing clients can use `whisper-1`. Full-GGUF deployments also advertise `capswriter-crispasr` for native long-file output. Its `diarized_json` format requires distinct left and right channels. Mono and dual-mono uploads receive HTTP 400. Use `json`, `text`, `srt`, or `vtt` for those recordings. |
 | Musci model | `musci-q4_k` selects the Q4_K imatrix build. Prepare the updated weight before an offline migration. If you configured a v3 digest for this alias, clear `CAPSWRITER_QWEN_GGUF_SHA256` to use the updated pinned digest. Save custom `local` weights and their expected digest. |
 
+## Language, prompts, and transcript history
+
+- The client now enforces the server's 32-character WebSocket limit on `language`. If a profile exceeds it, back up the profile and set `overrides.language` in JSON or `language` in the legacy configuration to `auto` or a supported language code before restarting or importing. Multiline `context` values need no edits. The profile preserves the original; on the wire, line breaks and tabs become spaces and other disallowed control characters are removed.
+- Web history keeps its existing browser storage format and 20-entry limit. If a result could not be saved, download the original and edited TXT before changing files or closing the tab. Check site storage permissions if clearing fails. Downloads no longer write history back to storage.
+
 ## Windows client
 
 1. Exit the v3 client from the tray. Back up the installation, legacy `user/`, any customized `config_client.py`, `hot.txt`, `hot-rule.txt`, and `LLM/` under the install root, and any recordings or diaries. Back up the actual path of `CAPSWRITER_CLIENT_SETTINGS` or `%LOCALAPPDATA%\CapsWriter\client-settings.json`. If `CAPSWRITER_USER_DIR` is set, back up that directory. Keep backups with API keys private.
