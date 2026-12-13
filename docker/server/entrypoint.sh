@@ -140,6 +140,13 @@ prepare_and_probe_cpu_fallback() {
   fi
 }
 
+if [ "$#" -eq 0 ] && [ -n "${CAPSWRITER_INFERENCE_URL:-}" ]; then
+  if [ "${CAPSWRITER_SETTINGS_BOOTSTRAPPED:-}" != "1" ]; then
+    exec python -m fork_server.settings_bootstrap "$0" "$@"
+  fi
+  exec python /app/start_server_docker.py
+fi
+
 configure_backend "$@"
 
 if [ "$#" -gt 0 ]; then
@@ -155,6 +162,10 @@ if gpu_backend_configured; then
   fi
 else
   python /app/docker/server/download_models.py
+fi
+
+if [ "${CAPSWRITER_INFERENCE_SERVICE:-}" = "1" ]; then
+  exec python -m fork_server.inference_service
 fi
 
 exec python /app/start_server_docker.py

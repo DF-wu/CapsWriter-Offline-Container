@@ -90,6 +90,7 @@ from .privacy import (
     log_transcription_result,
 )
 from .readiness import build_readiness, readiness_auth_enabled
+from fork_server.inference_client import InferenceClient
 from .runtime_config import ConfigError, normalize_cors_origins, normalize_http_origin, parse_bool
 from .task_router import router as task_router
 from .transcription_tasks import (
@@ -958,7 +959,9 @@ def _native_response(result: Result, response_format: str) -> tuple[dict | str, 
 
 
 def create_app() -> FastAPI:
-    native_available = _native_model_available()
+    inference = InferenceClient.configured()
+    # The private inference protocol accepts segments only.
+    native_available = inference is None and _native_model_available()
     isolate = native_available and parse_bool(os.environ, "CAPSWRITER_CRISPASR_ISOLATE_LONG_FILES", False)
     native_recognizer = NativeRecognizer() if isolate else None
 
@@ -1056,7 +1059,7 @@ def create_app() -> FastAPI:
             "fork_version": fork_version,
         }
 
-    def current_readiness():
+    async def current_readiness():
         payload, status_code = build_readiness(
             model=Config.model_type,
             version=__version__,
@@ -1080,6 +1083,12 @@ def create_app() -> FastAPI:
                 getattr(Config, "http_api_log_transcripts", False)
             ),
         )
+        if inference is not None:
+            inference_ready = await asyncio.to_thread(inference.ready)
+            payload["checks"]["inferencer_ready"] = inference_ready
+            if not inference_ready:
+                payload["status"] = "degraded"
+                status_code = 503
         if native_available:
             payload["config"]["crispasr_native"] = True
             payload["config"]["crispasr_isolated_long_files"] = isolate
@@ -1088,7 +1097,7 @@ def create_app() -> FastAPI:
 
     @app.get("/ready")
     async def ready():
-        payload, status_code = current_readiness()
+        payload, status_code = await current_readiness()
         return JSONResponse(content=payload, status_code=status_code)
 
     @app.get("/v1/admin/overview")
@@ -1096,7 +1105,7 @@ def create_app() -> FastAPI:
         if not auth_enabled(getattr(Config, "http_api_key", "")):
             raise HTTPException(503, "Operations monitoring requires an HTTP API key")
         _check_auth(authorization)
-        readiness, _ = current_readiness()
+        readiness, _ = await current_readiness()
         return JSONResponse(
             {
                 "readiness": readiness,

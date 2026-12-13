@@ -172,6 +172,14 @@ def check_http_readiness() -> bool:
 
 
 def main() -> int:
+    if os.getenv("CAPSWRITER_INFERENCE_SERVICE") == "1" or os.getenv("CAPSWRITER_INFERENCE_URL", "").strip():
+        from fork_server.inference_client import InferenceClient
+
+        if os.getenv("CAPSWRITER_INFERENCE_SERVICE") == "1":
+            port = env_port("CAPSWRITER_INFERENCE_PORT", 6018)
+            return 0 if port and InferenceClient(f"http://127.0.0.1:{port}").ready() else 1
+        if not InferenceClient.configured().ready():
+            return 1
     if not check_websocket_port():
         return 1
     if env_enabled("CAPSWRITER_HTTP_API_ENABLE") and not check_http_readiness():

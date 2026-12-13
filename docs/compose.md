@@ -1,9 +1,11 @@
 # 單一 Compose 部署 / Single-file deployment
 
-部署入口只有 [`docker-compose.yml`](../docker-compose.yml)，參數集中在
+預設部署入口為 [`docker-compose.yml`](../docker-compose.yml)，參數集中在
 [`.env.example`](../.env.example)。Server service 名稱、原 model／log／settings
 volume keys 都保留；不需要組合其他 YAML。適用 Docker Standalone／Compose，
 不代表 Docker Swarm 的 GPU／profiles 部署已支援。
+
+分開部署 CapsWriter Server 與模型推論時，可使用[雙服務部署](inference-service.md)。
 
 ## 基本啟動
 

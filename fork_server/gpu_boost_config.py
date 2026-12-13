@@ -7,6 +7,7 @@ from fork_server.http_api.runtime_config import (
     ConfigError, parse_bool, parse_float_range, parse_int_range,
 )
 from fork_server.qwen_override import configured_qwen_override, full_gguf_backend
+from fork_server.inference_client import URL_ENV
 
 
 @dataclass(frozen=True)
@@ -71,7 +72,8 @@ def _loaded_gpu_backend_active(model_type: str, recognizer) -> bool:
 def configure_gpu_boost_backend(target, environment: Mapping[str, str], *, recognizer=None) -> None:
     """启动前按配置判断；worker 加载后用实例更新，在接收 mic hint／音频前完成。"""
     model_type = getattr(target, "model_type", "qwen_asr").strip().lower()
-    if str(environment.get("CAPSWRITER_INFERENCE_HARDWARE", "")).strip().lower() == "cpu":
+    hardware = environment.get("CAPSWRITER_INFERENCE_HARDWARE", "").strip().lower()
+    if environment.get(URL_ENV, "").strip() or hardware == "cpu":
         target.gpu_boost_backend_active = False
         return
     if model_type == "qwen_asr" and configured_qwen_override(environment) is not None:

@@ -11,6 +11,8 @@ from types import SimpleNamespace
 from typing import List, Optional, Tuple
 import unittest
 
+from fork_server.inference_client import InferenceClient
+
 
 ROOT = Path(__file__).resolve().parents[2]
 PRIVACY_PATH = ROOT / "core" / "server" / "privacy.py"
@@ -140,6 +142,7 @@ def load_pipeline_class(privacy, logger: Capture, console: Capture):
 
     namespace = {
         "EngineCapabilities": EngineCapabilities,
+        "InferenceClient": InferenceClient,
         "Result": object,
         "Task": object,
         "TextFormatter": TextFormatter,
@@ -166,7 +169,10 @@ def load_pipeline_class(privacy, logger: Capture, console: Capture):
         "transcript_logging": privacy.transcript_logging,
         "transcript_logging_enabled": privacy.transcript_logging_enabled,
     }
-    module = ast.Module(body=[class_node(PIPELINE_PATH, "TaskPipeline")], type_ignores=[])
+    tree = ast.parse(PIPELINE_PATH.read_text(encoding="utf-8"), filename=str(PIPELINE_PATH))
+    module = ast.Module(body=[
+        node for node in tree.body if isinstance(node, (ast.FunctionDef, ast.ClassDef))
+    ], type_ignores=[])
     ast.fix_missing_locations(module)
     exec(compile(module, str(PIPELINE_PATH), "exec"), namespace)
     return namespace["TaskPipeline"], EngineCapabilities
