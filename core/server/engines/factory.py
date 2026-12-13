@@ -5,6 +5,7 @@ from config_server import (
     ModelPaths, ForceAlignerGGUFArgs
 )
 from fork_server.model_policy import require_supported_model
+from fork_server.native_macos import vulkan_options
 from fork_server.qwen_override import (
     configured_qwen_override, crisp_runtime_path, full_gguf_backend, full_gguf_decode_options,
 )
@@ -44,8 +45,10 @@ class EngineFactory:
             if override is not None:
                 from .qwen_full_gguf import QwenFullGGUFEngine
 
+                backend = full_gguf_backend()
                 return QwenFullGGUFEngine(
-                    override.model_path, crisp_runtime_path(), backend=full_gguf_backend(),
+                    override.model_path, crisp_runtime_path(), backend=backend,
+                    **(vulkan_options() if backend == "vulkan" else {}),
                     **full_gguf_decode_options(),
                 )
         loader = EngineFactory._ASR_LOADERS[model_type]

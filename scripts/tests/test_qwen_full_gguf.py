@@ -160,6 +160,61 @@ class FullGGUFEngineTest(unittest.TestCase):
         self.process.terminate.assert_called_once()
         self.request.assert_called_once()
 
+    def test_native_cpu_releases_supervisor_before_retry(self):
+        import numpy as np
+
+        with patch.object(self.adapter.sys, "platform", "darwin"), patch.object(
+            self.adapter.native_macos, "active", return_value=True,
+        ):
+            engine = self.make_engine()
+            self.assertIn("native_macos_child.py", self.popen.call_args.args[0][3])
+            self.assertEqual(self.popen.call_args.kwargs["stdin"], subprocess.PIPE)
+            stream = engine.create_stream()
+            stream.accept_waveform(16000, np.array([0.1], dtype=np.float32))
+            self.request.side_effect = [TimeoutError(), self.models, {"text": "recovered"}]
+            with self.assertRaisesRegex(RuntimeError, "timed out"):
+                engine.decode_stream(stream)
+            self.process.stdin.close.assert_called_once()
+            self.process.wait.assert_called_once_with(timeout=2)
+            self.process.terminate.assert_not_called()
+            engine.decode_stream(stream)
+            self.assertEqual(stream.result.text, "recovered")
+            self.assertEqual(self.popen.call_count, 2)
+
+    def test_vulkan_masks_physical_device_and_enables_eager_attention(self):
+        self.process.stderr = io.BytesIO(
+            b"ggml_vulkan: 0 = AMD Radeon Pro 560X (MoltenVK) | supported\n"
+            b"crispasr_init_gpu_backend: using preferred GPU backend: Vulkan0 (via registry 'Vulkan')\n"
+        )
+        with patch.object(self.adapter.sys, "platform", "darwin"), patch.dict(
+            os.environ, {"CRISPASR_CORE_ATTN_EAGER_F32": "0", "CRISPASR_N_GPU_LAYERS": "0"}
+        ):
+            self.make_engine(backend="vulkan", vulkan_device=(2, "AMD Radeon Pro 560X"), vulkan_trace=True)
+        argv = self.popen.call_args.args[0]
+        self.assertEqual(argv[argv.index("--gpu-backend") + 1], "vulkan")
+        self.assertEqual(argv[argv.index("--device") + 1], "0")
+        env = self.popen.call_args.kwargs["env"]
+        self.assertEqual(env["GGML_VK_VISIBLE_DEVICES"], "2")
+        self.assertEqual(env["CRISPASR_CORE_ATTN_EAGER_F32"], "1")
+        self.assertEqual(env["GGML_SCHED_DEBUG"], "2")
+        self.assertNotIn("CRISPASR_N_GPU_LAYERS", env)
+
+    def test_vulkan_fails_closed_on_wrong_device_or_missing_initialization(self):
+        selected = b"ggml_vulkan: 0 = AMD Radeon Pro 560 (MoltenVK) | supported\n"
+        for marker in (
+            selected,
+            selected.replace(b"560", b"560X")
+            + b"crispasr_init_gpu_backend: using preferred GPU backend: Vulkan0\n",
+        ):
+            with self.subTest(marker=marker), patch.object(self.adapter.sys, "platform", "darwin"):
+                self.process.stderr = io.BytesIO(marker)
+                with self.assertRaisesRegex(RuntimeError, "did not confirm Vulkan0"):
+                    self.make_engine(
+                        backend="vulkan", vulkan_device=(1, "AMD Radeon Pro 560"), startup_timeout=0.1,
+                    )
+                self.process.terminate.assert_called_once()
+                self.process.reset_mock()
+
     def test_stream_validates_audio_and_cleanup_is_idempotent(self):
         import numpy as np
 

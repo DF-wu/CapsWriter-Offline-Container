@@ -295,6 +295,7 @@ class ServerSignalSubprocessTest(unittest.TestCase):
                 stdin=subprocess.DEVNULL, stdout=output, stderr=output,
                 start_new_session=True,
             )
+            clean_shutdown = False
             try:
                 deadline = time.monotonic() + 15
                 while (
@@ -319,12 +320,14 @@ class ServerSignalSubprocessTest(unittest.TestCase):
                     os.kill(data["worker_pid"], 0)
                 with socket.socket() as listener:
                     listener.bind(("127.0.0.1", data["port"]))
+                clean_shutdown = True
             finally:
-                # The failing regression must not leave its orphan child behind.
-                try:
-                    os.killpg(process.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
+                if not clean_shutdown:
+                    # A failed check may still have a worker in the test group.
+                    try:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
                 process.wait(timeout=5)
 
 

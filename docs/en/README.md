@@ -12,6 +12,7 @@ Start with one successful dictation. The server runs recognition. The client rec
 | Upgrade an existing V2 installation | [Back up, migrate, verify and roll back](migration-v2-to-v3.md) |
 | Dictate my first sentence on Windows | [Choose a package, test the microphone, and type into an app](getting-started.md#path-a-windows-desktop) |
 | Run the V3 server on Linux or a NAS | [Deploy the release image and check readiness](getting-started.md#path-c-linux-container-server) |
+| Run a local server on Intel Ventura | [Build, verify and serve Musci on CPU or Radeon](macos-intel-server.md) |
 | Dictate in Mandarin and English on NVIDIA | [Configure Musci Q8_0, automatic detection, and idle unloading](qwen-gguf-override.md#run-musci-on-nvidia) |
 | Upload, edit, and download in a browser | [Connect the Web Console and export TXT or the original subtitles](web-console.md) |
 | Use a shortcut on a Linux X11 desktop | [Set up the desktop client](getting-started.md#path-b-linux-x11-desktop) |
@@ -23,7 +24,7 @@ After your first transcript, see the [illustrated usage guide](usage.md) for hot
 | I need to… | Read |
 |---|---|
 | Trace audio from the client through the worker and back | [V3 system architecture](architecture.md) |
-| Start Docker, Windows native, or a source server | [Deployment](deployment.md) |
+| Start Docker, Windows native, or a source server | [Deployment](deployment.md) · [Intel Mac server](macos-intel-server.md) |
 | Enable HTTP `6017` for Web/CLI/TUI/SDK | [OpenAI-compatible API](openai-api.md) |
 | Understand WebSocket `6016`, HTTP `6017`, and readiness | [Server and client roles](server-and-clients.md#server-interfaces) |
 | Configure exposure, authentication, privacy, or hardware claims | [Support and security](support-security.md) |
