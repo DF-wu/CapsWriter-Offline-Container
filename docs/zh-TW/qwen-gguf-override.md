@@ -6,6 +6,8 @@ CapsWriter V3 支援 Qwen3-ASR 和 Fun-ASR-Nano。請將 SenseVoice 和 Paraform
 
 ## 用 Musci 覆寫
 
+在 Intel Ventura 上，請依[原生伺服器指南](macos-intel-server.md)選擇 CPU 或 Radeon，並驗證任一固定版本的 Musci 模型。
+
 在 Linux x86-64 容器的 Compose `.env` 設定以下變數，再重建 server 容器。
 
 ```dotenv

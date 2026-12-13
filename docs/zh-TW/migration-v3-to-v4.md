@@ -63,6 +63,10 @@ if ($LASTEXITCODE -ne 0) { throw 'Check the extracted v4 package.' }
 
 結束 v4 Client 和本機 Server，保留 v4 JSON 與新增錄音。將備份的 v1 JSON 還原到 v3 原先使用的位置。若原先沒有 JSON，將 v4 JSON 移到其他位置以恢復 v3 原先的讀取狀態。還原 Server JSON、`CAPSWRITER_USER_DIR` 與自訂設定路徑，再從保留的 v3 目錄啟動。登入啟動需在 v3 設定中重新儲存，使它指向 v3 EXE。
 
+## Intel Mac 原生伺服器
+
+保留原有的 V3 原始碼目錄與本機資料，以便回復。請在符合條件的 Intel Ventura 主機上，另開目錄建置 V4。透過 V4 啟動程式取得相同的 Musci 模型，再使用所選後端執行 WebSocket 驗證。若要沿用原連接埠，請先停止 V3 再啟動 V4。需要回復時，先停止 V4，再啟動保留的 V3 伺服器。[Intel Mac 原生建置與驗證](macos-intel-server.md)
+
 ## Docker、Compose 與 Portainer
 
 1. 記下正在使用的 Compose 專案名稱、`.env`、映像 tag 或 digest、profile、反向代理規則、硬體和主機連接埠。用 `docker inspect` 的 `Mounts` 記錄實際模型、設定、日誌、熱詞及自備權重的位置。若在 Portainer，匯出 Stack YAML 及它的環境變數，並確認 Portainer 所用的專案名稱和 volume。

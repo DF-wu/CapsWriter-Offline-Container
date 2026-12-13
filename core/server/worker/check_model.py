@@ -36,7 +36,7 @@ def check_model() -> None:
 
     if override is not None:
         if not override.model_path.is_file() or not crisp_runtime_path().is_file():
-            logger.error("Qwen GGUF override files are missing. Run the Linux container entrypoint to prepare them.")
+            logger.error("Qwen GGUF override requires model %s and runtime %s.", override.model_path, crisp_runtime_path())
             sys.exit(1)
         return
 

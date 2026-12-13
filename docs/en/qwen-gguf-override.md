@@ -6,6 +6,8 @@ CapsWriter V3 supports Qwen3-ASR and Fun-ASR-Nano. Replace old SenseVoice and Pa
 
 ## Try Musci
 
+For Intel Ventura, use the [native source guide](macos-intel-server.md) to select CPU or Radeon and verify either pinned Musci checkpoint.
+
 For a Linux x86-64 deployment, set these values in the Compose `.env` and recreate the server container.
 
 ```dotenv

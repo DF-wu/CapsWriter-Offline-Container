@@ -61,6 +61,10 @@ For a native Server on Windows, keep a backup of `user/config_server.py`, the Se
 
 Exit the v4 client and any native Server. Save the v4 profile and new recordings separately. Restore the original v1 JSON to its former path. If v3 had no JSON, move the v4 JSON out of the original path. Restore any Server JSON and custom paths that changed. Start the preserved v3 executables and reapply sign-in startup from v3 if needed.
 
+## Native Intel Mac server
+
+Keep the existing V3 checkout and its local state for rollback. Build V4 in a separate checkout on a qualifying Intel Ventura host. Fetch the same Musci checkpoint with the V4 launcher and run its WebSocket verification for your backend. Stop V3 before serving V4 on the same port. To roll back, stop V4 and restart the preserved V3 server. [Native Intel Mac setup and verification](macos-intel-server.md)
+
 ## Docker, Compose, and Portainer
 
 1. Record the v3 Compose project name, image digest, enabled profiles, proxy routes, GPU mappings, published ports, and actual mount paths. With Portainer, export the Stack configuration and its environment variables.

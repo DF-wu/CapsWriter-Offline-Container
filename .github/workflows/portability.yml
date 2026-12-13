@@ -68,6 +68,7 @@ jobs:
           scripts.tests.test_protocol
           scripts.tests.test_requirements
           scripts.tests.test_github_workflows
+          scripts.tests.test_macos_intel_server
 
       - name: Verify dependency-free CLI
         run: python client/cli/scripts/verify.py
@@ -77,6 +78,8 @@ jobs:
           python scripts/check_docs.py
           docs/en/desktop-portability.md
           docs/zh-TW/desktop-portability.md
+          docs/en/macos-intel-server.md
+          docs/zh-TW/macos-intel-server.md
 
   windows-package:
     name: Windows ${{ matrix.variant }} package

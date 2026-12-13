@@ -150,6 +150,7 @@ jobs:
           scripts.tests.test_protocol
           scripts.tests.test_requirements
           scripts.tests.test_github_workflows
+          scripts.tests.test_macos_intel_server
 
       - name: Verify dependency-free CLI
         run: python client/cli/scripts/verify.py

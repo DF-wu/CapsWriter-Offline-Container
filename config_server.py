@@ -1,6 +1,8 @@
 import os
 from pathlib import Path
 
+from fork_server import native_macos
+
 # 版本信息
 __version__ = '2.6'
 
@@ -184,3 +186,10 @@ _apply_user_overlay(globals(), 'config_server.py', {
     'ServerConfig.hotwords_path': 'hot-server.txt',
     'ModelPaths.fun_asr_nano_gguf_hotwords': 'hot-server.txt',
 })
+
+if native_macos.active():
+    ServerConfig.addr = "127.0.0.1"
+    ServerConfig.port = int(os.environ[native_macos.PORT_ENV])
+    ServerConfig.model_type = "qwen_asr"
+    ServerConfig.enable_tray = False
+    ServerConfig.gpu_boost_enabled = False

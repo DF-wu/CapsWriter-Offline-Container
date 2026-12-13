@@ -12,6 +12,7 @@
 | 將既有 V2 部署升級至 V3 | [備份、升級、驗收與回復](migration-v2-to-v3.md) |
 | 用 Windows 快捷鍵輸入第一句話 | [選安裝包、試麥克風、確認上屏](getting-started.md#路徑-awindows-desktop) |
 | 在 Linux 或 NAS 架 V3 服務 | [部署正式映像並確認服務就緒](getting-started.md#路徑-c-linux-container-server) |
+| 在 Intel Ventura 執行本機伺服器 | [在 CPU 或 Radeon 建置、驗證及執行 Musci](macos-intel-server.md) |
 | 在 NVIDIA 上辨識中英混說 | [Musci Q8_0、自動語言偵測與閒置卸載](qwen-gguf-override.md#在-nvidia-執行-musci) |
 | 在瀏覽器上傳音檔、校稿和下載 | [連接 Web Console，匯出 TXT 或原始字幕](web-console.md) |
 | 在 Linux X11 桌面使用快捷鍵 | [設定桌面 Client](getting-started.md#路徑-blinux-x11-desktop) |
@@ -23,7 +24,7 @@
 | 我需要…… | 請讀 |
 |---|---|
 | 追蹤音訊如何從用戶端進入辨識程序、再傳回逐字稿 | [V3 系統架構](architecture.md) |
-| 啟動 Docker、Windows native 或 source Server | [部署](deployment.md) |
+| 啟動 Docker、Windows 原生或原始碼伺服器 | [部署](deployment.md) · [Intel Mac 伺服器](macos-intel-server.md) |
 | 為 Web／CLI／TUI／SDK 啟用 HTTP `6017` | [OpenAI 相容 API](openai-api.md) |
 | 理解 WebSocket `6016`、HTTP `6017` 與 readiness | [Server 與 Client 分工](server-and-clients.md#server-interface) |
 | 設定 exposure、authentication、privacy 或 hardware claim | [支援與安全](support-security.md) |

@@ -37,6 +37,10 @@
 「refresh 執行中剛好被公開」的情況也排除，請開啟 **Settings → General → Releases →
 Immutable releases**：公開後 GitHub 會拒絕任何附件變更。
 
+## Intel Ventura 原始碼配置
+
+宣稱支援原生 Musci 伺服器的版本，須以確切的候選原始碼執行 [Intel Ventura 實機發行驗證](macos-intel-server.md#實機發行驗證)。請將清除敏感資料的建置與驗證結果納入發行證據。標準驗證工作會執行可攜合約測試，原始碼封存檔包含建置配方與相依套件鎖定清單。
+
 ## 步驟
 
 1. 合併 release PR，等 `master` 上的 `ci`、`portability` 與兩個 image workflow 通過。
