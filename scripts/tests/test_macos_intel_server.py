@@ -1,5 +1,6 @@
 """Portable contracts for the Intel Ventura server profile."""
 from argparse import Namespace
+import asyncio
 import hashlib
 import os
 from pathlib import Path
@@ -107,6 +108,21 @@ class NativeMacServerTest(unittest.TestCase):
 
 @unittest.skipUnless(os.name == "posix", "Native lifetime checks require POSIX processes")
 class NativeLifetimeTest(unittest.TestCase):
+    def test_group_is_killed_before_failed_process_listing(self):
+        with (
+            patch.object(cli.subprocess, "Popen") as spawn,
+            patch.object(cli, "known_audio", return_value={}),
+            patch.object(cli.os, "killpg") as kill_group,
+            patch.object(cli, "live_group", side_effect=OSError("ps unavailable")),
+        ):
+            process = spawn.return_value
+            process.poll.return_value = None
+            process.wait.side_effect = [subprocess.TimeoutExpired("server", 10), 0]
+            with self.assertRaisesRegex(OSError, "ps unavailable"):
+                asyncio.run(cli.verify_server(6016, b"", {}, None))
+            kill_group.assert_called_once_with(process.pid, signal.SIGKILL)
+            process.wait.assert_called_with(timeout=3)
+
     def wait_until(self, predicate):
         deadline = time.monotonic() + 8
         while not predicate():

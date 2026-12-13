@@ -161,11 +161,13 @@ async def verify_server(port, samples, env, log):
                 process.wait(timeout=10)
             except subprocess.TimeoutExpired:
                 pass
-            if live_group(process.pid):
-                try:
-                    os.killpg(process.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
+            # The detached group can outlive its leader. Signal it before
+            # consulting ps, which can fail or hang during shutdown.
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            else:
                 process.wait(timeout=3)
                 deadline = time.monotonic() + 3
                 while live_group(process.pid):

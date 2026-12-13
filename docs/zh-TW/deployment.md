@@ -18,7 +18,7 @@ boundary。
 |---|---|---|---|
 | Windows desktop-local | `start_server_universal.py` 或 packaged server | Packaged／upstream desktop client | 除非另一個本機 user 需要，否則 WebSocket 與選用 HTTP API 都留在 loopback |
 | Linux X11 desktop-local | `start_server_universal.py` | Source desktop client | 只限 X11 session；service 留在 loopback |
-| [Intel Ventura 原生伺服器](macos-intel-server.md) | `scripts/macos-intel.sh serve` | 本機 CapsWriter WebSocket 用戶端 | 在 CPU 或符合條件的 Radeon 執行 V4 Musci 伺服器，僅限 IPv4 本機迴路 |
+| [Intel Ventura 原生伺服器](macos-intel-server.md) | `/bin/bash scripts/macos-intel.sh serve --backend cpu` | 本機 CapsWriter WebSocket 用戶端 | 在 CPU 或符合條件的 Radeon 執行 V4 Musci 伺服器，僅限 IPv4 本機迴路 |
 | Linux container（`linux/amd64`） | `docker-compose.yml` | Desktop、CLI、TUI、SDK | 預設 loopback publish；remote 時使用 key 與 trusted network／TLS |
 | Server + Web Console | `docker-compose.yml` + `web` profile | Modern browser | Browser 必須直接到達 API；設定 exact CORS origins 與 secure-context 麥克風 |
 | Headless automation | Source／container server | CLI 或 SDK | 優先使用 key file、bounded timeout、readiness check 與 service supervisor |
