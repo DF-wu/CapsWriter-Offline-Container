@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import faulthandler
 import json
 import logging
 import os
@@ -18,7 +19,7 @@ from .http_api.auth import bearer_token_matches
 from .inference_client import MAX_JSON_BYTES, PREFIX, URL_ENV, inference_key
 
 
-def create_app(loader, key: str, *, manage_models: bool = False) -> FastAPI:
+def create_app(loader, key: str, *, manage_models: bool = False, operation_timeout: float | None = None) -> FastAPI:
     from core.server.privacy import transcript_logging
     from core.server.queue_limits import MAX_TASK_AUDIO_BYTES
     from core.server.worker.pipeline import decode_segment
@@ -59,6 +60,18 @@ def create_app(loader, key: str, *, manage_models: bool = False) -> FastAPI:
             raise HTTPException(400, "Invalid Inferencer request")
         return data
 
+    def run_operation(operation, data):
+        # The standalone process runs one operation at a time. CPython's
+        # watchdog can terminate it even when native code holds the GIL.
+        # Arm and disarm inside the worker so disconnects cannot cancel it.
+        if operation_timeout is None:
+            return operation(data)
+        faulthandler.dump_traceback_later(operation_timeout, exit=True)
+        try:
+            return operation(data)
+        finally:
+            faulthandler.cancel_dump_traceback_later()
+
     async def execute(request, operation):
         authenticate(request)
         if busy.locked():
@@ -66,7 +79,7 @@ def create_app(loader, key: str, *, manage_models: bool = False) -> FastAPI:
         async with busy:
             data = await read_payload(request)
             try:
-                return await run_in_threadpool(operation, data)
+                return await run_in_threadpool(run_operation, operation, data)
             except HTTPException:
                 raise
             except Exception:
@@ -128,12 +141,14 @@ def create_app(loader, key: str, *, manage_models: bool = False) -> FastAPI:
 def main():
     import uvicorn
     from .bootstrap import apply_env_config
-    from .http_api.runtime_config import ConfigError, parse_int_range
+    from .http_api.runtime_config import ConfigError, parse_float_range, parse_int_range
 
     try:
         if os.environ.get(URL_ENV, "").strip():
             raise ConfigError(f"{URL_ENV} is only for the CapsWriter Server process")
         key = inference_key()
+        timeout = parse_float_range(os.environ, "CAPSWRITER_INFERENCE_OPERATION_TIMEOUT", 300.0,
+                                    minimum=0.1, maximum=600)
         port = parse_int_range(os.environ, "CAPSWRITER_INFERENCE_PORT", 6018, minimum=1, maximum=65535)
         apply_env_config()
     except ConfigError as exc:
@@ -142,7 +157,7 @@ def main():
     from core.server.worker.model_loader import ModelLoader
 
     uvicorn.run(
-        create_app(ModelLoader(), key, manage_models=True),
+        create_app(ModelLoader(), key, manage_models=True, operation_timeout=timeout),
         host=os.environ.get("CAPSWRITER_INFERENCE_BIND", "127.0.0.1"), port=port,
         access_log=False, workers=1, limit_concurrency=8, timeout_graceful_shutdown=5,
     )

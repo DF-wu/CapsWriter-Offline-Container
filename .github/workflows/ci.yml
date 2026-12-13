@@ -113,6 +113,7 @@ jobs:
           suite = unittest.defaultTestLoader.loadTestsFromNames([
               "scripts.tests.test_startup_shutdown_races",
               "scripts.tests.test_lifecycle_review",
+              "scripts.tests.test_inference_service",
               "scripts.tests.test_worker_model_idle",
               "scripts.tests.test_client_settings_ui",
               "scripts.tests.test_client_settings.MicrophonePracticeTest",

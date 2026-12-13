@@ -16,6 +16,27 @@ if SERVER_DEPS_AVAILABLE:
 
 @unittest.skipUnless(SERVER_DEPS_AVAILABLE, "FastAPI test dependencies are not installed")
 class OperationsTest(unittest.TestCase):
+    def test_split_backend_readiness_and_model_list(self):
+        with (
+            patch.object(api.Config, "http_api_key", "desktop-operator", create=True),
+            patch.object(api.InferenceClient, "configured") as configured,
+            patch.object(api, "_native_model_available", return_value=True),
+            patch.object(api.task_router, "is_bound", return_value=True),
+            patch.object(api.task_router, "recognizer_process_alive", return_value=True),
+            patch.object(api.shutil, "which", return_value="ffmpeg"),
+            TestClient(api.create_app()) as client,
+        ):
+            headers = {"Authorization": "Bearer desktop-operator"}
+            models = client.get("/v1/models", headers=headers).json()["data"]
+            self.assertEqual([model["id"] for model in models], ["whisper-1"])
+            for available in (False, True):
+                configured.return_value.ready.return_value = available
+                response = client.get("/ready")
+                self.assertEqual(response.status_code, 200 if available else 503)
+                self.assertIs(response.json()["checks"]["inferencer_ready"], available)
+                overview = client.get("/v1/admin/overview", headers=headers).json()
+                self.assertEqual(response.json(), overview["readiness"])
+
     def test_monitor_uses_key_and_never_reflects_uploads(self):
         with patch.object(api.Config, "http_api_key", "desktop-operator", create=True), TestClient(api.create_app()) as client:
             route = "/v1/admin/overview"

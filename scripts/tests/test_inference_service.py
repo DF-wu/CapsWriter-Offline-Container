@@ -2,6 +2,9 @@ import importlib.util
 import json
 import os
 import socket
+import subprocess
+import sys
+import textwrap
 import threading
 import time
 import unittest
@@ -14,6 +17,29 @@ from unittest.mock import patch
     "inference service dependencies are required",
 )
 class InferenceServiceTests(unittest.TestCase):
+    def test_stalled_native_operation_terminates_inferencer(self):
+        # A real timeout exits the interpreter, so isolate it from the runner.
+        program = textwrap.dedent("""
+            import time
+            from types import SimpleNamespace
+            from fastapi.testclient import TestClient
+            from fork_server.inference_service import create_app
+
+            def stall(text):
+                print("entered", flush=True)
+                time.sleep(30)
+
+            loader = SimpleNamespace(punc_model=SimpleNamespace(punctuate=stall))
+            app = create_app(loader, "test-key", operation_timeout=0.2)
+            with TestClient(app) as client:
+                client.post("/internal/v1/punctuate", json={"text": "test"},
+                            headers={"Authorization": "Bearer test-key"})
+        """)
+        result = subprocess.run([sys.executable, "-c", program], timeout=15, capture_output=True)
+        self.assertIn(b"entered", result.stdout, result.stderr)
+        self.assertIn(b"Timeout", result.stderr)
+        self.assertEqual(result.returncode, 1)
+
     def test_pipeline_uses_remote_models_and_can_switch_backend(self):
         import numpy as np
         import uvicorn
