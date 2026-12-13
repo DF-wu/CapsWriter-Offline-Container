@@ -103,6 +103,24 @@ describe("App", () => {
     expect((draft as HTMLTextAreaElement).value).toBe("原始草稿");
   });
 
+  it("keeps the invalid field visible when following a Server settings error link", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => jsonResponse(serverSettingsSnapshot())));
+    renderPage("settings");
+    await userEvent.click(screen.getByRole("button", { name: "讀取 Server 設定" }));
+    const field = screen.getByLabelText("檔案上限 (MB)");
+    fireEvent.change(field, { target: { value: "2048" } });
+    await userEvent.click(screen.getByRole("button", { name: "儲存 Server 設定" }));
+
+    const link = within(screen.getByRole("alert")).getByRole("link");
+    const changed = new Promise<void>((resolve) => {
+      window.addEventListener("hashchange", () => resolve(), { once: true });
+    });
+    await userEvent.click(link);
+    await act(async () => { await changed; });
+    expect(window.location.hash).toBe("#" + field.id);
+    expect(screen.getByRole("spinbutton", { name: "檔案上限 (MB)" })).toBe(field);
+  });
+
   it("renders settings controls with bounded input lengths", () => {
     renderPage();
     openConnection();

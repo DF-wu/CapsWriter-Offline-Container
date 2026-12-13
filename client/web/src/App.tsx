@@ -63,6 +63,7 @@ type Page = typeof PAGES[number]["id"];
 
 function currentPage(): Page {
   const hash = window.location.hash.slice(1);
+  if (hash.startsWith("server-setting-")) return "settings";
   return PAGES.find((page) => page.id === hash)?.id ?? "overview";
 }
 
