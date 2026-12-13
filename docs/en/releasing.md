@@ -68,8 +68,7 @@ For a release that advertises the native Musci server, run the [Intel Ventura ha
    from there using the intact old folder. Never overwrite the old folder before import.
 5. Publish the draft.
 
-Tags on `maintenance/v1` do not run this workflow: the tagged v1 tree has no
-`release.yml`, and v1 stays a source-only line.
+Fork V1 is Legacy and receives no further security updates or releases.
 
 ## Local dry run
 

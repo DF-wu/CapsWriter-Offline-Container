@@ -190,4 +190,6 @@ See [verification](../verification.md) for commands and
 
 ## Lifecycle
 
+Fork V1 is Legacy and receives no further security updates or releases.
+
 V3 is the current release track. V4 development and upgrade instructions are linked below. [V4 migration](migration-v3-to-v4.md) · [Version policy](versioning.md)

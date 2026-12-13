@@ -149,8 +149,7 @@ image-tag, and digest references. The real-device/model qualification listed
 below remains required before a stable release.
 
 This candidate's original maintenance policy limited v1 to focused backports.
-The current policy additionally permits the one-time v1 upstream refresh
-described above. Both tracks still require their own checks before release.
+Fork V1 is Legacy and receives no further security updates or releases.
 
 ## Release theme
 
@@ -285,8 +284,7 @@ Git history. Treat the migration as a parallel deployment:
 4. point one client at v2;
 5. migrate gradually and keep v1 stopped but recoverable through rollback.
 
-The approved one-time v1 refresh imports upstream on its own branch and ports
-v1 integration; it does not merge the v2 product into `maintenance/v1`. See the
+PR #5 completed the final V1 refresh. See the
 [maintenance policy](versioning.md).
 
 ## Known limitations

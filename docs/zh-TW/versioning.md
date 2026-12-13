@@ -2,69 +2,27 @@
 
 > [文件首頁](README.md) · 繁體中文 · [English](../en/versioning.md)
 
-`master` 開發 fork v3。若要重建 v2 安裝，請使用對應的發行標籤。Fork 有自己的版本號，上游版本為 v2.6。
+目前以 V4 為開發主線。升級與回復方式請見 [V3 至 V4 移轉指南](migration-v3-to-v4.md)。最新正式版為 `fork-v3.0.1`。本 fork 的版本號與上游 v2.6 各自獨立。
 
 ## 維護軌與權威 ref
 
-| 維護軌 | 權威分支 | 上游血緣 | 變更政策 |
-|---|---|---|---|
-| fork v1 | `maintenance/v1` | PR #5 已同步上游至 `84912d5` 並遷移至 `core/` | 一次性完整上游同步已完成；保留 v1 server／容器／API 行為，恢復聚焦維護 |
-| fork v3 | `master` 與 `fork-v3.*` 標籤 | 承接 fork v2.2 與上游 `84912d5` | 目前桌面端、後端與用戶端的開發主線 |
-| fork v2 | `fork-v2.0.0`、`fork-v2.1.0`、`fork-v2.2.0` | 已包含上游 `84912d5`（PR #4） | 可使用歷代發行版重建或回復原安裝 |
-| v1 稽核快照 | `archive/v1-legacy` 與 tag `fork-pre-reset-20260525-1411` | reset 前最後 v1 tree：`b46ca74` | 不可變的復原／稽核點，不直接在此開發 |
-
-上游進行大型 `util/` → `core/` 重構前，v1 與 v2 的 Git 歷史便已分岔。
-已完成的 v1 同步在獨立分支導入上游變更，並將 v1 整合移植到 `core/`；
-沒有整批匯入 v2 產品。PR #5 合併後，`maintenance/v1` 也使用 `core/` 架構。
-例行 backport 必須針對接收分支實際使用的架構移植，並通過該世代的檢查。
-
-## v1 與 v2 歷史支援矩陣
-
-| 能力 | fork v1 | fork v2 |
+| 世代 | 版本來源 | 政策 |
 |---|---|---|
-| 原有 Windows 桌面流程 | 保留舊版行為 | 保留上游行為 |
-| Linux server 容器 | 維護支援 | 主要部署路徑 |
-| Windows 原生 server | 舊版／人工打包 | 通用入口與打包閘門 |
-| 可腳本化 CLI | 僅舊版腳本 | 支援 Windows 與 Linux |
-| 互動式 TUI | 不回移 | 支援 Windows 與 Linux |
-| 瀏覽器工作台 | 不回移 | 支援現代 Windows／Linux 瀏覽器 |
-| OpenAI 形式轉錄 API | 同步時保留既有 v1 契約 | 測試 `whisper-1` 轉錄契約，不支援能力會明確報錯 |
-| 新功能 | 納入已核准一次性同步的上游變更；其餘維持聚焦維護 | 是 |
+| V4 | `v4` | 桌面端、伺服器與用戶端的變更先在此整合，再合併至 `master`。 |
+| V3 | `fork-v3.*` | 使用發行標籤重建已發布的版本。 |
+| V2 | `fork-v2.*` | 歷史版本，供重建與回復使用。 |
+| V1（Legacy，已停止支援） | `maintenance/v1` | 僅保留歷史原始碼。停止錯誤修正、安全更新、修補回移、上游同步與發版。 |
 
-「支援」表示文件指定的入口至少有對應自動化閘門。硬體、終端與真實模型的
-發布證據會分開列示；絕不以一個 Linux 容器測試冒充 Windows 執行證據。
-
-目前支援的引擎、用戶端及部署路徑見 [V3 系統架構](architecture.md)。
-
-## v1 同步與 backport 規則
-
-已核准的完整同步以 `84912d5` 為目標，可依整合需求遷移架構與依賴，但必須保留
-v1 server／容器／API 行為、通過獨立 v1 檢查，並經自己的 PR 整合。此次作業
-不代表已授權正式環境部署或版本發布。
-
-除這次完整同步外，每一項 v1 變更都必須符合以下條件：
-
-1. 修正重大／安全問題、恢復模型資產，或維持既有外部契約。
-2. 針對當下 v1 架構實作（同步前為 `util/`，完成後為 `core/`），不整個複製
-   v2 產品 module。
-3. 加入聚焦的 regression test 或可重跑的隔離 smoke test。
-4. 除非舊預設不安全，否則不得改變 v1 預設行為。
-5. 只能使用 v1 專屬 Git tag 發布。若要發布 image，必須另建並審查 v1 專用
-   workflow／tag；目前 `master` 並未設定這項 image 自動發布。
-
-持續性的產品功能開發與 UI 重設計屬於 v3；未來若要再對 v1 進行大範圍上游
-同步，必須另行明確決定範圍。
+PR #5 已完成 V1 最後一次上游同步至 `84912d5`，並將整合程式遷移至 `core/`。先前的快照 `archive/v1-legacy` 與標籤 `fork-pre-reset-20260525-1411` 固定在 `b46ca74`。停止支援的範圍僅限 fork V1，HTTP `/v1` API 繼續支援。
 
 ## 版本與 image 命名
 
-- v1 release tag：`fork-v1.<minor>.<patch>`
 - v2、v3 的發行標籤分別使用 `fork-v2.<minor>.<patch>`、`fork-v3.<minor>.<patch>`
 - Release candidate 加 SemVer pre-release suffix `-rc.<n>`，並標記為 GitHub
   pre-release；final tag 不會重用 RC tag
 - `master` 自動發布的 image tag：不可變的 `sha-<full-git-sha>`，以及只對
   當下 `master` tip 做 guarded promotion 的 `latest`
 - 現行 workflow 不發布隨主要版本移動的 channel tag
-- 此 tree 尚未自動發布 v1 image，且 v1 絕不可重用 `master` 映像的 `latest`
 
 上游 tag 僅代表上游版本，本 fork 不會用相同名稱重建 release tag。
 

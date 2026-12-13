@@ -58,8 +58,7 @@ git merge origin/master
 ```
 
 Fork 有自己的提交，因此在獨立 feature branch 做 merge 並保留雙方歷史。
-測試完成後推至自己的 fork，開 PR 到 `master`；v1 的全面更新仍使用獨立
-分支與 PR 到 `maintenance/v1`，詳見 [版本政策](zh-TW/versioning.md)。
+測試完成後推至自己的 fork，開 PR 到 `master`。V1 已停止同步與維護，詳見 [版本政策](zh-TW/versioning.md)。
 
 依群組處理上方 102 個已知 divergent files 的衝突。其他 upstream-tracked 衝突須查明來源並記錄。
 

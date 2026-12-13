@@ -134,8 +134,7 @@ workflows；較早的 branch／baseline run 不能替代。GitHub pre-release �
 commit 的 run、artifact、checksum、image tag 與 digest。下方 real-device／model
 qualification 仍須在 stable release 前補齊。
 
-此 candidate 原先的維護政策將 v1 限於聚焦 backport。目前政策已另行允許上述
-一次性 v1 上游同步。兩個維護軌仍須各自通過檢查，才能發布。
+此 candidate 原先的維護政策將 v1 限於聚焦 backport。Fork V1 已列為 Legacy，停止安全更新與發版。
 
 ## Release 主題
 
@@ -258,8 +257,7 @@ deployment 移轉：
 4. 先把一個 client 指向 v2；
 5. 逐步 migration，rollback window 內讓 v1 停止但可復原。
 
-已核准的一次性 v1 同步會在自己的分支導入上游並移植 v1 整合，不會把 v2
-產品合併到 `maintenance/v1`。詳見
+PR #5 已完成 V1 的最後一次上游同步。詳見
 [維護政策](versioning.md)。
 
 ## 已知限制

@@ -14,7 +14,7 @@ b10621 假設。
 
 v1 已透過 PR #5 完成**一次性完整上游同步至 `84912d5`**，包含
 `util/` → `core/` 遷移並保留 v1 server、容器與 API 契約；`archive/v1-legacy` 與
-`fork-pre-reset-20260525-1411` 保持不可變。兩軌發布管道仍然獨立，詳見
+`fork-pre-reset-20260525-1411` 保持不可變。V1 已列為 Legacy，停止維護與發版，詳見
 [世代與維護政策](zh-TW/versioning.md)。
 
 ## fork-v3.0.1

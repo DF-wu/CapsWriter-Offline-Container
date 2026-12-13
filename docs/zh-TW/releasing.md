@@ -62,8 +62,7 @@ Immutable releases**：公開後 GitHub 會拒絕任何附件變更。
    從保持完整的舊資料夾匯入；匯入前不要覆蓋舊資料夾。
 5. 公開 draft。
 
-`maintenance/v1` 上的 tag 不會執行此 workflow：v1 的 tag tree 沒有 `release.yml`，
-v1 維持只發 source 的路線。
+Fork V1 已列為 Legacy，停止安全更新與發版。
 
 ## 本機預演
 

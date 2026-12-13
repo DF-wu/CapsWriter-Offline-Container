@@ -169,4 +169,6 @@ Command 請見[驗證](../verification.md)，目前 snapshot 請見
 
 ## Lifecycle
 
+Fork V1 已列為 Legacy，停止安全更新與發版。
+
 V3 為目前的發行分支。V4 的開發與升級方式請參閱相關文件。[V4 升級指南](migration-v3-to-v4.md) · [版本與維護政策](versioning.md)
