@@ -4,7 +4,9 @@ import os
 import sys
 from fork_server.settings import SettingsStore
 from fork_server.http_api.runtime_config import ConfigError
-from fork_server.qwen_override import BACKEND_ENV, SOURCE_ENV, full_gguf_backend
+from fork_server.qwen_override import (
+    BACKEND_ENV, COHERE_BACKEND_ENV, SOURCE_ENV, configured_full_gguf, full_gguf_backend,
+)
 
 
 def bootstrap_environment(environ):
@@ -18,8 +20,13 @@ def bootstrap_environment(environ):
             merged[field.env] = store.effective[field.key]
     if SOURCE_ENV in merged:
         merged[SOURCE_ENV] = merged[SOURCE_ENV].strip()
-    if merged["CAPSWRITER_MODEL_TYPE"] == "qwen_asr" and merged.get(SOURCE_ENV):
-        merged[BACKEND_ENV] = full_gguf_backend(merged)
+    merged.pop("CAPSWRITER_RESOLVED_CRISP_BACKEND", None)
+    if not merged.get("CAPSWRITER_INFERENCE_URL", "").strip():
+        checkpoint = configured_full_gguf(merged["CAPSWRITER_MODEL_TYPE"], merged)
+        if checkpoint is not None:
+            backend = full_gguf_backend(merged, cohere=checkpoint.cohere)
+            merged[COHERE_BACKEND_ENV if checkpoint.cohere else BACKEND_ENV] = backend
+            merged["CAPSWRITER_RESOLVED_CRISP_BACKEND"] = backend
     merged["CAPSWRITER_SETTINGS_INJECTED_KEYS"] = ",".join(injected)
     merged["CAPSWRITER_SETTINGS_BOOTSTRAPPED"] = "1"
     return merged

@@ -326,13 +326,15 @@ Tray menu: **Settings**, copy result, diary, context, hotwords, clear memory, re
 
 ## Choosing a model
 
-| Model (`model_type`) | Model ZIP download | Notes | Docker auto-download |
+| Model (`model_type`) | Weight download | Notes | Docker auto-download |
 |---|---:|---|:---:|
 | **Qwen3-ASR 1.7B** (`qwen_asr`, default) | 1.95 GB | Primary engine for mixed-language dictation, with Vulkan/CUDA acceleration | ✅ |
 | **Fun-ASR-Nano** (`fun_asr_nano`) | 0.83 GB | Secondary engine for lower-resource systems and server hotwords | ✅ |
+| [Cohere Transcribe 2](docs/en/cohere-transcribe-2.md) (`cohere-transcribe-2.0`) | 2.31 GB | v4 Linux x86-64 Docker, CPU or CUDA, 14 languages | ✅ |
+| [Cohere Transcribe 2 Nano](docs/en/cohere-transcribe-2.md) (`cohere-transcribe-2.0-nano`) | 504 MB | Smaller Q8_0 model for the same v4 server | ✅ |
 
 Docker selects with `CAPSWRITER_MODEL_TYPE`. Windows uses `ServerConfig.model_type` in
-`user/config_server.py`. Models come from the
+`user/config_server.py`. The native Windows server supports Qwen and Fun-ASR from the
 [upstream model release](https://github.com/HaujetZhao/CapsWriter-Offline/releases/tag/models).
 
 When upgrading a SenseVoice or Paraformer deployment, replace its model selection

@@ -14,6 +14,7 @@ Start with one successful dictation. The server runs recognition. The client rec
 | Run the V3 server on Linux or a NAS | [Deploy the release image and check readiness](getting-started.md#path-c-linux-container-server) |
 | Run a local server on Intel Ventura | [Build, verify and serve Musci on CPU or Radeon](macos-intel-server.md) |
 | Dictate in Mandarin and English on NVIDIA | [Configure Musci Q8_0, automatic detection, and idle unloading](qwen-gguf-override.md#run-musci-on-nvidia) |
+| Run Cohere Transcribe 2 or Nano | [Set up local v4 CPU or CUDA inference](cohere-transcribe-2.md) |
 | Upload, edit, and download in a browser | [Connect the Web Console and export TXT or the original subtitles](web-console.md) |
 | Use a shortcut on a Linux X11 desktop | [Set up the desktop client](getting-started.md#path-b-linux-x11-desktop) |
 

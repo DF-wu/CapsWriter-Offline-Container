@@ -30,7 +30,7 @@ class FullGGUFEngineTest(unittest.TestCase):
         popen = patch.object(adapter.subprocess, "Popen", return_value=self.process)
         self.popen = popen.start()
         self.addCleanup(popen.stop)
-        request = patch.object(adapter.QwenFullGGUFEngine, "_request")
+        request = patch.object(adapter.CrispASREngine, "_request")
         self.request = request.start()
         self.addCleanup(request.stop)
         self.models = {"data": [{
@@ -39,9 +39,51 @@ class FullGGUFEngineTest(unittest.TestCase):
         self.request.return_value = self.models
 
     def make_engine(self, **settings):
-        engine = self.adapter.QwenFullGGUFEngine(self.model, self.runtime, **settings)
+        engine = self.adapter.CrispASREngine(self.model, self.runtime, **settings)
         self.addCleanup(engine.cleanup)
         return engine
+
+    def test_cohere_uses_iso_hints_and_native_times_only_for_files(self):
+        import numpy as np
+
+        self.models["data"][0]["backend"] = "cohere_v2"
+        engine = self.make_engine(cohere=True, transcript_mode="clean", threads=6)
+        self.assertIn(self.adapter.EngineCapabilities.TIMESTAMPS, engine.capabilities)
+        self.assertIn("cohere_v2", self.popen.call_args.args[0])
+        argv = self.popen.call_args.args[0]
+        self.assertEqual(argv[argv.index("--transcript-mode") + 1], "clean")
+        self.assertEqual(argv[argv.index("--threads") + 1], "6")
+        stream = engine.create_stream()
+        stream.accept_waveform(16000, np.zeros(16000, dtype=np.float32))
+        self.request.return_value = {"text": "測試"}
+        engine.decode_stream(stream, context="not a prompt", language="zh_TW", source="mic")
+        form = self.request.call_args.kwargs["body"]
+        self.assertIn(b'name="language"\r\n\r\nzh\r\n', form)
+        self.assertNotIn(b"not a prompt", form)
+        self.assertNotIn(b"verbose_json", form)
+        self.request.return_value = {"text": "Hi, there!", "segments": [{"words": [
+            {"word": "Hi,", "start": 0.1}, {"word": "there!", "start": 0.5},
+        ]}]}
+        engine.decode_stream(stream, language="english", source="file")
+        form = self.request.call_args.kwargs["body"]
+        self.assertIn(b'name="language"\r\n\r\nen\r\n', form)
+        self.assertIn(b'name="timestamp_granularities[]"\r\n\r\nword', form)
+        self.assertEqual(stream.result.tokens, ["Hi,", " there!"])
+        self.assertEqual(stream.result.timestamps, [0.1, 0.5])
+        with self.assertRaisesRegex(ValueError, "Cohere"):
+            engine.decode_stream(stream, language="cantonese")
+
+    def test_cohere_rejects_qwen_runtime_and_incomplete_alignments(self):
+        with self.assertRaisesRegex(RuntimeError, "unexpected Cohere"):
+            self.make_engine(cohere=True)
+        self.process.terminate.assert_called_once()
+        for bad in (-1, 0.1, 2, float("nan"), True, "0.6"):
+            payload = {"text": "a b", "segments": [{"words": [
+                {"word": "a", "start": 0.2}, {"word": "b", "start": bad},
+            ]}]}
+            self.assertEqual(self.adapter.word_timings(payload, 1), ([], []))
+        payload["segments"][0]["words"].pop()
+        self.assertEqual(self.adapter.word_timings(payload, 1), ([], []))
 
     def test_authenticates_expected_model_before_using_one_persistent_process(self):
         import numpy as np

@@ -59,7 +59,7 @@ class InferenceServiceTests(unittest.TestCase):
                 self.first_sample = float(audio[0])
                 self.rate = rate
 
-            def decode_stream(self, stream, *, context, language):
+            def decode_stream(self, stream, *, context, language, source):
                 stream.result.text = f"{self.name} {context} {language} {self.rate} {self.first_sample:g}"
                 if transcript_logging_enabled():
                     raise AssertionError("remote decode must honor transcript privacy")

@@ -49,6 +49,8 @@ from python_multipart.exceptions import MultipartParseError
 
 from config_server import ServerConfig as Config, __version__
 from fork_server import __version__ as fork_version
+from fork_server.cohere import cohere_language
+from fork_server.model_policy import COHERE_MODELS
 from core.constants import AudioFormat
 from core.server.schema import NativeTranscription, Task, Result
 from core.server import logger, console
@@ -331,7 +333,7 @@ def _request_error(
     return HTTPException(status_code=status_code, detail=message, headers=headers)
 
 
-def _validate_model(model: str, *, native_available: bool = False) -> str:
+def _validate_model(model: str, *, native_available: bool = False, active_alias: str | None = None) -> str:
     value = (model or "").strip()
     if not value:
         raise _request_error("Invalid model: a non-empty model is required")
@@ -339,9 +341,11 @@ def _validate_model(model: str, *, native_available: bool = False) -> str:
         raise _request_error(
             f"Invalid model: must be at most {MAX_MODEL_NAME_CHARS} characters"
         )
-    if value != OPENAI_TRANSCRIPTION_MODEL and not (
+    if value != OPENAI_TRANSCRIPTION_MODEL and value != active_alias and not (
         native_available and value == CRISPASR_TRANSCRIPTION_MODEL
     ):
+        if active_alias:
+            raise _request_error(f"Unsupported model {value!r}. Active model is {active_alias!r}")
         if native_available:
             raise _request_error(
                 f"Unsupported model {value!r}; choose {OPENAI_TRANSCRIPTION_MODEL!r} "
@@ -677,6 +681,7 @@ async def _parse_transcription_request(
     *,
     max_upload_bytes: int,
     native_available: bool = False,
+    active_alias: str | None = None,
 ):
     try:
         form = await parse_multipart_form(
@@ -705,7 +710,7 @@ async def _parse_transcription_request(
         model = _text_form_value(form, "model", None)
         if model is None:
             raise _request_error("Missing required field: 'model'")
-        model = _validate_model(model, native_available=native_available)
+        model = _validate_model(model, native_available=native_available, active_alias=active_alias)
         native = model == CRISPASR_TRANSCRIPTION_MODEL
         requested_temperature = _text_form_value(form, "temperature", None)
         temperature = _validate_temperature("0.0" if requested_temperature is None else requested_temperature)
@@ -718,6 +723,10 @@ async def _parse_transcription_request(
             language_hint = normalize_language_hint(
                 _text_form_value(form, "language", None)
             )
+            if Config.model_type in COHERE_MODELS:
+                language_hint = cohere_language(language_hint)
+                if context or temperature:
+                    raise ValueError("Cohere Transcribe 2 requires an empty prompt and zero temperature")
         except ValueError as exc:
             raise _request_error(str(exc)) from exc
 
@@ -942,9 +951,9 @@ def _log_sensitive_text_enabled() -> bool:
 
 
 def _native_model_available() -> bool:
-    from fork_server.qwen_override import configured_qwen_override
+    from fork_server.qwen_override import configured_full_gguf
 
-    return Config.model_type == "qwen_asr" and configured_qwen_override() is not None
+    return configured_full_gguf(Config.model_type) is not None
 
 
 def _native_response(result: Result, response_format: str) -> tuple[dict | str, str]:
@@ -962,6 +971,7 @@ def create_app() -> FastAPI:
     inference = InferenceClient.configured()
     # The private inference protocol accepts segments only.
     native_available = inference is None and _native_model_available()
+    active_alias = Config.model_type if native_available and Config.model_type in COHERE_MODELS else None
     isolate = native_available and parse_bool(os.environ, "CAPSWRITER_CRISPASR_ISOLATE_LONG_FILES", False)
     native_recognizer = NativeRecognizer() if isolate else None
 
@@ -1006,15 +1016,19 @@ def create_app() -> FastAPI:
         max_concurrent_requests,
         max_pending_requests,
     )
-    transcription_openapi = TRANSCRIPTION_OPENAPI_EXTRA
+    transcription_openapi = deepcopy(TRANSCRIPTION_OPENAPI_EXTRA)
+    fields = transcription_openapi["requestBody"]["content"]["multipart/form-data"]["schema"]["properties"]
     if native_available:
-        transcription_openapi = deepcopy(TRANSCRIPTION_OPENAPI_EXTRA)
-        fields = transcription_openapi["requestBody"]["content"]["multipart/form-data"]["schema"]["properties"]
         fields["model"]["enum"].append(CRISPASR_TRANSCRIPTION_MODEL)
+        if active_alias:
+            fields["model"]["enum"].append(active_alias)
         fields["response_format"]["enum"].append("diarized_json")
         fields["response_format"]["description"] = (
             "diarized_json requires capswriter-crispasr and distinct stereo channels."
         )
+    if Config.model_type in COHERE_MODELS:
+        fields["prompt"]["description"] = "Cohere Transcribe 2 requires an empty prompt."
+        fields["temperature"]["maximum"] = 0
     app.state.transcription_admission = transcription_admission
 
     # This middleware counts raw ASGI body bytes, including chunked requests,
@@ -1121,6 +1135,8 @@ def create_app() -> FastAPI:
         model_ids = [OPENAI_TRANSCRIPTION_MODEL]
         if native_available:
             model_ids.append(CRISPASR_TRANSCRIPTION_MODEL)
+        if active_alias:
+            model_ids.append(active_alias)
         return {
             "object": "list",
             "data": [
@@ -1171,6 +1187,7 @@ def create_app() -> FastAPI:
                         request,
                         max_upload_bytes=max_upload_bytes,
                         native_available=native_available,
+                        active_alias=active_alias,
                     ) as parsed:
                         native = None
                         if isinstance(parsed.audio, UploadFile):

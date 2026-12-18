@@ -53,7 +53,9 @@ docker compose logs -f capswriter-server
 | 變數 | 預設 | 說明 |
 |---|---|---|
 | `CAPSWRITER_SERVER_IMAGE` | `ghcr.io/df-wu/capswriter-offline-server:latest` | image tag |
-| `CAPSWRITER_MODEL_TYPE` | `qwen_asr` | `qwen_asr` / `fun_asr_nano` |
+| `CAPSWRITER_MODEL_TYPE` | `qwen_asr` | `qwen_asr` / `fun_asr_nano` / `cohere-transcribe-2.0` / `cohere-transcribe-2.0-nano` |
+| `CAPSWRITER_COHERE_BACKEND` | `cpu` | [Cohere Transcribe 2](zh-TW/cohere-transcribe-2.md) 的 CPU 或 NVIDIA `cuda` |
+| `CAPSWRITER_COHERE_TRANSCRIPT_MODE` | `verbatim` | 逐字模式或 `clean` 整理模式 |
 | `CAPSWRITER_QWEN_PRESET` | `default` | `default`（CUDA ONNX + Vulkan llama）/ `low_vram_gpu`（CUDA ONNX + CPU llama）/ `cpu_only` |
 | `CAPSWRITER_INFERENCE_HARDWARE` | `auto` | `auto` / `gpu` / `cpu` |
 | `CAPSWRITER_GPU_DEVICE_COUNT` | `all` | 供同檔 NVIDIA 區塊使用；`all` 或正整數。CPU-only 保持 NVIDIA 區塊註解 |
@@ -189,12 +191,14 @@ lock。沒有證明 lock coherence 前，不要把共同 bootstrap 目錄放在 
 network filesystem。模型、ready marker 與 llama runtime 都已完整，且卷內沒有待移出的權重、模型 ZIP 或其他待清理的檔案時，可使用唯讀模型卷啟動。任何缺少 asset、recovery 或 cache cleanup 都需要
 可寫 storage。
 
-容器自動下載與 production gate 目前支援的模型（對應 upstream v2.6 的 GGUF 路徑）：
+容器自動下載的模型包含上游 v2.6 權重與 Cohere Q8_0。Cohere 使用獨立的 CrispASR v0.8.60，略過 llama.cpp 與強制對齊器。
 
-| 模型 | Release zip | sha256 對齊 |
+| 模型 | 權重檔案 | sha256 對齊 |
 |---|---|---|
 | qwen_asr | `Qwen3-ASR-1.7B-q5_k.zip` | ✅ |
 | fun_asr_nano | `Fun-ASR-Nano-GGUF.zip` | ✅ |
+| cohere-transcribe-2.0 | `cohere-transcribe-2-q8_0.gguf` | ✅ |
+| cohere-transcribe-2.0-nano | `cohere-transcribe-2-nano-q8_0.gguf` | ✅ |
 
 V3 預設使用 Qwen3-ASR，另支援 Fun-ASR-Nano。若舊 Docker 環境變數或伺服器設定 JSON
 仍選用 `sensevoice` 或 `paraformer`，容器會在下載模型前停止。更新

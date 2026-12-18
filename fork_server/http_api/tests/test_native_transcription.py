@@ -23,6 +23,30 @@ if SERVER_DEPS_AVAILABLE:
 
 @unittest.skipUnless(SERVER_DEPS_AVAILABLE, "FastAPI test dependencies are not installed")
 class NativeTranscriptionTest(unittest.TestCase):
+    def test_only_active_cohere_alias_is_advertised_and_validated(self):
+        model = "cohere-transcribe-2.0-nano"
+        with (
+            patch.object(api.Config, "model_type", model),
+            patch.object(api.task_router, "recognizer_process_alive", return_value=True),
+            patch.object(api, "decode_to_pcm", new=AsyncMock(side_effect=api.AudioTooLongError())) as decode,
+            TestClient(api.create_app()) as http,
+        ):
+            models = [entry["id"] for entry in http.get("/v1/models").json()["data"]]
+            self.assertEqual(models, ["whisper-1", "capswriter-crispasr", model])
+            endpoint = "/v1/audio/transcriptions"
+            schema = http.app.openapi()["paths"][endpoint]["post"]["requestBody"]["content"]
+            self.assertEqual(schema["multipart/form-data"]["schema"]["properties"]["model"]["enum"], models)
+            for fields in ({"model": "cohere-transcribe-2.0"}, {"model": model, "language": "ru"},
+                           {"model": "whisper-1", "prompt": "ignored"},
+                           {"model": "capswriter-crispasr", "temperature": "0.5"}):
+                response = http.post(endpoint, data=fields, files={"file": ("a.wav", b"audio")})
+                self.assertEqual(response.status_code, 400, response.text)
+            decode.assert_not_awaited()
+            http.post(endpoint, data={"model": model, "language": "zh-TW"}, files={"file": ("a.wav", b"audio")})
+            decode.assert_awaited_once()
+        self.assertEqual(api.TRANSCRIPTION_OPENAPI_EXTRA["requestBody"]["content"]["multipart/form-data"]
+                         ["schema"]["properties"]["model"]["enum"], ["whisper-1"])
+
     def test_isolated_job_leaves_shared_route_available_and_rejects_second_native_job(self):
         started, release = threading.Event(), threading.Event()
         recognizer = api.NativeRecognizer()

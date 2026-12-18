@@ -51,8 +51,10 @@ services:
       CAPSWRITER_SETTINGS_PATH: /app/settings/server-settings.json
       CAPSWRITER_FORMAT_NUM: ${CAPSWRITER_FORMAT_NUM-true}
       CAPSWRITER_FORMAT_SPELL: ${CAPSWRITER_FORMAT_SPELL-true}
-      # qwen_asr (default) | fun_asr_nano
+      # qwen_asr (default) | fun_asr_nano | cohere-transcribe-2.0 | cohere-transcribe-2.0-nano
       CAPSWRITER_MODEL_TYPE: ${CAPSWRITER_MODEL_TYPE-qwen_asr}
+      CAPSWRITER_COHERE_BACKEND: ${CAPSWRITER_COHERE_BACKEND:-cpu}
+      CAPSWRITER_COHERE_TRANSCRIPT_MODE: ${CAPSWRITER_COHERE_TRANSCRIPT_MODE:-verbatim}
 
       # qwen preset: default | low_vram_gpu
       CAPSWRITER_QWEN_PRESET: ${CAPSWRITER_QWEN_PRESET-default}

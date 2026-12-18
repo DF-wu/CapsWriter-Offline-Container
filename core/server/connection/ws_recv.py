@@ -35,6 +35,8 @@ from ..queue_limits import (
     WEBSOCKET_CLOSE_TIMEOUT_SECONDS,
 )
 from ..task_control import WEBSOCKET_TASK_LIMIT_COMMAND
+from fork_server.cohere import cohere_language
+from fork_server.model_policy import COHERE_MODELS
 from fork_server.runtime_limits import (
     DEFAULT_SERVER_MAX_WEBSOCKET_TASK_SECONDS,
 )
@@ -222,6 +224,11 @@ def validate_audio_message(message: dict) -> tuple[AudioMessage, bytes]:
         max_chars=MAX_LANGUAGE_CHARS,
         allow_empty=True,
     )
+    if Config.model_type in COHERE_MODELS:
+        try:
+            language = cohere_language(language)
+        except ValueError as exc:
+            raise InvalidAudioMessage(str(exc)) from exc
     encoded = message.get("data")
     if not isinstance(encoded, str):
         raise InvalidAudioMessage("data must be a Base64 string")

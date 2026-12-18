@@ -1,13 +1,16 @@
 # coding: utf-8
+import os
+
 from .base import BaseASREngine, BasePuncEngine, BaseAlignEngine
 from config_server import (
     FunASRNanoGGUFArgs, Qwen3ASRGGUFArgs,
     ModelPaths, ForceAlignerGGUFArgs
 )
+from fork_server.cohere import cohere_options
 from fork_server.model_policy import require_supported_model
 from fork_server.native_macos import vulkan_options
 from fork_server.qwen_override import (
-    configured_qwen_override, crisp_runtime_path, full_gguf_backend, full_gguf_decode_options,
+    configured_full_gguf, full_gguf_backend, full_gguf_decode_options,
 )
 
 
@@ -37,20 +40,20 @@ class EngineFactory:
     }
 
     @staticmethod
-    def create_asr_engine(model_type: str) -> BaseASREngine:
+    def create_asr_engine(model_type: str, *, eager=True) -> BaseASREngine:
         """创建 ASR 核心引擎"""
         model_type = require_supported_model(model_type, "ServerConfig.model_type")
-        if model_type == "qwen_asr":
-            override = configured_qwen_override()
-            if override is not None:
-                from .qwen_full_gguf import QwenFullGGUFEngine
+        override = configured_full_gguf(model_type)
+        if override is not None:
+            from .qwen_full_gguf import CrispASREngine
 
-                backend = full_gguf_backend()
-                return QwenFullGGUFEngine(
-                    override.model_path, crisp_runtime_path(), backend=backend,
-                    **(vulkan_options() if backend == "vulkan" else {}),
-                    **full_gguf_decode_options(),
-                )
+            backend = full_gguf_backend(cohere=override.cohere)
+            return CrispASREngine(
+                override.model_path, override.runtime_path, backend=backend, eager=eager,
+                cohere=override.cohere,
+                **(vulkan_options() if backend == "vulkan" else {}),
+                **(cohere_options(os.environ) if override.cohere else full_gguf_decode_options()),
+            )
         loader = EngineFactory._ASR_LOADERS[model_type]
         EngineClass, ConfigClass, ArgsObj = loader()
         

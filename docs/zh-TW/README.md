@@ -14,6 +14,7 @@
 | 在 Linux 或 NAS 架 V3 服務 | [部署正式映像並確認服務就緒](getting-started.md#路徑-c-linux-container-server) |
 | 在 Intel Ventura 執行本機伺服器 | [在 CPU 或 Radeon 建置、驗證及執行 Musci](macos-intel-server.md) |
 | 在 NVIDIA 上辨識中英混說 | [Musci Q8_0、自動語言偵測與閒置卸載](qwen-gguf-override.md#在-nvidia-執行-musci) |
+| 使用 Cohere Transcribe 2 或 Nano | [設定 v4 本機 CPU 或 CUDA 推論](cohere-transcribe-2.md) |
 | 在瀏覽器上傳音檔、校稿和下載 | [連接 Web Console，匯出 TXT 或原始字幕](web-console.md) |
 | 在 Linux X11 桌面使用快捷鍵 | [設定桌面 Client](getting-started.md#路徑-blinux-x11-desktop) |
 

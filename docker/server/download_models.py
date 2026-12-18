@@ -43,13 +43,15 @@ from docker.server.model_volume import (
 )
 from fork_server.llama_backend import tesla_p4_optimization_enabled
 from fork_server.model_policy import SUPPORTED_MODEL_TYPES, require_supported_model
+from fork_server.cohere import cohere_options
 from fork_server.qwen_override import (
     CRISP_VERSION,
+    COHERE_CRISP_VERSION,
     LOCAL_MODEL_PATH,
     MAX_MODEL_BYTES,
     MODEL_FILENAME,
-    QwenOverride,
-    configured_qwen_override,
+    FullGGUFCheckpoint,
+    configured_full_gguf,
     crisp_runtime_path,
     crisp_runtime_variant,
     full_gguf_decode_options,
@@ -138,6 +140,57 @@ _CRISP_RELEASE = {
         5215344, "44510761289c7ce26d970b2860764acc437a631926384e03107e1810e65ff18c",
         _CRISP_CUDA_LIBRARIES,
     ),
+}
+
+
+# v0.8.60 uses a different ggml ABI. Keep the two CUDA bundles independent.
+_COHERE_CUDA_LIBRARIES = {
+    "libc2pa_c.so": (22118992, "8ac6b5e0e2099027f6174e0da237a2f410f01960738a75a059756940512a42a7"),
+    "libcrispasr.so.1": (28653088, "1b6d2e5b269551a3e0f295e94da61da3714d633fffcac42ccb809ff93641339e"),
+    "libgfortran.so.5": (3041240, "489cd322d8de0e6c24339a3d2a3f70e6f96b8ac7243cab45f778bd94321746bb"),
+    "libggml-base.so.1": (980128, "aa33261afc6faa86050e73e6d9673ff6a8dfe8ca4b8ba292df7150e35c6a35a0"),
+    "libggml-cpu-alderlake.so": (1499120, "3f6d556b503fe7b64e8d734fce1d71c9450789fb953c3737186d33e2c4212ed6"),
+    "libggml-cpu-cannonlake.so": (1658032, "58c1c6c1de8f32de8a9610caa9e463a724fede9d2ee5dd4ab7f091ac2e4da3d3"),
+    "libggml-cpu-cascadelake.so": (1674120, "3e0c47f423d951600615533797c633e138c6b2bb3836abddcecad44842df8bcf"),
+    "libggml-cpu-cooperlake.so": (1670096, "a0d2c4a93f7faeec7c5e1a1add8e9555ba5bba1325567c1303e7fc774902bc14"),
+    "libggml-cpu-haswell.so": (1499120, "c6311e1c856a8b5937d0a0b45b84a65ce4ec6f5d8f787143e455401dc3c6756a"),
+    "libggml-cpu-icelake.so": (1674120, "9d58e78e4a01e049f1922011bd390b92a22dda3057ad5e4f54a346cff68b7b8f"),
+    "libggml-cpu-ivybridge.so": (1434768, "a37ea519c02fc81c2fd46baf37eb31991058a12cad8b2b711b613b48774b9fe5"),
+    "libggml-cpu-piledriver.so": (1430672, "cf728b0a07f8bb31ffb49695d043434647980c0a31ccad272c2c73716d3b0f6f"),
+    "libggml-cpu-sandybridge.so": (1404048, "160319e79b21432fc73abfbcb3077e4a2293b2727f618ccc7242f9f457fcc7c9"),
+    "libggml-cpu-sapphirerapids.so": (1940424, "b0be82fcac43d8184da62d443d8433e4049be4a536d53c0e2ae947d39e435295"),
+    "libggml-cpu-skylakex.so": (1658032, "dc6c4b89297915069aff2385c9acfee58f06fd582f9ade529a3f247be51bf8bb"),
+    "libggml-cpu-sse42.so": (1015832, "8ebb0278a180bbbbe4ee06b76dac4118f928dc86396fde21d2710f2a4947c2ce"),
+    "libggml-cpu-x64.so": (1015952, "ecab23b962a7c4a896212fbf8a11d342d0f54036d48600febed33fa65f135ed0"),
+    "libggml-cpu-zen4.so": (1670096, "9ce6171758228006d3ec6482d7b9704af047a77ebb4308a20285f6fdc1d481ac"),
+    "libggml-cuda.so": (261313312, "55d9bb85d705e7b0cbcc9e28c92cfce81f87c503e2b1841c29fbce0754d5c513"),
+    "libggml.so.1": (51040, "743dd5bf799a6f46ae08eea888563a2ff8fd14fe2658b4f9d7c63fe51ab4e3ab"),
+    "libgomp.so.1": (317400, "6614be17eb88703ed9cb912926a6fbe04a92ffd13bb3777ca6bd3dd4ad72c351"),
+    "libopenblas.so.0": (38433320, "ed784f384be7a0e865d79901ca7ef6692a129e13148ae2e618471be77d5f26d5"),
+    "libquadmath.so.0": (293504, "d0602793b236634a6b3fad159e1b29f7604b8922eef88d924dd875496a73cd77"),
+}
+_CRISP_RELEASES = {
+    CRISP_VERSION: _CRISP_RELEASE,
+    COHERE_CRISP_VERSION: {
+        "cpu": (
+            "crispasr-linux-x86_64",
+            45880356, "f1b5c0d8908a40c2ac7671c1bd8cdae185edd303148fecbd167bd8cefdc874ef",
+            33958192, "2721f04fbf72ee5c65fdbaa441e6a1e826fc31a93fd3bf424e8adea80a1e9294",
+            _CRISP_CPU_LIBRARIES,
+        ),
+        "cpu-legacy": (
+            "crispasr-linux-x86_64-cpu-legacy",
+            45558563, "3252becb573053075e387b482414136e27f3f500e09c3e6ce559f500155f01f9",
+            33451896, "8f70786a398d8cec754e0d452de07590fbe3bbad8d60c09827f4d4ca09cc3630",
+            _CRISP_CPU_LIBRARIES,
+        ),
+        "cuda": (
+            "crispasr-linux-x86_64-cuda",
+            277406397, "097030d4781f25529171ba2fdc4602a54d5dffd131b54b0a52fd20513643a93d",
+            5301720, "4f402a908771e092938c47c3c698a44ab058c48fc694a4fbca12c502be29d5a6",
+            _COHERE_CUDA_LIBRARIES,
+        ),
+    },
 }
 
 
@@ -363,13 +416,13 @@ class Asset:
         return self.is_ready_at(self.target_dir, allow_legacy=True)
 
 
-def _crisp_asset(variant: str):
-    archive_root, archive_size, digest, executable_size, executable_digest, libraries = _CRISP_RELEASE[variant]
-    runtime_path = crisp_runtime_path(variant)
+def _crisp_asset(variant: str, version: str = CRISP_VERSION):
+    archive_root, archive_size, digest, executable_size, executable_digest, libraries = _CRISP_RELEASES[version][variant]
+    runtime_path = crisp_runtime_path(variant, version=version)
     required = {"crispasr": (executable_size, executable_digest), **libraries, **_CRISP_LICENSE_FILES}
     return archive_root, Asset(
-        name=f"crispasr-{CRISP_VERSION}-{variant}.tar.gz",
-        url=f"https://github.com/CrispStrobe/CrispASR/releases/download/v{CRISP_VERSION}/{archive_root}.tar.gz",
+        name=f"crispasr-{version}-{variant}.tar.gz",
+        url=f"https://github.com/CrispStrobe/CrispASR/releases/download/v{version}/{archive_root}.tar.gz",
         sha256=digest,
         archive_size=archive_size,
         target_dir=runtime_path.parent,
@@ -379,7 +432,7 @@ def _crisp_asset(variant: str):
     )
 
 
-# 本 fork 只支援兩個 ASR 模型: fun_asr_nano (低延遲) 與 qwen_asr (高精度)。
+# 分離式模型資產。完整 GGUF 由 configured_full_gguf 選擇。
 # 兩者皆為 GGUF 後端, 自帶標點 (EngineCapabilities.PUNC), 因此不需額外的 punct 模型。
 # 上游 release page: https://github.com/HaujetZhao/CapsWriter-Offline/releases/tag/models
 SUPPORTED_MODELS = SUPPORTED_MODEL_TYPES
@@ -1632,7 +1685,7 @@ def _hugging_face_digest(url: str) -> tuple[str, int]:
 
 
 def _override_ready(
-    source: QwenOverride,
+    source: FullGGUFCheckpoint,
     cache_dir: Path | None = None,
     *,
     local_path: Path | None = None,
@@ -1703,7 +1756,7 @@ def _verified_gguf_manifest(
         os.close(fd)
 
 
-def _publish_override(source: QwenOverride, staging: Path, digest: str, size: int | None) -> bool:
+def _publish_override(source: FullGGUFCheckpoint, staging: Path, digest: str, size: int | None) -> bool:
     directory = _open_directory_nofollow(staging)
     try:
         manifest = _verified_gguf_manifest(directory, MODEL_FILENAME, digest, size)
@@ -1717,13 +1770,13 @@ def _publish_override(source: QwenOverride, staging: Path, digest: str, size: in
     return True
 
 
-def _prepare_override_model(source: QwenOverride) -> None:
+def _prepare_override_model(source: FullGGUFCheckpoint) -> None:
     if source.sha256 is None:
         digest, expected_size = _hugging_face_digest(source.url)
     else:
         digest, expected_size = source.sha256, source.size
     if expected_size is not None and not 24 <= expected_size <= MAX_MODEL_BYTES:
-        raise ValueError("Qwen GGUF file size is outside the supported range")
+        raise ValueError("Full GGUF file size is outside the supported range")
 
     cache_parent = source.cache_dir.parent
     require_model_volume_path(source.cache_dir)
@@ -1733,10 +1786,10 @@ def _prepare_override_model(source: QwenOverride) -> None:
         model = staging / MODEL_FILENAME
         _download(source.url, model, max_bytes=MAX_MODEL_BYTES, expected_bytes=expected_size)
         if not _publish_override(source, staging, digest, expected_size):
-            raise ValueError("Qwen GGUF file SHA-256 mismatch or invalid GGUF")
+            raise ValueError("Full GGUF file SHA-256 mismatch or invalid GGUF")
 
 
-def _reuse_cached_override(source: QwenOverride) -> bool:
+def _reuse_cached_override(source: FullGGUFCheckpoint) -> bool:
     """The same GGUF may have been installed from a mirror or an older preset."""
     parent = source.cache_dir.parent
     try:
@@ -1782,7 +1835,7 @@ def _reuse_cached_override(source: QwenOverride) -> bool:
     return False
 
 
-def _reuse_imported_override(source: QwenOverride) -> bool:
+def _reuse_imported_override(source: FullGGUFCheckpoint) -> bool:
     path = local_checkpoint_source()
     if not source.sha256 or not _path_lexists(path):
         return False
@@ -1829,7 +1882,7 @@ def _crisp_ready(asset: Asset) -> bool:
     return asset.is_ready() and os.access(asset.target_dir / "crispasr", os.X_OK)
 
 
-def _weight_volume_clean(assets: List[Asset], source: QwenOverride | None = None) -> bool:
+def _weight_volume_clean(assets: List[Asset], source: FullGGUFCheckpoint | None = None) -> bool:
     local_selected = source is not None and source.url == "local"
     return (
         not local_checkpoint_needs_reconciliation(local_selected)
@@ -1838,20 +1891,20 @@ def _weight_volume_clean(assets: List[Asset], source: QwenOverride | None = None
 
 
 def _prune_stale_weights(
-    assets: List[Asset], source: QwenOverride | None, *, keep_selected_archives: bool,
+    assets: List[Asset], source: FullGGUFCheckpoint | None, *, keep_selected_archives: bool,
 ) -> None:
     for path in stale_model_paths(ASSETS, assets, source, keep_selected_archives=keep_selected_archives):
         print(f"Removing superseded ASR asset: {path}")
         remove_model_path(path)
 
 
-def _prepare_qwen_override(source: QwenOverride, lock_timeout: float, remove_archives: bool) -> int:
+def _prepare_full_gguf(source: FullGGUFCheckpoint, lock_timeout: float, remove_archives: bool) -> int:
     if sys.platform != "linux" or platform.machine().lower() not in {"x86_64", "amd64"}:
-        raise ValueError("Qwen GGUF override currently requires a Linux x86-64 container")
-    archive_root, runtime_asset = _crisp_asset(crisp_runtime_variant())
+        raise ValueError("Full GGUF currently requires a Linux x86-64 container")
+    archive_root, runtime_asset = _crisp_asset(crisp_runtime_variant(cohere=source.cohere), source.runtime_version)
     if (not remove_archives and _weight_volume_clean([], source)
             and _crisp_ready(runtime_asset) and _override_ready(source)):
-        print("Qwen GGUF override and CrispASR runtime are ready")
+        print("Full GGUF and CrispASR runtime are ready")
         return 0
     with _model_bootstrap_lock(lock_timeout):
         _recover_legacy_qwen_directory()
@@ -1879,7 +1932,7 @@ def _prepare_qwen_override(source: QwenOverride, lock_timeout: float, remove_arc
                 _install_model_asset(runtime_asset, archive, extract=extract)
         if remove_archives:
             _remove_model_archive_cache()
-    print("Qwen GGUF override and CrispASR runtime are ready")
+    print("Full GGUF and CrispASR runtime are ready")
     return 0
 
 
@@ -1904,7 +1957,8 @@ def _remove_model_archive_cache() -> None:
     # Model ZIPs are removed after installation regardless of this flag.
     # The optional cleanup also releases the downloader's native runtime archives.
     runtimes = list(LLAMA_CPP_ASSETS.values())
-    runtimes.extend(_crisp_asset(variant)[1] for variant in _CRISP_RELEASE)
+    for version, release in _CRISP_RELEASES.items():
+        runtimes.extend(_crisp_asset(variant, version)[1] for variant in release)
     for runtime in runtimes:
         archive = runtime.archive_path
         for path in (archive, archive.with_name(archive.name + ".part")):
@@ -1966,7 +2020,6 @@ def main() -> int:
     except ValueError as error:
         print(error, file=sys.stderr)
         return 1
-    assets = ASSETS[model_type]
 
     try:
         lock_timeout = _bootstrap_lock_timeout_seconds()
@@ -1975,17 +2028,20 @@ def main() -> int:
         return 1
 
     remove_archives = _remove_model_archives_requested()
-    if model_type == "qwen_asr":
-        try:
-            override = configured_qwen_override()
-            if override is not None:
+    try:
+        override = configured_full_gguf(model_type)
+        if override is not None:
+            if override.cohere:
+                cohere_options(os.environ)
+            else:
                 full_gguf_decode_options()
-                return _prepare_qwen_override(override, lock_timeout, remove_archives)
-        except (OSError, RuntimeError, TimeoutError, ValueError, tarfile.TarError, KeyError) as error:
-            print(f"Qwen GGUF override preparation failed: {error}", file=sys.stderr)
-            return 1
+            return _prepare_full_gguf(override, lock_timeout, remove_archives)
+    except (OSError, RuntimeError, TimeoutError, ValueError, tarfile.TarError, KeyError) as error:
+        print(f"{model_type} GGUF preparation failed: {error}", file=sys.stderr)
+        return 1
 
     try:
+        assets = ASSETS[model_type]
         # An already verified, exclusive selection can start on a read-only volume.
         if not remove_archives and _weight_volume_clean(assets) and _runtime_assets_ready(model_type, assets):
             print(f"模型与 llama.cpp runtime 已就绪，跳过 bootstrap: {model_type}")

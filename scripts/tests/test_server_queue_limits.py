@@ -238,6 +238,11 @@ class ServerQueueLimitTest(unittest.TestCase):
         valid, decoded = ws_recv.validate_audio_message(message())
         self.assertEqual(valid.task_id, "task-1")
         self.assertEqual(decoded, b"\0" * 4)
+        with patch.object(ws_recv.Config, "model_type", "cohere-transcribe-2.0"):
+            valid, _ = ws_recv.validate_audio_message(message(language="zh-TW"))
+            self.assertEqual(valid.language, "zh")
+            with self.assertRaisesRegex(ws_recv.InvalidAudioMessage, "Cohere"):
+                ws_recv.validate_audio_message(message(language="yue"))
 
         invalid_cases = (
             (message(source="network"), "source"),

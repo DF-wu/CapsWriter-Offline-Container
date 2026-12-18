@@ -12,8 +12,12 @@
 | 聽寫預覽和分段設定 | 要在錄音期間顯示文字，在控制中心「連線」勾選「即時聽寫預覽」，儲存並重啟 Client，再從系統匣打開「最近逐字稿」。自訂麥克風及檔案分段若被拒絕，先備份原檔，再將 `*_seg_duration` 和 `*_seg_overlap` 分別修正為 `60` 和 `4`，或在控制中心還原設定。分段至少 1 秒，重疊最多 8 秒且小於分段，兩者合計最多 64 秒。 |
 | 備份與分享 | 控制中心的匯出可分別選擇是否包含麥克風與 LLM 金鑰。分享檔省略麥克風時沿用目標電腦的選擇。同名角色的服務商和設定端點相同時，省略的金鑰沿用本機值。要清空角色金鑰，在該角色明確設 `"api_key": ""`。端點或服務商變更時請重新配置金鑰。 |
 | Web 工作臺 | 以 Server HTTP 根路徑為新預設入口，通常是 `http://localhost:6017/`。原本用獨立的 `8080` 或反向代理的部署可先保留該入口，驗收後切換連結與代理規則。瀏覽器歷史屬於原來的來源，切換前需下載要保留的逐字稿。遠端錄音使用 HTTPS。 |
-| HTTP 用戶端 | SDK、CLI 與 TUI 可繼續指定 `whisper-1`。要用 Musci 的原生長檔模式，先在 `/v1/models` 確認 `capswriter-crispasr`，再指定該名稱。`diarized_json` 要求左右聲道有不同內容，單聲道及同軌雙聲道回傳 HTTP 400。改用 JSON、TXT 或字幕可繼續轉錄這些音檔。 |
+| HTTP 用戶端 | SDK、CLI 與 TUI 可繼續指定 `whisper-1`。要用 Musci 或 Cohere 的原生長檔模式，先在 `/v1/models` 確認 `capswriter-crispasr`，再指定該名稱。`diarized_json` 要求左右聲道有不同內容，單聲道及同軌雙聲道回傳 HTTP 400。改用 JSON、TXT 或字幕可繼續轉錄這些音檔。 |
 | Musci 權重 | `musci-q4_k` 指向 Q4_K imatrix 權重。從舊 Q4_K 升級需準備對應的新檔，或讓首次啟動下載。若使用別名並填過舊的 `CAPSWRITER_QWEN_GGUF_SHA256`，請清空以採用固定的新雜湊。自備 `local` 權重請備份實際檔案與其雜湊。 [Musci 模型與硬體](qwen-gguf-override.md) |
+
+## 選用 Cohere Transcribe 2
+
+現有部署無須改動。要切換，先備份原卷，改用包含 [Cohere 支援](cohere-transcribe-2.md) 的 v4 Linux x86-64 映像及 Compose，選 `CAPSWRITER_MODEL_TYPE=cohere-transcribe-2.0` 或 `cohere-transcribe-2.0-nano`。CPU 為預設值，使用 NVIDIA 時另設 `CAPSWRITER_COHERE_BACKEND=cuda` 並映射裝置。切換會清除舊受管權重。語言改為 `auto` 或支援的代碼，清空 HTTP 提示詞並移除非零溫度。重新建立服務後從 `/ready` 核對模型，測試聽寫和 `whisper-1` 上傳。回退時還原原設定、映像與模型卷。
 
 ## 語言、提示詞與轉錄歷史
 
@@ -73,7 +77,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Check the extracted v4 package.' }
 2. 等轉錄完成再停止 v3。備份 `.env`、Compose 檔與已掛載的憑證檔，以及 `/app/settings`、`/app/models`、`/app/logs`、`/app/hot-server.txt` 的實際內容。可用 `docker cp "$container:/app/settings/." "$backup/settings/"` 從仍保留的已停止容器複製資料。`$container` 是舊 Server 容器 ID，`$backup/settings` 須先建立。其他目錄同樣依實際掛載備份。保留舊映像和資料卷以便回退。
 3. 使用 v4 的 Compose 檔和對應 v4 映像，保留同一專案名稱才會沿用原 named volumes。若要並行試用，改用不同專案名稱和連接埠，讓測試實例使用卷的副本。沿用原本的 GPU 映射與 `CAPSWRITER_QWEN_GGUF_SOURCE`，核對已驗證的權重與所選 CUDA／CPU 後端。準備正確版本的映像和權重後，以原專案的 `docker compose up -d capswriter-server` 或 Portainer 的 Stack 更新啟動 v4。
 4. 啟用同源工作臺，在 `.env` 設 `CAPSWRITER_HTTP_API_ENABLE=true`、`CAPSWRITER_HTTP_API_KEY` 或相應 key file，再按需要開 `CAPSWRITER_SETTINGS_ENABLE=true`。若由設定頁管理某個欄位，確認 Compose 對應變數明確留空並重建容器。現有 Server 設定 JSON 及其 volume 可沿用。遠端代理須轉送到 Server HTTP 連接埠，且允許所需的上傳大小與等待時間。
-5. 需要在長檔期間繼續聽寫時，設定 `CAPSWRITER_CRISPASR_ISOLATE_LONG_FILES=true` 並重建容器。這個選項預設關閉，第一筆原生長檔會啟動第二個 Musci 行程，因此需要額外的 RAM 或 VRAM。同時送入另一筆原生長檔會回 HTTP 429。若要並行處理 `whisper-1` 上傳，保留至少兩個 HTTP 併發名額。一小時雙聲道 WAV 約需 220 MiB 暫存空間，另外加上 multipart 上傳檔本身的大小。
+5. 需要在長檔期間繼續聽寫時，設定 `CAPSWRITER_CRISPASR_ISOLATE_LONG_FILES=true` 並重建容器。這個選項預設關閉，第一筆原生長檔會啟動第二個 CrispASR 行程，因此需要額外的 RAM 或 VRAM。同時送入另一筆原生長檔會回 HTTP 429。若要並行處理 `whisper-1` 上傳，保留至少兩個 HTTP 併發名額。一小時雙聲道 WAV 約需 220 MiB 暫存空間，另外加上 multipart 上傳檔本身的大小。
 6. 完成驗收後更新工作臺連結。若原來使用 `web` profile，可在銜接期間保留舊前端，等使用者下載需要的瀏覽器歷史再停止該服務。跨來源獨立部署須設定准許的 Web 來源。 [單一 Compose](../compose.md) · [設定與優先序](../settings.md)
 
 ### Server 驗收與回退

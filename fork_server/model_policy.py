@@ -1,9 +1,13 @@
-"""CapsWriter V3 recognition engines and migration diagnostics."""
+"""CapsWriter recognition engines and migration diagnostics."""
 
 from fork_server.http_api.runtime_config import ConfigError
 
 
-SUPPORTED_MODEL_TYPES = ("qwen_asr", "fun_asr_nano")
+COHERE_STANDARD = "cohere-transcribe-2.0"
+COHERE_NANO = "cohere-transcribe-2.0-nano"
+COHERE_MODELS = (COHERE_STANDARD, COHERE_NANO)
+NATIVE_MODEL_TYPES = ("qwen_asr", "fun_asr_nano")
+SUPPORTED_MODEL_TYPES = (*NATIVE_MODEL_TYPES, *COHERE_MODELS)
 RETIRED_MODEL_TYPES = {"sensevoice": "SenseVoice", "paraformer": "Paraformer"}
 
 

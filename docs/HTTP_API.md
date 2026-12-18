@@ -215,6 +215,8 @@ Ready 時回 `200`：
 
 回應至少包含 `whisper-1`。實際推論引擎由 `CAPSWRITER_MODEL_TYPE` 決定。完整 CrispASR GGUF 模式另列出 `capswriter-crispasr`。
 
+使用 [Cohere Transcribe 2](zh-TW/cohere-transcribe-2.md) 時，單服務另列出當前的 `cohere-transcribe-2.0` 或 `cohere-transcribe-2.0-nano`，兩者都走與 `whisper-1` 相同的分段路徑。指定未載入的版本會回 HTTP 400。分離部署僅提供 `whisper-1`。Cohere 各路徑均要求空白 `prompt` 和零或省略的 `temperature`。要取得逐詞時間戳，使用分段路徑搭配 `response_format=verbose_json` 及 `timestamp_granularities[]=word`。
+
 ```json
 {"object": "list", "data": [{
   "id": "whisper-1", "object": "model",
@@ -336,7 +338,7 @@ console.log(r);
 
 ### 4.1 共用 recognizer
 
-WebSocket 與 HTTP 預設使用同一個辨識行程和 `state.queue_in`。開啟 `CAPSWRITER_CRISPASR_ISOLATE_LONG_FILES` 時，`capswriter-crispasr` 每次接受一筆原生長檔到另一個 Musci 行程。該行程在第一筆請求載入，重疊的原生請求回 `429`。預設兩個 HTTP 併發名額可讓一筆 `whisper-1` 與原生長檔並行。取消原生請求會回收其行程，由下一筆原生請求重新載入。
+WebSocket 與 HTTP 預設使用同一個辨識行程和 `state.queue_in`。開啟 `CAPSWRITER_CRISPASR_ISOLATE_LONG_FILES` 時，`capswriter-crispasr` 每次接受一筆原生長檔到另一個 CrispASR 行程。該行程在第一筆請求載入，重疊的原生請求回 `429`。預設兩個 HTTP 併發名額可讓一筆 `whisper-1` 與原生長檔並行。取消原生請求會回收其行程，由下一筆原生請求重新載入。
 
 ### 4.2 結果回流
 

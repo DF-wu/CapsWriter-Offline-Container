@@ -44,6 +44,17 @@ def gguf_engine(model_type, providers, llm_use_gpu):
 
 
 class LoadedGpuBoostTest(unittest.TestCase):
+    def test_cohere_boost_uses_its_own_backend_and_loaded_device(self):
+        config = self.config("cohere-transcribe-2.0")
+        env = {"CAPSWRITER_QWEN_GGUF_BACKEND": "cuda"}
+        configure_gpu_boost_backend(config, env)
+        self.assertFalse(config.gpu_boost_backend_active)
+        env["CAPSWRITER_COHERE_BACKEND"] = "cuda"
+        configure_gpu_boost_backend(config, env)
+        self.assertTrue(config.gpu_boost_backend_active)
+        configure_gpu_boost_backend(config, env, recognizer=SimpleNamespace(backend="cpu"))
+        self.assertFalse(config.gpu_boost_backend_active)
+
     def config(self, model_type):
         return SimpleNamespace(
             model_type=model_type, gpu_boost_enabled=True, gpu_boost_backend_active=True,

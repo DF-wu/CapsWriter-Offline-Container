@@ -37,7 +37,7 @@ def decode_segment(recognizer, aligner, samples, *, sample_rate, source, context
 
     stream = recognizer.create_stream()
     stream.accept_waveform(sample_rate, samples)
-    recognizer.decode_stream(stream, context=context, language=language)
+    recognizer.decode_stream(stream, context=context, language=language, source=source)
     segment = stream.result
     if (
         source == 'file' and EngineCapabilities.TIMESTAMPS not in recognizer.capabilities

@@ -104,8 +104,19 @@ class SingleModelVolumeTest(unittest.TestCase):
             asset, = download_models.ASSETS[name]
             self.assertFalse(asset.archive_path.exists(), f"Found model archive at {asset.archive_path}")
 
+    @patch.dict(qwen_override._COHERE_CHECKPOINTS)
     def test_switch_removes_old_weights_before_first_request_and_reuses_warm_selection(self):
-        for name in ("qwen_asr", "fun_asr_nano", "musci-q4_k", "musci-q8_0", "custom", "qwen_asr"):
+        cohere = {}
+        for name in ("cohere-transcribe-2.0", "cohere-transcribe-2.0-nano"):
+            payload = b"GGUF\x03\0\0\0" + name.encode()
+            url = f"https://models.example/{name}.gguf"
+            cohere[name] = qwen_override.FullGGUFCheckpoint(url, digest(payload), len(payload), cohere=True)
+            self.files[name] = {cohere[name].model_path: payload}
+            self.flags[name] = {"CAPSWRITER_MODEL_TYPE": name, qwen_override.SOURCE_ENV: "musci-q8_0"}
+            self.urls[name] = url
+            self.responses[url] = payload
+        qwen_override._COHERE_CHECKPOINTS.update(cohere)
+        for name in ("qwen_asr", "fun_asr_nano", "musci-q4_k", "musci-q8_0", "custom", *cohere, "qwen_asr"):
             with self.subTest(selection=name):
                 def serve_after_eviction(url, *, timeout):
                     self.assert_only_weights(None)

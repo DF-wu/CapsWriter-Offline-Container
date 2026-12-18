@@ -11,7 +11,9 @@ docker compose -f compose.inference.yml up -d --build
 docker compose -f compose.inference.yml ps
 ```
 
-兩個服務使用同一份映像，模型卷只掛到 Inferencer。範例預設以 CPU 執行，推論埠只在 Compose 網路中使用。可透過 Inferencer 的 `CAPSWRITER_MODEL_TYPE` 選擇 `qwen_asr` 或 `fun_asr_nano`，或以 `CAPSWRITER_QWEN_GGUF_SOURCE=musci-q4_k` 啟用既有的 CrispASR 路徑。修改模型後重建 Inferencer 即可。模型在程序內常駐，部署時可單獨停止 Inferencer 來釋放資源。
+兩個服務使用同一份映像，模型卷只掛到 Inferencer。範例預設以 CPU 執行，推論埠只在 Compose 網路中使用。`CAPSWRITER_MODEL_TYPE` 可選 `qwen_asr`、`fun_asr_nano`、`cohere-transcribe-2.0` 或 `cohere-transcribe-2.0-nano`。選 Qwen 時可搭配 `CAPSWRITER_QWEN_GGUF_SOURCE=musci-q4_k`。切換模型時對整個 Compose 專案執行上方指令，讓兩個服務的語言驗證及狀態顯示一致。模型常駐於 Inferencer，可單獨停止它來釋放資源。
+
+[Cohere](zh-TW/cohere-transcribe-2.md) 的 `CAPSWRITER_COHERE_BACKEND` 與 `CAPSWRITER_COHERE_TRANSCRIPT_MODE` 只需設在 Inferencer。選用 CUDA 時，將 NVIDIA 裝置映射到 Inferencer 並將 `CAPSWRITER_INFERENCE_HARDWARE` 由預設的 `cpu` 改為 `gpu`。
 
 HTTP 啟用時，CapsWriter Server 的 `/ready` 以 `checks.inferencer_ready` 回報推論服務狀態。若推論服務暫停，整體 readiness 回 `503`，工作依現有錯誤格式結束。Inferencer 再次可用時，新工作會重新連線。每次呼叫使用 `CAPSWRITER_INFERENCE_TIMEOUT` 作為網路逾時，預設 310 秒。
 

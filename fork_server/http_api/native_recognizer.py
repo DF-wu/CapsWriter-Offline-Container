@@ -20,16 +20,10 @@ class NativeRecognizer:
 
     def _transcribe(self, native, *, context, language, deadline, cancelled):
         if self._engine is None:
-            from core.server.engines.qwen_full_gguf import QwenFullGGUFEngine
-            from fork_server.qwen_override import (
-                configured_qwen_override, crisp_runtime_path, full_gguf_backend, full_gguf_decode_options,
-            )
+            from config_server import ServerConfig
+            from core.server.engines.factory import EngineFactory
 
-            override = configured_qwen_override()
-            self._engine = QwenFullGGUFEngine(
-                override.model_path, crisp_runtime_path(), backend=full_gguf_backend(),
-                eager=False, **full_gguf_decode_options(),
-            )
+            self._engine = EngineFactory.create_asr_engine(ServerConfig.model_type, eager=False)
         return self._engine.transcribe_native(
             native, context=context, language=language, deadline_monotonic=deadline,
             cancelled=cancelled,
