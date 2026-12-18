@@ -38,7 +38,7 @@ curl --fail-with-body http://127.0.0.1:6017/v1/audio/transcriptions \
 
 - `whisper-1` 與目前的 Cohere 名稱走相同分段流程，保留標點及逐詞起始時間。若模型對齊不完整，沿用 CapsWriter 的估算機制。請求無法切換已載入的模型。整檔字幕或雙聲道講者標記請用 `capswriter-crispasr`。獨立長檔行程會再載入一份權重。
 - 支援 `auto`、`ar de el en es fr it ja ko nl pl pt vi zh`。自動模式無法回報偵測出的語言。中文可填 `zh-TW`，需要繁體輸出時開啟客戶端繁體轉換。`verbatim` 保留語助詞與重複，`clean` 請模型整理，實際差異依錄音而定。HTTP 請留空 `prompt`，省略 `temperature` 或設為零。WebSocket 的 Qwen 上下文不會套用。
-- Windows 開啟即時聽寫預覽後試講。WebSocket 邊收音邊按片段回傳，麥克風略過逐詞對齊。長音訊由 CrispASR 再切段處理。HTTP 上傳完成後才回傳結果，`stream=true` 仍不支援。
+- Windows 開啟即時聽寫預覽後試講。WebSocket 邊收音邊按片段回傳，麥克風略過逐詞對齊。標準版會在錄音結束時對 15 秒以內的短句做整句辨識，取代可能在分段處誤聽的預覽。放開按鍵後需要多等一次推論，CPU 若有積壓建議關閉預覽。超過 15 秒仍拼接片段。HTTP 上傳完成後才回傳結果，`stream=true` 仍不支援。
 
 ## 回退
 

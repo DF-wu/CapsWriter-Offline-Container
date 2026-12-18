@@ -106,6 +106,9 @@ class TaskPipeline:
         try:
             logger.info(f"任务 {task.task_id[:8]}, 语言={task.language}, 类型={task.type}")
             session = self.state.get_session(task.task_id, task.socket_id, task.type)
+            if getattr(task, "replace_preview", False):
+                # Keep queued preview objects intact while replacing all partial text and timings.
+                session.result = Result(task.task_id, task.socket_id, task.type)
             result = session.result
             samples = process_audio_task(task, result)
 

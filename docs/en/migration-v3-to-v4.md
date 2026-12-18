@@ -17,6 +17,8 @@ This guide starts from v3.0.1. Keep an intact v3 installation and its data until
 
 ## Optional Cohere Transcribe 2 migration
 
+For standard Cohere WebSocket dictation, replace the preview with the latest text for each `task_id` and commit the full text once on `is_final=true`. The built-in client needs no settings changes. The server decodes up to 15 seconds of audio in one final pass on release. Longer utterances still use merged segments.
+
 Existing deployments need no change. To switch, back up the volume, use the v4 Linux x86-64 image and Compose with [Cohere support](cohere-transcribe-2.md), then set `CAPSWRITER_MODEL_TYPE=cohere-transcribe-2.0` or `cohere-transcribe-2.0-nano`. CPU is the default. For NVIDIA, map the device and set `CAPSWRITER_COHERE_BACKEND=cuda`. Switching removes previous managed weights. Select `auto` or a supported language, clear HTTP prompts and omit nonzero temperatures. Recreate the services, check the model on `/ready` and test dictation and a `whisper-1` upload. Restore the previous settings, image and volume to roll back.
 
 ## Language, prompts, and transcript history

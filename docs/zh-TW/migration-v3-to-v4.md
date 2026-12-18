@@ -17,6 +17,8 @@
 
 ## 選用 Cohere Transcribe 2
 
+標準版的 WebSocket 麥克風預覽可被定稿整段取代。自訂客戶端請用相同 `task_id` 的最新文字更新預覽，僅在 `is_final=true` 時送出一次完整文字。內建客戶端無須改設定。15 秒以內的錄音在結束時整句辨識，超過 15 秒仍會拼接片段。
+
 現有部署無須改動。要切換，先備份原卷，改用包含 [Cohere 支援](cohere-transcribe-2.md) 的 v4 Linux x86-64 映像及 Compose，選 `CAPSWRITER_MODEL_TYPE=cohere-transcribe-2.0` 或 `cohere-transcribe-2.0-nano`。CPU 為預設值，使用 NVIDIA 時另設 `CAPSWRITER_COHERE_BACKEND=cuda` 並映射裝置。切換會清除舊受管權重。語言改為 `auto` 或支援的代碼，清空 HTTP 提示詞並移除非零溫度。重新建立服務後從 `/ready` 核對模型，測試聽寫和 `whisper-1` 上傳。回退時還原原設定、映像與模型卷。
 
 ## 語言、提示詞與轉錄歷史

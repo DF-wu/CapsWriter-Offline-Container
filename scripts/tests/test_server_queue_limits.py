@@ -216,6 +216,73 @@ class ServerQueueLimitTest(unittest.TestCase):
 
         asyncio.run(scenario())
 
+    def test_cohere_final_replaces_mic_previews_without_duplicate_overlap(self):
+        from core.server.connection import ws_recv
+        from core.server.schema import Result
+        from core.server.worker.pipeline import TaskPipeline
+
+        async def scenario():
+            q = queue.Queue()
+            peer = SimpleNamespace(id="ws", closed=False, close_code=None)
+            app = SimpleNamespace(state=SimpleNamespace(queue_in=q))
+            cache = ws_recv.AudioCache()
+
+            async def receive(data, final):
+                await ws_recv.message_handler(peer, {
+                    "task_id": "test", "source": "mic", "time_start": 1.0,
+                    "data": base64.b64encode(data).decode(), "is_final": final,
+                    "seg_duration": 1.6, "seg_overlap": 0.4,
+                }, cache, app)
+
+            first, middle = bytes(128000), b"a" * 102400
+            tail = b"b" * (ws_recv.COHERE_FINAL_BYTES - len(first) - len(middle))
+            await receive(first, False)
+            await receive(middle, False)
+            self.assertEqual(q.qsize(), 2)
+            self.assertEqual(q.get_nowait().data, first)
+            self.assertEqual(q.get_nowait().data, first[-25600:] + middle)
+            await receive(tail, True)
+            final = q.get_nowait()
+            self.assertTrue(q.empty())
+            self.assertTrue(final.is_final and final.replace_preview)
+            self.assertEqual((final.offset, final.overlap), (0, 0))
+            self.assertEqual(final.data, first + middle + tail)
+            self.assertFalse(cache.preview_prefix)
+            pipeline = TaskPipeline(None)
+            session = pipeline.state.get_session("test", "ws", "mic")
+            prior = session.result = Result("test", "ws", "mic", text="old", tokens=["old"], timestamps=[1])
+            with patch.object(pipeline, "_recognize_segment"), patch.object(pipeline, "_finalize"):
+                output = pipeline.process(final)
+            self.assertEqual(prior.text, "old")
+            self.assertEqual((output.text, output.tokens, output.timestamps, output.duration), ("", [], [], 15.0))
+
+            await receive(first, False)
+            self.assertTrue(cache.preview_prefix)
+            await receive(middle + tail + bytes(4), True)
+            while not q.empty():
+                part = q.get_nowait()
+                self.assertFalse(part.replace_preview)
+            self.assertTrue(part.is_final and part.offset > 0)
+            self.assertFalse(cache.preview_prefix)
+
+            with patch.object(ws_recv.Config, "max_websocket_task_seconds", 2.0, create=True):
+                await receive(first, False)
+                self.assertTrue(cache.preview_prefix)
+                await receive(bytes(4), False)
+                self.assertTrue(cache.rejected)
+                self.assertFalse(cache.preview_prefix)
+                await receive(b"", True)
+
+            with patch.object(ws_recv.Config, "model_type", "qwen_asr"):
+                await receive(first, False)
+                self.assertFalse(cache.preview_prefix)
+                await receive(middle, True)
+                self.assertFalse(cache.preview_prefix)
+
+        with (patch.object(ws_recv.Config, "model_type", "cohere-transcribe-2.0"),
+              patch.object(ws_recv.Config, "gpu_boost_enabled", False), patch.object(ws_recv, "status_mic")):
+            asyncio.run(scenario())
+
     def test_websocket_metadata_geometry_and_stream_identity_are_strict(self) -> None:
         from core.constants import AudioFormat
         from core.server.connection import ws_recv

@@ -54,6 +54,7 @@ class Task:
     log_transcript: bool = True  # HTTP can opt out; WebSocket behavior is preserved
     deadline_monotonic: Optional[float] = None  # HTTP latency deadline; None for WS
     native: Optional[NativeTranscription] = None
+    replace_preview: bool = False  # A complete mic utterance supersedes tentative segments.
 
 
 @dataclass
