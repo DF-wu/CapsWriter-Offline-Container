@@ -1,0 +1,37 @@
+{
+  "cohere-transcribe-2-q4_k.gguf": {
+    "url": "https://huggingface.co/cstr/cohere-transcribe-2.0-GGUF/resolve/22225efed010d41d55c7b6e188111088fab07be4/cohere-transcribe-2-q4_k.gguf",
+    "sha256": "1d20179c4e6a1025b88be8b688e0fd3889064d81e78ba035c5dc9d1e1a722960",
+    "size": 1251917792
+  },
+  "cohere-transcribe-2-q6_k.gguf": {
+    "url": "https://huggingface.co/cstr/cohere-transcribe-2.0-GGUF/resolve/22225efed010d41d55c7b6e188111088fab07be4/cohere-transcribe-2-q6_k.gguf",
+    "sha256": "ec82474c15aaa0b071b58fdb94fb989224fd4d44b1916dbcd0038b8d11a35fc9",
+    "size": 1799415776
+  },
+  "cohere-transcribe-2-q8_0.gguf": {
+    "url": "https://huggingface.co/cstr/cohere-transcribe-2.0-GGUF/resolve/22225efed010d41d55c7b6e188111088fab07be4/cohere-transcribe-2-q8_0.gguf",
+    "sha256": "4f9e7fa9b5af1f4f993d6984f2218ffa38502a8578dc821f99aecefbea561820",
+    "size": 2313732064
+  },
+  "cpu.tgz": {
+    "url": "https://github.com/CrispStrobe/CrispASR/releases/download/v0.8.60/crispasr-linux-x86_64.tar.gz",
+    "sha256": "f1b5c0d8908a40c2ac7671c1bd8cdae185edd303148fecbd167bd8cefdc874ef"
+  },
+  "cuda.tgz": {
+    "url": "https://github.com/CrispStrobe/CrispASR/releases/download/v0.8.60/crispasr-linux-x86_64-cuda.tar.gz",
+    "sha256": "097030d4781f25529171ba2fdc4602a54d5dffd131b54b0a52fd20513643a93d"
+  },
+  "tw.parquet": {
+    "url": "https://huggingface.co/datasets/OpenFormosa/common_voice_25_zh-TW/resolve/9e969df60ad63f812b68a755581c961bc967673d/data/test-00000-of-00001.parquet",
+    "sha256": "28b8fad73d18d5112601dc912a40c97fdd83126ddda5a2c06f359cd3bf2541f0"
+  },
+  "mix.parquet": {
+    "url": "https://huggingface.co/datasets/CAiRE/ASCEND/resolve/737e9800ae31be9932ba8464c80366559bd28424/main/test-00000-of-00001.parquet",
+    "sha256": "a4c81d2b5ed6124f052089a695972808c16e0ce0c365ec9773c5d1a8fcf043a7"
+  },
+  "en.parquet": {
+    "url": "https://huggingface.co/datasets/openslr/librispeech_asr/resolve/71cacbfb7e2354c4226d01e70d77d5fca3d04ba1/all/test.clean/0000.parquet",
+    "sha256": "7113aa4c3cf963fb54697145719a7725f984c8836d1c494a554cbb9f1a017df0"
+  }
+}
