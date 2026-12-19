@@ -42,7 +42,7 @@ class OverrideConfigTest(unittest.TestCase):
             self.assertIn("/cohere-transcribe-2.0-GGUF/resolve/", source.url)
             self.assertTrue(source.url.endswith(f"/cohere-transcribe-2-{key}.gguf"))
             paths.add(source.model_path)
-            if key == "q8_0":
+            if key == "q6_k":
                 self.assertEqual(source, configured_full_gguf(model, {}))
                 self.assertEqual(source, configured_full_gguf(model, {COHERE_QUANTIZATION_ENV: " "}))
         self.assertEqual(len(paths), 3)
@@ -52,8 +52,10 @@ class OverrideConfigTest(unittest.TestCase):
 
     def test_cohere_pins_runtime_and_ignores_inactive_qwen_settings(self):
         paths = set()
-        for model, size in (("cohere-transcribe-2.0", 2_313_732_064),
-                            ("cohere-transcribe-2.0-nano", 504_498_240)):
+        for model, quant, size in (
+            ("cohere-transcribe-2.0", "q6_k", 1_799_415_776),
+            ("cohere-transcribe-2.0-nano", "q8_0", 504_498_240),
+        ):
             env = {"CAPSWRITER_MODEL_TYPE": model, SOURCE_ENV: "musci-q4_k",
                    SHA256_ENV: "inactive", TEMPERATURE_ENV: "invalid", BACKEND_ENV: "cpu",
                    "CAPSWRITER_COHERE_BACKEND": " CUDA "}
@@ -64,7 +66,7 @@ class OverrideConfigTest(unittest.TestCase):
                 self.assertEqual(source, configured_full_gguf(model))
                 self.assertTrue(source.cohere)
                 self.assertEqual(source.size, size)
-                self.assertRegex(source.url, rf"/{model}-GGUF/resolve/[a-f0-9]{{40}}/.*-q8_0.gguf$")
+                self.assertRegex(source.url, rf"/{model}-GGUF/resolve/[a-f0-9]{{40}}/.*-{quant}\.gguf$")
                 self.assertRegex(source.sha256, r"^[a-f0-9]{64}$")
                 self.assertEqual(source.runtime_version, "0.8.60")
                 self.assertEqual(source.runtime_path.parent.name, "crispasr-0.8.60-cuda")

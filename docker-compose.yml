@@ -1,17 +1,47 @@
 # Single deployment file. Start: docker compose up -d
 # Integrated Web UI: enable HTTP API + key in .env, then open :6017.
 # The optional web profile remains compatible with separately hosted frontends.
-# CPU-safe by default. Uncomment the matching hardware block below for GPU access.
+# CPU-safe by default. Cohere cuda requests NVIDIA automatically.
 # Model/settings/storage/runtime options are in .env.example; no overlay files.
 services:
+  # Docker 在容器啟動前就要決定 GPU 掛載。下面是 extends 範本，不會啟動容器。
+  # 依模型與後端一起選，避免切回 Qwen / Fun-ASR 時殘留的 cuda 設定要求 GPU。
+  device-qwen_asr-cpu: &no-gpu
+    image: ${CAPSWRITER_SERVER_IMAGE:-ghcr.io/df-wu/capswriter-offline-server:latest}
+    profiles: [device-templates]
+    scale: 0
+  device-qwen_asr-cuda: *no-gpu
+  device-fun_asr_nano-cpu: *no-gpu
+  device-fun_asr_nano-cuda: *no-gpu
+  device-cohere-transcribe-2.0-cpu: *no-gpu
+  device-cohere-transcribe-2.0-nano-cpu: *no-gpu
+  device-cohere-transcribe-2.0-cuda: &cohere-gpu
+    <<: *no-gpu
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: ${CAPSWRITER_GPU_DEVICE_COUNT:-all}
+              capabilities: [gpu]
+  device-cohere-transcribe-2.0-nano-cuda: *cohere-gpu
+  # MODEL_TYPE 留空時由容器內的 Web 設定決定模型，故預先保留指定的裝置。
+  device--cpu: *no-gpu
+  device--cuda: *cohere-gpu
+
   capswriter-server:
+    extends:
+      service: device-${CAPSWRITER_MODEL_TYPE-qwen_asr}-${CAPSWRITER_COHERE_BACKEND:-cpu}
+    # 範本在 --profile "*" 下仍為零副本。實際服務只繼承裝置，還原正常啟動。
+    profiles: !reset []
+    scale: !reset null
     image: ${CAPSWRITER_SERVER_IMAGE:-ghcr.io/df-wu/capswriter-offline-server:latest}
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true
     cap_drop:
       - ALL
-    # GPU access: uncomment ONE matching block, preserving its indentation.
+    # Qwen / Fun-ASR only: uncomment ONE block. Cohere cuda needs neither.
     # Docker validates hardware before the entrypoint; an env flag cannot skip
     # a missing host device/runtime. CPU hosts leave these blocks commented.
     # BEGIN NVIDIA
@@ -53,8 +83,11 @@ services:
       CAPSWRITER_FORMAT_SPELL: ${CAPSWRITER_FORMAT_SPELL-true}
       # qwen_asr (default) | fun_asr_nano | cohere-transcribe-2.0 | cohere-transcribe-2.0-nano
       CAPSWRITER_MODEL_TYPE: ${CAPSWRITER_MODEL_TYPE-qwen_asr}
+      # Cohere 專用，請用小寫 cpu 或 cuda。cuda 需要 NVIDIA Container Toolkit。
+      # 標準版預設 q6_k，切換量化會先清除舊受管權重再下載。
       CAPSWRITER_COHERE_BACKEND: ${CAPSWRITER_COHERE_BACKEND:-cpu}
-      CAPSWRITER_COHERE_QUANTIZATION: ${CAPSWRITER_COHERE_QUANTIZATION:-q8_0}
+      CAPSWRITER_COHERE_QUANTIZATION: ${CAPSWRITER_COHERE_QUANTIZATION:-q6_k}
+      # 標準版預覽定稿的整句重辨上限（秒，0–64）。超過上限或設 0 時拼接分段。
       CAPSWRITER_COHERE_FINAL_SECONDS: ${CAPSWRITER_COHERE_FINAL_SECONDS:-15}
       CAPSWRITER_COHERE_TRANSCRIPT_MODE: ${CAPSWRITER_COHERE_TRANSCRIPT_MODE:-verbatim}
 

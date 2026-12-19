@@ -149,7 +149,7 @@ def configured_full_gguf(model_type: str, environ: Mapping[str, str] | None = No
         return configured_qwen_override(environ)
     if model_type == COHERE_STANDARD:
         env = os.environ if environ is None else environ
-        value = env.get(COHERE_QUANTIZATION_ENV, "").strip().lower() or "q8_0"
+        value = env.get(COHERE_QUANTIZATION_ENV, "").strip().lower() or "q6_k"
         quant = {"q8": "q8_0", "q6k": "q6_k", "q4k": "q4_k"}.get(value, value)
         if quant not in _COHERE_STANDARD_CHECKPOINTS:
             raise ConfigError(f"{COHERE_QUANTIZATION_ENV} must be q8_0, q6_k or q4_k")
