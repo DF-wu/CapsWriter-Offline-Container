@@ -113,4 +113,4 @@ class RecognitionSession:
     """
     task_id: str
     result: Result
-    # 未来可在此扩展会话级状态，如 N-best 假设、中间特征缓存等
+    estimated_tail: bool = False  # A time-only overlap cut would discard unaligned speech.

@@ -54,7 +54,7 @@ curl --fail-with-body http://127.0.0.1:6017/v1/audio/transcriptions \
   -F response_format=verbose_json -F 'timestamp_granularities[]=word'
 ```
 
-- The active Cohere ID and `whisper-1` use the same segmented path with native word starts when alignment succeeds. Incomplete timing data can fall back to estimates. Requests cannot switch weights. Use `capswriter-crispasr` for native whole-file subtitles or distinct stereo channel labels. Isolated long files load a second copy of the model.
+- The active Cohere ID and `whisper-1` use the same segmented path with native word starts when alignment succeeds. Segments with missing or incomplete alignment retain their text with start times spaced evenly over that segment. Subtitle timing there is approximate, and unmatched speech in overlaps may repeat. Requests cannot switch weights. Use `capswriter-crispasr` for native whole-file subtitles or distinct stereo channel labels. Isolated long files load a second copy of the model.
 - Use `auto` or `ar de el en es fr it ja ko nl pl pt vi zh`. Auto detection does not report its chosen language. `verbatim` keeps fillers and repetitions. `clean` asks the model to remove them and can produce identical text. Leave HTTP `prompt` empty and omit `temperature` or set it to zero. WebSocket Qwen context is ignored.
 - Enable live dictation preview on Windows. WebSocket audio produces segment previews during recording without word alignment. Within the configured limit the standard model decodes the whole utterance on release and replaces tentative words. Allow time for this final pass. Disable preview if the CPU falls behind. HTTP uploads return completed results and reject `stream=true`.
 

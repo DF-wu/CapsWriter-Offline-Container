@@ -9,13 +9,16 @@
 
 import re
 import time
+from config_server import ServerConfig
 from core.server.state import WorkerState, console
-from core.server.schema import Task, Result
+from core.server.schema import Task, Result, RecognitionSession
 from core.server.formatter import TextFormatter
 from core.tools.token_sync import sync_tokens_from_text
 from core.server.engines.base import EngineCapabilities
 from core.server.privacy import transcript_logging, transcript_logging_enabled
 from fork_server.inference_client import InferenceClient
+from fork_server.cohere import estimated_timings
+from fork_server.model_policy import COHERE_MODELS
 from .audio import process_audio_task
 from . import logger
 
@@ -113,7 +116,7 @@ class TaskPipeline:
             samples = process_audio_task(task, result)
 
             if samples is not None:
-                self._recognize_segment(task, result, samples)
+                self._recognize_segment(task, session, samples)
             if task.is_final:
                 self._finalize(result)
 
@@ -135,7 +138,8 @@ class TaskPipeline:
                 logger.error("推理管线错误: [details redacted]", exc_info=False)
             raise
 
-    def _recognize_segment(self, task: Task, result: Result, samples) -> None:
+    def _recognize_segment(self, task: Task, session: RecognitionSession, samples) -> None:
+        result = session.result
         segment = decode_segment(
             self.recognizer, self.aligner, samples,
             sample_rate=task.samplerate, source=task.type, context=task.context, language=task.language,
@@ -148,6 +152,19 @@ class TaskPipeline:
             console.print('\033[0G  模型输出：[dim]<redacted>', soft_wrap=True)
         self._process_simple_merge(result, segment.text)
 
+        # Both the local adapter and the split inferencer return empty tokens
+        # when a successful Cohere decode has no complete word alignment.
+        estimated = False
+        if task.type == "file" and not segment.tokens and segment.text.strip() and (
+            getattr(self.recognizer, "cohere", False)
+            or (isinstance(self.recognizer, InferenceClient) and ServerConfig.model_type in COHERE_MODELS)
+        ):
+            segment.tokens, segment.timestamps = estimated_timings(segment.text, len(samples) / task.samplerate)
+            estimated = True
+        estimated_boundary = estimated or getattr(session, "estimated_tail", False)
+        if segment.tokens:
+            session.estimated_tail = estimated
+
         # Token 拼接器会在尚无历史 token 时直接采用本片段。
         result.tokens, result.timestamps = merge_tokens_by_sequence_matcher(
             prev_tokens=result.tokens,
@@ -156,6 +173,7 @@ class TaskPipeline:
             new_timestamps=list(segment.timestamps),
             offset=task.offset,
             overlap=task.overlap,
+            estimated_boundary=estimated_boundary,
         )
         result.text_accu = tokens_to_text(result.tokens)
 

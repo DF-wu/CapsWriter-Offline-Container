@@ -118,6 +118,31 @@ class InferenceServiceTests(unittest.TestCase):
                     self.assertFalse(thread.is_alive())
                     self.assertFalse(gateway.recognizer.ready())
 
+    def test_remote_cohere_keeps_unaligned_prefix_across_silence(self):
+        from config_server import ServerConfig
+        from core.server.schema import Task
+        from core.server.worker.pipeline import TaskPipeline
+        from fork_server.inference_client import InferenceClient
+
+        with patch.dict(os.environ, {"CAPSWRITER_INFERENCE_KEY": "test-key"}):
+            client = InferenceClient("http://127.0.0.1:6018")
+        payloads = [
+            {"text": "早安", "tokens": [], "timestamps": []},
+            {"text": "", "tokens": [], "timestamps": []},
+            {"text": "台北", "tokens": ["台北"], "timestamps": [0.1]},
+        ]
+        with (patch.object(ServerConfig, "model_type", "cohere-transcribe-2.0"),
+              patch.object(client, "_request", side_effect=payloads)):
+            pipeline = TaskPipeline(client)
+            for index in range(3):
+                result = pipeline.process(Task(
+                    "file", bytes(64000), index * 0.5, 0.5, "split", "peer", index == 2, 0, 0,
+                    log_transcript=False,
+                ))
+        self.assertEqual(result.text_accu, "早安台北")
+        self.assertEqual(result.tokens, ["早", "安", "台北"])
+        self.assertEqual(result.timestamps, [0.0, 0.5, 1.1])
+
     def test_internal_routes_reject_wrong_token_and_malformed_audio(self):
         from fastapi.testclient import TestClient
         from fork_server.inference_service import create_app

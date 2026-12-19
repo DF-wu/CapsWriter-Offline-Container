@@ -17,6 +17,8 @@ DEFAULT_SEG_OVERLAP = 4.0
 MAX_PROMPT_CONTEXT_CHARS = 2048
 MAX_LANGUAGE_HINT_CHARS = 32
 LANGUAGE_HINT_RE = re.compile(r"^[a-z0-9-]+$")
+# Keep leading whitespace with each word or unspaced character when estimating timings.
+TEXT_UNIT = re.compile(r"\s*(?:[A-Za-z0-9]+(?:[.'’\-][A-Za-z0-9]+)*|\S)")
 
 LANGUAGE_ALIASES = {
     "": "auto",

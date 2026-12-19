@@ -99,6 +99,8 @@ ALLOWED_UPSTREAM_DIVERGENCE = frozenset(
         "core/server/engines/fun_asr_gguf/inference/__init__.py",
         "core/server/engines/force_aligner_gguf/inference/__init__.py",
         "core/server/schema.py",
+        # Preserve unmatched speech when one side of a file join lacks native timing.
+        "core/server/merger/token_merger.py",
         "core/server/state.py",
         # Upgrade-safe user/ settings: one overlay hook per config module and
         # user/ lookups where upstream hard-codes hotword and role paths.

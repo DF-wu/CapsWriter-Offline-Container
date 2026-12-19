@@ -85,6 +85,73 @@ class FullGGUFEngineTest(unittest.TestCase):
         payload["segments"][0]["words"].pop()
         self.assertEqual(self.adapter.word_timings(payload, 1), ([], []))
 
+    def test_cohere_file_keeps_unaligned_speech_between_native_word_times(self):
+        from core.server.schema import Task
+        from core.server.worker.pipeline import TaskPipeline
+        from fork_server.http_api.openai_formatter import format_response
+
+        self.models["data"][0]["backend"] = "cohere_v2"
+        pipeline = TaskPipeline(self.make_engine(cohere=True))
+        phrases = ["春天。", "Hello world!", "冬雪。"]
+        for missing in range(3):
+            with self.subTest(missing=missing):
+                for index, phrase in enumerate(phrases):
+                    response = {"text": phrase}
+                    if index != missing:
+                        response["segments"] = [{"words": [{"word": phrase, "start": 0.25}]}]
+                    elif index == 1:
+                        response["segments"] = [{"words": [{"word": "Hello", "start": 0.5}]}]
+                    self.request.return_value = response
+                    result = pipeline.process(Task(
+                        task_id=str(missing), socket_id="test", type="file", data=bytes(64000),
+                        offset=float(index), overlap=0, is_final=index == 2, time_start=0, time_submit=0,
+                        log_transcript=False,
+                    ))
+                expected = "".join(phrases)
+                self.assertEqual(result.text_accu, expected)
+                self.assertEqual("".join(result.tokens), expected)
+                self.assertEqual(len(result.tokens), len(result.timestamps))
+                self.assertEqual(sorted(result.timestamps), result.timestamps)
+                for index in range(3):
+                    if index != missing:
+                        self.assertIn(index + 0.25, result.timestamps)
+                    else:
+                        self.assertTrue(any(index <= t < index + 1 for t in result.timestamps))
+                body, _ = format_response(result, "verbose_json", timestamp_granularities=["segment", "word"])
+                self.assertEqual(body["text"], expected)
+                for fmt in ("srt", "vtt"):
+                    subtitles, _ = format_response(result, fmt)
+                    for phrase in phrases:
+                        self.assertIn(phrase, subtitles)
+
+    def test_cohere_unaligned_tail_after_late_word_survives_time_overlap(self):
+        from core.server.schema import Task
+        from core.server.worker.pipeline import TaskPipeline
+
+        self.models["data"][0]["backend"] = "cohere_v2"
+        pipeline = TaskPipeline(self.make_engine(cohere=True))
+        for tail, overlap, expected in (
+            ("好", 0.5, "開始錄音好"),
+            ("錄音結束", 0.5, "開始錄音結束"),
+            ("錄音結束", 0.0, "開始錄音錄音結束"),
+        ):
+            with self.subTest(tail=tail, overlap=overlap):
+                self.request.side_effect = [
+                    {"text": "開始錄音", "segments": [{"words": [
+                        {"word": "開始", "start": 0.1}, {"word": "錄音", "start": 1.25}]}]},
+                    {"text": tail},
+                ]
+                for index in range(2):
+                    result = pipeline.process(Task(
+                        "file", bytes(96000), index * (1.5 - overlap), overlap, f"{tail}-{overlap}",
+                        "peer", index == 1, 0, 0,
+                        log_transcript=False,
+                    ))
+                self.assertEqual(result.text_accu, expected)
+                self.assertEqual("".join(result.tokens), expected)
+                self.assertEqual(result.timestamps[:2], [0.1, 1.25])
+                self.assertEqual(result.timestamps, sorted(result.timestamps))
+
     def test_authenticates_expected_model_before_using_one_persistent_process(self):
         import numpy as np
 

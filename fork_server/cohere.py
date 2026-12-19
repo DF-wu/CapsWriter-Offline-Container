@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from fork_server.http_api.runtime_config import ConfigError, parse_int_range
-from fork_server.http_api.transcription_tasks import LANGUAGE_ALIASES, normalize_language_hint
+from fork_server.http_api.transcription_tasks import LANGUAGE_ALIASES, TEXT_UNIT, normalize_language_hint
 
 
 _LANGUAGES = {LANGUAGE_ALIASES[code]: code for code in "ar de el en es fr it ja ko nl pl pt vi zh".split()}
@@ -62,3 +62,11 @@ def word_timings(payload: dict, duration: float) -> tuple[list[str], list[float]
     if text[cursor:].strip():
         return [], []
     return tokens, starts
+
+
+def estimated_timings(text: str, duration: float) -> tuple[list[str], list[float]]:
+    """Estimate only the unaligned chunk, in segment-local time."""
+    # Keep whitespace with the following word. Split unspaced CJK text into
+    # individual characters so an overlap can be joined inside a sentence.
+    tokens = TEXT_UNIT.findall(text.rstrip())
+    return tokens, [duration * i / len(tokens) for i in range(len(tokens))]
