@@ -17,6 +17,10 @@ from typing import Optional
 
 import websockets
 
+from audio_segment_limits import (
+    MAX_LANGUAGE_CHARS, MAX_SEGMENT_OVERLAP_SECONDS, MIN_SEGMENT_DURATION_SECONDS,
+    is_segment_sample_aligned,
+)
 from ..state import console
 from ..schema import Task
 from config_server import ServerConfig as Config
@@ -31,7 +35,10 @@ from ..queue_limits import (
     WEBSOCKET_CLOSE_TIMEOUT_SECONDS,
 )
 from ..task_control import WEBSOCKET_TASK_LIMIT_COMMAND
+from fork_server.cohere import cohere_language
+from fork_server.model_policy import COHERE_MODELS, COHERE_STANDARD
 from fork_server.runtime_limits import (
+    DEFAULT_COHERE_FINAL_SECONDS,
     DEFAULT_SERVER_MAX_WEBSOCKET_TASK_SECONDS,
 )
 
@@ -41,9 +48,6 @@ status_mic = Status('正在接收音频', spinner='point')
 
 MAX_TASK_ID_CHARS = 128
 MAX_CONTEXT_CHARS = 8192
-MAX_LANGUAGE_CHARS = 32
-MIN_SEGMENT_DURATION_SECONDS = 1.0
-MAX_SEGMENT_OVERLAP_SECONDS = 8.0
 MAX_SEGMENTS_PER_MESSAGE = 66
 
 
@@ -206,14 +210,7 @@ def validate_audio_message(message: dict) -> tuple[AudioMessage, bytes]:
             f"{MAX_TASK_AUDIO_SECONDS:g}s"
         )
 
-    stride_bytes = AudioFormat.seconds_to_bytes(seg_duration)
-    segment_bytes = AudioFormat.seconds_to_bytes(seg_duration + seg_overlap)
-    if stride_bytes < AudioFormat.BYTES_PER_SAMPLE:
-        raise InvalidAudioMessage("seg_duration is shorter than one audio sample")
-    if (
-        stride_bytes % AudioFormat.BYTES_PER_SAMPLE
-        or segment_bytes % AudioFormat.BYTES_PER_SAMPLE
-    ):
+    if not (is_segment_sample_aligned(seg_duration) and is_segment_sample_aligned(seg_duration + seg_overlap)):
         raise InvalidAudioMessage("segment geometry must be float32 sample-aligned")
 
     context = _bounded_control_free_text(
@@ -228,6 +225,11 @@ def validate_audio_message(message: dict) -> tuple[AudioMessage, bytes]:
         max_chars=MAX_LANGUAGE_CHARS,
         allow_empty=True,
     )
+    if Config.model_type in COHERE_MODELS:
+        try:
+            language = cohere_language(language)
+        except ValueError as exc:
+            raise InvalidAudioMessage(str(exc)) from exc
     encoded = message.get("data")
     if not isinstance(encoded, str):
         raise InvalidAudioMessage("data must be a Base64 string")
@@ -266,6 +268,11 @@ class AudioCache:
     """
     def __init__(self):
         self.chunks = bytearray()  # 音频数据缓冲
+        self.preview_prefix = bytearray()
+        # Retain only consumed strides. Zero disables the extra final pass.
+        self.final_bytes = AudioFormat.seconds_to_bytes(
+            getattr(Config, "cohere_final_seconds", DEFAULT_COHERE_FINAL_SECONDS)
+        ) if Config.model_type == COHERE_STANDARD else 0
         self.offset: float = 0.0    # 当前偏移时间（秒）
         self.byte_count: int = 0    # 累计接收字节数
         self.task_id: Optional[str] = None
@@ -275,11 +282,19 @@ class AudioCache:
     def append(self, data: bytes) -> None:
         self.chunks.extend(data)
         self.byte_count += len(data)
+        if self.byte_count > self.final_bytes and self.preview_prefix:
+            self.preview_prefix.clear()
+
+    @property
+    def can_decode_whole_mic(self) -> bool:
+        return self.source == "mic" and 0 < self.byte_count <= self.final_bytes
 
     def take_segment(self, segment_bytes: int, stride_bytes: int) -> bytes:
         """Copy one segment for the worker while keeping the overlap."""
         with memoryview(self.chunks) as audio:
             segment = bytes(audio[:segment_bytes])
+            if self.can_decode_whole_mic:
+                self.preview_prefix.extend(audio[:stride_bytes])
         del self.chunks[:stride_bytes]
         return segment
 
@@ -291,6 +306,7 @@ class AudioCache:
     def reset(self) -> None:
         """重置缓冲区"""
         self.chunks.clear()
+        self.preview_prefix.clear()
         self.offset = 0.0
         self.byte_count = 0
         self.task_id = None
@@ -338,6 +354,7 @@ async def message_handler(websocket, message: dict, cache: AudioCache, app) -> N
         # ingress state, and enqueue a composite-session cancellation/error;
         # other tasks on this socket and colliding task IDs remain live.
         cache.chunks.clear()
+        cache.preview_prefix.clear()
         cache.offset = 0.0
         cache.byte_count = 0
         cache.rejected = True
@@ -406,7 +423,10 @@ async def message_handler(websocket, message: dict, cache: AudioCache, app) -> N
         if msg.is_final or AudioFormat.bytes_to_seconds(segment_bytes) < segment_seconds:
             split_at += 1
         emitted_segments = 0
-        while len(cache.chunks) >= split_at:
+        # Once the client has released the key, skip any further previews
+        # when the complete utterance fits the bounded Cohere final pass.
+        whole_mic = msg.is_final and cache.can_decode_whole_mic
+        while not whole_mic and len(cache.chunks) >= split_at:
             emitted_segments += 1
             if emitted_segments > MAX_SEGMENTS_PER_MESSAGE:
                 raise InvalidAudioMessage(
@@ -433,21 +453,23 @@ async def message_handler(websocket, message: dict, cache: AudioCache, app) -> N
             )
 
         if msg.is_final:
+            replace_preview = whole_mic and bool(cache.preview_prefix)
             task = Task(
                 type=msg.source,
-                data=bytes(cache.chunks),
-                offset=cache.offset,
+                data=b"".join((cache.preview_prefix, cache.chunks)) if replace_preview else bytes(cache.chunks),
+                offset=0.0 if replace_preview else cache.offset,
                 task_id=msg.task_id,
                 socket_id=socket_id,
-                overlap=msg.seg_overlap,
+                overlap=0.0 if replace_preview else msg.seg_overlap,
                 is_final=True,
+                replace_preview=replace_preview,
                 time_start=msg.time_start,
                 time_submit=time.time(),
                 context=msg.context,
                 language=msg.language,
             )
             await _submit_task(queue_in, task, websocket)
-            logger.debug(f"提交最终片段，任务ID: {msg.task_id}, 数据大小: {len(cache.chunks)} bytes")
+            logger.debug(f"提交最终片段，任务ID: {msg.task_id}, 数据大小: {len(task.data)} bytes")
             cache.reset()
 
     except Exception as e:

@@ -36,6 +36,8 @@ python client/cli/capswriter_cli.py ready
 python client/cli/capswriter_cli.py models
 ```
 
+在 Intel Ventura 原生執行 Musci 時，請參考 [Mac 疑難排解表](macos-intel-server.md#疑難排解)檢查建置、GPU 及模型。
+
 ## Desktop 問題
 
 桌面麥克風 Client 同一設定目錄只允許執行一份；重複啟動會顯示現有 PID，

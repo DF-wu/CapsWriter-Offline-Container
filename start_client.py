@@ -22,17 +22,23 @@ IMPORT_CONFIG_ARGUMENT = "--import-config"
 
 
 def _import_config(old_root: str) -> int:
-    """把舊版程式資料夾裡改過的設定、熱詞與角色匯入升級安全的 user/。"""
-    from user_config import UserConfigError, import_legacy, user_dir
+    """Import a profile or migrate a trusted old client installation."""
+    from pathlib import Path
+    from fork_client.settings import (
+        SettingsError, import_legacy_profile, read_import, save_profile_changes, settings_path,
+    )
 
     try:
-        report = import_legacy(old_root)
-    except (UserConfigError, OSError) as exc:
+        source = Path(old_root).expanduser()
+        if source.is_dir():
+            profile = import_legacy_profile(source)
+        else:
+            _, imported = read_import(source)
+            profile = save_profile_changes(imported, settings_path())
+    except (SettingsError, OSError) as exc:
         print(f"匯入設定失敗：{exc}", file=sys.stderr)
         return 2
-    for line in report or ["沒有與預設值不同的設定需要匯入。"]:
-        print(line)
-    print(f"使用者設定資料夾：{user_dir()}")
+    print(f"已匯入 {len(profile)} 項設定至 {settings_path()}")
     return 0
 
 
@@ -59,11 +65,11 @@ def main(argv: list[str] | None = None) -> int | None:
         SETTINGS_FROM_CLIENT_ARGUMENT, SETTINGS_RESTART_EXIT_CODE, report_status,
     )
 
-    if selected_args == ["--settings", SETTINGS_FROM_CLIENT_ARGUMENT]:
+    if selected_args[:2] == ["--settings", SETTINGS_FROM_CLIENT_ARGUMENT] and len(selected_args) <= 3:
         from fork_client.settings_ui import open_settings
 
         # 由執行中 Client 的托盤開啟；以結束代碼要求該 Client 自行重新啟動。
-        window = open_settings(from_client=True)
+        window = open_settings(from_client=True, **({"section": selected_args[2]} if len(selected_args) == 3 else {}))
         return SETTINGS_RESTART_EXIT_CODE if window.restart_requested else 0
 
     if selected_args == ["--status"]:
@@ -95,31 +101,34 @@ def main(argv: list[str] | None = None) -> int | None:
 def _hide_console_for_autostart() -> None:
     """登入啟動時立即隱藏主控台；只在托盤可作為操作入口時才隱藏。"""
     from config_client import ClientConfig
+    from fork_client.settings import SettingsError, initialize_profile
 
-    if ClientConfig.enable_tray:
+    try:
+        enabled = initialize_profile(persist=False).get("enable_tray", ClientConfig.enable_tray)
+    except SettingsError:
+        return
+    if enabled:
         from fork_client.console_window import hide_console
 
         hide_console()
 
 
 def _run_client(selected_args: list[str]) -> int | None:
-    from fork_client.settings import SettingsError, apply_overrides, settings_path
+    from fork_client.settings import SettingsError, apply_overrides, initialize_profile, settings_path
     from config_client import ClientConfig
-    from user_config import seed
-
-    # 第一次啟動時建立升級安全的 user/（範本、熱詞、角色）；既有檔案永不覆寫。
-    seed()
 
     # First-run Windows setup precedes imports that initialize hooks/audio.
-    if (sys.platform == "win32" and not selected_args and not settings_path().exists()
-            and ClientConfig.addr in ("127.0.0.1", "localhost", "::1")):
-        from fork_client.settings_ui import run_settings
-
-        if not run_settings(first_run=True):
-            return 0
     try:
+        if sys.platform == "win32" and not selected_args and not settings_path().exists():
+            profile = initialize_profile(persist=False)
+            if profile["addr"] in ("127.0.0.1", "localhost", "::1"):
+                from fork_client.settings_ui import run_settings
+
+                if not run_settings(first_run=True):
+                    return 0
+        initialize_profile()
         apply_overrides(ClientConfig)
-    except SettingsError as exc:
+    except (SettingsError, OSError) as exc:
         print(f"Client 設定無效：{exc}\n請執行 start_client.py --settings 修正設定。", file=sys.stderr)
         return 2
 

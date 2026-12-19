@@ -4,11 +4,15 @@ from __future__ import annotations
 
 import asyncio
 import importlib
+from io import BytesIO
+from pathlib import Path
 import sys
+from tempfile import TemporaryDirectory
 import types
 import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
+import wave
 
 
 def load_audio_decoder_module():
@@ -148,6 +152,30 @@ class StreamingProcess:
 class AudioDecoderTest(unittest.TestCase):
     def tearDown(self) -> None:
         sys.modules.pop("fork_server.http_api.audio_decoder", None)
+
+    def test_streamed_wav_checks_channels_across_unaligned_pcm_reads(self) -> None:
+        decoder = load_audio_decoder_module()
+        for channels_differ in (False, True):
+            with self.subTest(channels_differ=channels_differ), TemporaryDirectory() as folder:
+                path = str(Path(folder) / "input.wav")
+                source = BytesIO(b"uploaded file")
+                samples = b"\x01\x02\x01\x02\x03\x04" + (b"\x07\x08" if channels_differ else b"\x03\x04")
+                process = SimpleNamespace(
+                    stdout=ChunkStream([samples[:3], samples[3:5], samples[5:]]),
+                    stderr=ChunkStream([]), returncode=0, wait=AsyncMock(),
+                )
+                with patch.object(decoder.shutil, "which", return_value="ffmpeg"), \
+                        patch.object(decoder.asyncio, "create_subprocess_exec", AsyncMock(return_value=process)) as start:
+                    decode = decoder.decode_to_wav(source, path, timeout=1, max_audio_seconds=1, stereo=True)
+                    if channels_differ:
+                        self.assertEqual(asyncio.run(decode), 2 / 16000)
+                        with wave.open(path) as audio:
+                            self.assertEqual(audio.getnframes(), 2)
+                            self.assertEqual(audio.readframes(2), samples)
+                    else:
+                        with self.assertRaises(decoder.InvalidSpeakerAudioError):
+                            asyncio.run(decode)
+                    self.assertIs(start.await_args.kwargs["stdin"], source)
 
     def test_ffmpeg_error_output_is_bounded(self) -> None:
         audio_decoder = load_audio_decoder_module()

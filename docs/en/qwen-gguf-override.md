@@ -2,9 +2,11 @@
 
 English · [繁體中文](../zh-TW/qwen-gguf-override.md)
 
-CapsWriter V3 supports Qwen3-ASR and Fun-ASR-Nano. Replace old SenseVoice and Paraformer settings with `qwen_asr` or `fun_asr_nano`. The Docker server clears the retired weights installed by its downloader when it prepares the selected model.
+CapsWriter V4 supports Qwen3-ASR, Fun-ASR-Nano and [Cohere Transcribe 2](cohere-transcribe-2.md). Replace old SenseVoice and Paraformer settings with `qwen_asr` or `fun_asr_nano`. The Docker server clears the retired weights installed by its downloader when it prepares the selected model.
 
 ## Try Musci
+
+For Intel Ventura, use the [native source guide](macos-intel-server.md) to select CPU or Radeon and verify either pinned Musci checkpoint.
 
 For a Linux x86-64 deployment, set these values in the Compose `.env` and recreate the server container.
 
@@ -32,7 +34,7 @@ The model volume holds one active checkpoint. Keeping the same selection reuses 
 
 ## Run Musci on NVIDIA
 
-The standard Linux amd64 server image includes the CUDA 12 libraries used by CrispASR. The same image runs compatible full Qwen3-ASR GGUF checkpoints on CPU or CUDA. Set the following in the Compose `.env` to use Musci Q8_0 on NVIDIA. The example uses the rolling `:latest` tag. For a reproducible deployment, keep the image pinned by the V3.0.1 quick start.
+The standard Linux amd64 server image includes the CUDA 12 libraries used by CrispASR. The same image runs compatible full Qwen3-ASR GGUF checkpoints on CPU or CUDA. Set the following in the Compose `.env` to use Musci Q8_0 on NVIDIA. The example uses the rolling `:latest` tag. For a reproducible deployment, keep the image pinned by the V4.0.0 quick start.
 
 ```dotenv
 CAPSWRITER_SERVER_IMAGE=ghcr.io/df-wu/capswriter-offline-server:latest
@@ -106,7 +108,7 @@ Start with a short sentence. Then use the [ASR benchmark](asr-benchmark.md) on m
 
 ### Repeat the container acceptance test
 
-Use a short WAV with known speech and a phrase you expect in the transcript. From the `fork-v3.0.1` checkout, pull the matching image and substitute your file and phrase.
+Use a short WAV with known speech and a phrase you expect in the transcript. From the `fork-v4.0.0` checkout, pull the matching image and substitute your file and phrase.
 
 ```sh
 image="ghcr.io/df-wu/capswriter-offline-server:sha-$(git rev-parse HEAD)"

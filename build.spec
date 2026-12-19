@@ -380,6 +380,9 @@ mutable_folders = ('logs',)
 if INCLUDE_SERVER:
     required_files += ('config_server.py', 'hot-server.txt')
     mutable_folders += ('models',)
+    console_dist = source_root / 'client/web/dist'
+    if not (console_dist / 'index.html').is_file():
+        raise RuntimeError('Build the Web console with npm ci and npm run build in client/web first')
 
 ignored_directory_names = {
     '__pycache__',
@@ -428,6 +431,10 @@ def portable_copy_ignore(directory, names):
         ):
             ignored.append(name)
     return ignored
+
+
+if INCLUDE_SERVER:
+    copytree(console_dist, dest_root / 'client/web/dist', ignore=portable_copy_ignore, dirs_exist_ok=True)
 
 
 for relative in required_files:

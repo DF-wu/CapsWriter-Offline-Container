@@ -13,12 +13,11 @@ import math
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from core.server.schema import Result
+from fork_server.http_api.transcription_tasks import TEXT_UNIT
 
 
 # 句末標點 (中/英)。匹配到時切出一個 segment。
 _SENT_END = re.compile(r"[。！？!?]+|[.](?:\s|$)|[，、;；,]\s")
-# 由最終文字重建 token: 前導空白 + (英數詞 | 單一非空白字元)
-_TEXT_UNIT = re.compile(r"\s*(?:[A-Za-z0-9]+(?:[.'’\-][A-Za-z0-9]+)*|\S)")
 _TIMESTAMP_GRANULARITIES = frozenset({"segment", "word"})
 UNDETECTED_LANGUAGE_SENTINEL = "auto"
 
@@ -123,7 +122,7 @@ def _align_tokens_to_text(
 
     units: List[str] = []
     unit_times: List[float] = []
-    for match in _TEXT_UNIT.finditer(text):
+    for match in TEXT_UNIT.finditer(text):
         first = match.start() + (len(match.group()) - len(match.group().lstrip()))
         units.append(match.group())
         unit_times.append(char_times[first])

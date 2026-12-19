@@ -19,7 +19,9 @@ def merge_tokens_by_sequence_matcher(
     new_timestamps: List[float],
     offset: float,
     overlap: float,
-    is_first_segment: bool = False
+    is_first_segment: bool = False,
+    *,
+    estimated_boundary: bool = False,
 ) -> Tuple[List[str], List[float]]:
     """
     使用 SequenceMatcher 进行 token 级别拼接
@@ -37,6 +39,7 @@ def merge_tokens_by_sequence_matcher(
         offset: 当前片段的全局起始偏移
         overlap: 重叠时间（秒）
         is_first_segment: 是否为第一个片段
+        estimated_boundary: 任一侧使用估算时间时，仅按实际重叠区的文字去重
 
     Returns:
         (合并后的 tokens, 合并后的时间戳)
@@ -59,9 +62,14 @@ def merge_tokens_by_sequence_matcher(
     new_head_text = "".join(new_tokens[:new_head_len])
 
     # 2. 寻找最佳对齐
-    best = _find_best_token_overlap(prev_tail_text, new_head_text)
+    best = None if estimated_boundary and not overlap else _find_best_token_overlap(prev_tail_text, new_head_text)
 
     if best is None:
+        if estimated_boundary:
+            # Estimated positions cannot prove that unmatched words repeat.
+            # Keep the text and avoid moving backwards at the join.
+            floor = prev_timestamps[-1] if prev_timestamps else offset
+            return prev_tokens + new_tokens, prev_timestamps + [max(floor, t) for t in new_global_timestamps]
         logger.debug("Token 拼接: 未找到重叠，直接拼接")
         return _fallback_merge(prev_tokens, prev_timestamps, new_tokens, new_global_timestamps, offset)
 
@@ -81,6 +89,8 @@ def merge_tokens_by_sequence_matcher(
 
     # 4. 执行拼接
     result_tokens = prev_head + new_tail
+    if estimated_boundary and prev_head_ts:
+        new_tail_ts = [max(prev_head_ts[-1], t) for t in new_tail_ts]
     result_timestamps = prev_head_ts + new_tail_ts
 
     logger.debug(

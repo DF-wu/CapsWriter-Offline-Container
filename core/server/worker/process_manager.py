@@ -12,7 +12,10 @@ import queue
 import threading
 import time
 from multiprocessing import Process, Manager
+from multiprocessing.managers import SyncManager
 from typing import TYPE_CHECKING
+from uuid import uuid4
+from fork_server import native_macos
 from ..state import console
 from ..queue_limits import QUEUE_PUT_RETRY_SECONDS
 from . import start_worker
@@ -132,7 +135,14 @@ class ProcessManager:
             state = self.app.state
             self._starting_manager = True
             try:
-                manager = Manager()
+                if native_macos.active():
+                    # A relative Unix socket fits Darwin's address limit even
+                    # when the checkout and its private TMPDIR are deeply nested.
+                    address = native_macos.STATE.relative_to(native_macos.ROOT) / "tmp" / f"m-{uuid4().hex}"
+                    manager = SyncManager(address=os.fspath(address))
+                    manager.start()
+                else:
+                    manager = Manager()
                 self._manager = manager
                 if not self._startup_cancelled():
                     state.sockets_id = manager.list()

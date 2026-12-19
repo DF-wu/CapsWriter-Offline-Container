@@ -182,9 +182,9 @@ class ComposeConfigTest(unittest.TestCase):
                 source = (ROOT / filename).read_text(encoding="utf-8")
                 self.assertIn("cap_drop:\n      - ALL", source)
 
-    def test_only_one_compose_entrypoint_remains(self) -> None:
+    def test_compose_entrypoints_are_explicitly_named(self) -> None:
         self.assertEqual(sorted(p.name for p in ROOT.glob("*compose*.y*ml")),
-                         ["docker-compose.yml"])
+                         ["compose.inference.yml", "docker-compose.yml"])
 
     def test_settings_and_storage_are_integrated(self) -> None:
         source = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")

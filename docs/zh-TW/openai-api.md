@@ -296,4 +296,4 @@ install 時，請維持這組配對版本；cancellation-safe multipart spool cl
 這份明確 parser contract 進行測試。
 
 較舊的部署細節仍可參閱 legacy [HTTP API reference](../HTTP_API.md)。
-目前的開發主線、舊版本標籤及 v1 修補政策，請參閱 [Fork 世代與發布管道](versioning.md)。
+目前的開發主線、舊版本標籤及 V1 停止支援的範圍，請參閱 [Fork 世代與發布管道](versioning.md)。

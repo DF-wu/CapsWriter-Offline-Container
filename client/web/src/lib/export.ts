@@ -3,7 +3,7 @@ import type { ResponseFormat, TranscriptionResult } from "../types";
 const WINDOWS_RESERVED_FILENAME = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
 
 export function extensionForFormat(format: ResponseFormat): string {
-  if (format === "verbose_json" || format === "json") return "json";
+  if (format === "verbose_json" || format === "json" || format === "diarized_json") return "json";
   if (format === "srt") return "srt";
   if (format === "vtt") return "vtt";
   return "txt";

@@ -23,6 +23,21 @@ SERVER_DEPS_AVAILABLE = all(
     "server runtime dependencies are not installed",
 )
 class ServerQueueLimitTest(unittest.TestCase):
+    def test_desktop_multiline_prompts_are_compatible_with_strict_wire_validation(self):
+        from core.protocol import AudioMessage
+        from core.server.connection import ws_recv
+
+        prompt = "CapsWriter\r\nMusci\t中\u200b文"
+        for source in ("mic", "file"):
+            with self.subTest(source=source):
+                message = AudioMessage("task", source, "", True, 1.0, context=prompt, language="a" * 32)
+                payload = json.loads(message.to_json())
+                validated, _ = ws_recv.validate_audio_message(payload)
+                self.assertEqual(validated.context, "CapsWriter Musci 中文")
+                self.assertEqual(message.context, prompt)
+                with self.assertRaises(ws_recv.InvalidAudioMessage):
+                    ws_recv.validate_audio_message({**payload, "context": prompt})
+
     def test_cross_process_input_queue_is_bounded(self) -> None:
         from core.server.queue_limits import (
             INPUT_QUEUE_MAX_TASKS,
@@ -201,6 +216,95 @@ class ServerQueueLimitTest(unittest.TestCase):
 
         asyncio.run(scenario())
 
+    def test_cohere_final_replaces_mic_previews_without_duplicate_overlap(self):
+        from core.server.connection import ws_recv
+        from core.server.schema import Result
+        from core.server.worker.pipeline import TaskPipeline
+
+        async def scenario():
+            q = queue.Queue()
+            peer = SimpleNamespace(id="ws", closed=False, close_code=None)
+            app = SimpleNamespace(state=SimpleNamespace(queue_in=q))
+            cache = ws_recv.AudioCache()
+
+            async def receive(data, final):
+                await ws_recv.message_handler(peer, {
+                    "task_id": "test", "source": "mic", "time_start": 1.0,
+                    "data": base64.b64encode(data).decode(), "is_final": final,
+                    "seg_duration": 1.6, "seg_overlap": 0.4,
+                }, cache, app)
+
+            first, middle = bytes(128000), b"a" * 102400
+            tail = b"b" * (ws_recv.AudioFormat.seconds_to_bytes(15) - len(first) - len(middle))
+            await receive(first, False)
+            await receive(middle, False)
+            self.assertEqual(q.qsize(), 2)
+            self.assertEqual(q.get_nowait().data, first)
+            self.assertEqual(q.get_nowait().data, first[-25600:] + middle)
+            await receive(tail, True)
+            final = q.get_nowait()
+            self.assertTrue(q.empty())
+            self.assertTrue(final.is_final and final.replace_preview)
+            self.assertEqual((final.offset, final.overlap), (0, 0))
+            self.assertEqual(final.data, first + middle + tail)
+            self.assertFalse(cache.preview_prefix)
+            pipeline = TaskPipeline(None)
+            session = pipeline.state.get_session("test", "ws", "mic")
+            prior = session.result = Result("test", "ws", "mic", text="old", tokens=["old"], timestamps=[1])
+            with patch.object(pipeline, "_recognize_segment"), patch.object(pipeline, "_finalize"):
+                output = pipeline.process(final)
+            self.assertEqual(prior.text, "old")
+            self.assertEqual((output.text, output.tokens, output.timestamps, output.duration), ("", [], [], 15.0))
+
+            await receive(first, False)
+            self.assertTrue(cache.preview_prefix)
+            await receive(middle + tail + bytes(4), True)
+            while not q.empty():
+                part = q.get_nowait()
+                self.assertFalse(part.replace_preview)
+            self.assertTrue(part.is_final and part.offset > 0)
+            self.assertFalse(cache.preview_prefix)
+
+            with patch.object(ws_recv.Config, "max_websocket_task_seconds", 2.0, create=True):
+                await receive(first, False)
+                self.assertTrue(cache.preview_prefix)
+                await receive(bytes(4), False)
+                self.assertTrue(cache.rejected)
+                self.assertFalse(cache.preview_prefix)
+                await receive(b"", True)
+
+            with patch.object(ws_recv.Config, "model_type", "qwen_asr"):
+                cache = ws_recv.AudioCache()
+                await receive(first, False)
+                self.assertFalse(cache.preview_prefix)
+                await receive(middle, True)
+                self.assertFalse(cache.preview_prefix)
+
+            for limit in (0, 30, 64):
+                with patch.object(ws_recv.Config, "cohere_final_seconds", limit, create=True):
+                    cache = ws_recv.AudioCache()
+                    q = app.state.queue_in = queue.Queue()
+                    await receive(first, False)
+                    self.assertEqual(bool(cache.preview_prefix), limit > 0)
+                    q.get_nowait()
+                    if limit == 0:
+                        await receive(middle, True)
+                        final = q.get_nowait()
+                        self.assertFalse(final.replace_preview)
+                        self.assertEqual(final.data, first[-25600:] + middle)
+                    else:
+                        for _ in range(limit - 2):
+                            await receive(bytes(64000), False)
+                        await receive(b"", True)
+                        while not q.empty():
+                            final = q.get_nowait()
+                        self.assertTrue(final.is_final and final.replace_preview)
+                        self.assertEqual(len(final.data), limit * 64000)
+
+        with (patch.object(ws_recv.Config, "model_type", "cohere-transcribe-2.0"),
+              patch.object(ws_recv.Config, "gpu_boost_enabled", False), patch.object(ws_recv, "status_mic")):
+            asyncio.run(scenario())
+
     def test_websocket_metadata_geometry_and_stream_identity_are_strict(self) -> None:
         from core.constants import AudioFormat
         from core.server.connection import ws_recv
@@ -223,6 +327,11 @@ class ServerQueueLimitTest(unittest.TestCase):
         valid, decoded = ws_recv.validate_audio_message(message())
         self.assertEqual(valid.task_id, "task-1")
         self.assertEqual(decoded, b"\0" * 4)
+        with patch.object(ws_recv.Config, "model_type", "cohere-transcribe-2.0"):
+            valid, _ = ws_recv.validate_audio_message(message(language="zh-TW"))
+            self.assertEqual(valid.language, "zh")
+            with self.assertRaisesRegex(ws_recv.InvalidAudioMessage, "Cohere"):
+                ws_recv.validate_audio_message(message(language="yue"))
 
         invalid_cases = (
             (message(source="network"), "source"),

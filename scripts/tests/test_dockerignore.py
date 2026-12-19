@@ -23,6 +23,7 @@ class DockerignoreTest(unittest.TestCase):
 
         for pattern in (
             "models/",
+            ".capswriter-macos/",
             "client/cli/dist/",
             "client/web/node_modules/",
             "client/web/dist/",

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+from collections import deque
 from typing import TYPE_CHECKING, Optional
 
 from config_client import ClientConfig as Config
@@ -78,6 +79,7 @@ class ResultProcessor:
         self._run_task = None
         self._receive_task = None
         self._auto_enter_task = None
+        self._failed_tasks: deque[str] = deque(maxlen=32)
         self._loop = asyncio.get_running_loop()  # 保存事件循环引用
 
     @property
@@ -213,12 +215,16 @@ class ResultProcessor:
 
                     if not self._exit_event.is_set():
                         console.print(f'[bold red]已断开服务端连接[/bold red]\n')
+                    if getattr(Config, 'mic_live_preview', False):
+                        self.state.transcripts.clear_preview()
                     self._cleanup()
             except asyncio.CancelledError:
                 if not self._exit_event.is_set():
                     raise
         finally:
             self._cancel_auto_enter()
+            if getattr(Config, 'mic_live_preview', False):
+                self.state.transcripts.clear_preview()
             self._run_task = None
             self._stopped_event.set()
             
@@ -233,6 +239,24 @@ class ResultProcessor:
         if message is None:
             return
 
+        # A worker can fail before the microphone has sent the final chunk.
+        # Never treat a later fragment of that recording as a new dictation.
+        if message.task_id in self._failed_tasks:
+            return
+        if message.error_code:
+            self._failed_tasks.append(message.task_id)
+            self.state.transcripts.clear_preview(message.task_id)
+            self._cancel_auto_enter()
+            self.state.pop_output_target(message.task_id)
+            self.state.pop_audio_file(message.task_id)
+            reason = (
+                "錄音超過伺服器時長上限，請分段錄音。"
+                if message.error_code == "websocket_task_audio_limit_exceeded"
+                else "伺服器辨識失敗，請檢查服務狀態後重試。"
+            )
+            logger.warning(reason)
+            console.print(reason, style="red", markup=False)
+            return
 
         # 使用 text 字段（简单拼接结果，用于语音输入）
         text = message.text
@@ -249,8 +273,11 @@ class ResultProcessor:
 
         # 如果非最终结果，继续等待
         if not message.is_final:
+            if original_text.strip() and getattr(Config, 'mic_live_preview', False):
+                self.state.transcripts.update_preview(message.task_id, original_text)
             return
 
+        self.state.transcripts.clear_preview(message.task_id)
         self._cancel_auto_enter()
         capture_window = self.state.pop_output_target(message.task_id)
         entry_number = self.state.transcripts.begin(original_text)
@@ -264,9 +291,14 @@ class ResultProcessor:
 
         # 1. 音素检索，热词替换
         hotword_start = time.monotonic()
-        correction_result = self.hotword.get_phoneme_corrector().correct(text, k=10)
-        if Config.hot:
-            text = correction_result.text
+        matched_hotwords = []
+        potential_hotwords = []
+        if Config.hot or Config.llm_enabled:
+            correction_result = self.hotword.get_phoneme_corrector().correct(text, k=10)
+            potential_hotwords = correction_result.similars
+            if Config.hot:
+                text = correction_result.text
+                matched_hotwords = correction_result.matches
 
         # 2. 去掉末尾符号
         text = TextOutput.strip_punc(text)
@@ -291,10 +323,6 @@ class ResultProcessor:
         if original_text_stripped != text:
             console.print(f'    热词替换：{text}', style="cyan", markup=False)
             logger.debug(f"热词替换后: {text[:50]}{'...' if len(text) > 50 else ''}")
-
-        # 热词匹配情况
-        matched_hotwords = correction_result.matches
-        potential_hotwords = correction_result.similars
 
         # 1. 显示完全匹配/已替换的热词
         if matched_hotwords and Config.hot:

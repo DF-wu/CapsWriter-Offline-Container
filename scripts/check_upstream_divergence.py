@@ -54,6 +54,8 @@ ALLOWED_UPSTREAM_DIVERGENCE = frozenset(
         # Issue #29: guard selection and retain recording ownership through cleanup.
         "core/client/llm/llm_get_selection.py",
         "core/client/llm/llm_output_typing.py",
+        # v4 roles may share an endpoint while using different credentials.
+        "core/client/llm/llm_client_pool.py",
         "core/client/manager/file_runner.py",
         "core/client/manager/mic_runner.py",
         "core/client/manager/tray_manager.py",
@@ -97,6 +99,8 @@ ALLOWED_UPSTREAM_DIVERGENCE = frozenset(
         "core/server/engines/fun_asr_gguf/inference/__init__.py",
         "core/server/engines/force_aligner_gguf/inference/__init__.py",
         "core/server/schema.py",
+        # Preserve unmatched speech when one side of a file join lacks native timing.
+        "core/server/merger/token_merger.py",
         "core/server/state.py",
         # Upgrade-safe user/ settings: one overlay hook per config module and
         # user/ lookups where upstream hard-codes hotword and role paths.
@@ -104,6 +108,7 @@ ALLOWED_UPSTREAM_DIVERGENCE = frozenset(
         "config_server.py",
         "LLM/__init__.py",
         "core/client/hotword/manager.py",
+        "core/client/llm/llm_role_config.py",
         "core/client/llm/llm_role_loader.py",
         "core/client/llm/llm_watcher.py",
         "core/ui/hotword_menu_handler.py",

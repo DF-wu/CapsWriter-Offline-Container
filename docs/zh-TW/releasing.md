@@ -25,7 +25,7 @@
 | Job | Runner | Gate |
 |---|---|---|
 | `resolve` | Ubuntu 24.04 | Tag 符合 `fork-vX.Y.Z[-suffix]`，且 commit 在 `master` 上 |
-| `verify` | Ubuntu 24.04 | `scripts/verify_all.py --skip-web`（source、文件、上游差異、Server 與 scripts 測試）以及在隔離 hash-lock 環境執行的 HTTP API 功能性 contract |
+| `verify` | Ubuntu 24.04 | `scripts/verify_all.py`（原始碼、文件、上游差異、Server 與腳本測試、Web 工作臺測試及正式組建）以及在獨立環境安裝已鎖定雜湊的相依套件後執行的 HTTP API 契約測試 |
 | `desktop-tests` | Windows 2022 | 與 `portability.yml` 相同的桌面／打包 unit suites，加上免依賴 CLI 驗證 |
 | `windows-package` | Windows 2022 | 以 [`windows-package.yml`](../../.github/workflows/windows-package.yml) 建置 `full` 與 `client`：hash-lock 建置、搬移、目錄與 reparse point 檢查、Client 版排除檢查、每個 EXE 的 `--artifact-self-check`，以及 `start_client.exe --status` smoke |
 | `publish-draft` | Ubuntu 24.04 | 下載剛測過的 ZIP、加入 source ZIP、產生並重新驗證 `SHA256SUMS`、查詢 `sha-<commit>` image digest，建立或更新 draft |
@@ -37,14 +37,18 @@
 「refresh 執行中剛好被公開」的情況也排除，請開啟 **Settings → General → Releases →
 Immutable releases**：公開後 GitHub 會拒絕任何附件變更。
 
+## Intel Ventura 原始碼配置
+
+宣稱支援原生 Musci 伺服器的版本，須以確切的候選原始碼執行 [Intel Ventura 實機發行驗證](macos-intel-server.md#實機發行驗證)。請將清除敏感資料的建置與驗證結果納入發行證據。標準驗證工作會執行可攜合約測試，原始碼封存檔包含建置配方與相依套件鎖定清單。
+
 ## 步驟
 
 1. 合併 release PR，等 `master` 上的 `ci`、`portability` 與兩個 image workflow 通過。
 2. 在 merge commit 上打 tag 並推送：
 
    ```bash
-   git tag -a fork-v3.0.1 -m "fork-v3.0.1" <master-commit>
-   git push origin fork-v3.0.1
+   git tag -a fork-v4.0.0 -m "fork-v4.0.0" <master-commit>
+   git push origin fork-v4.0.0
    ```
 
 3. 等 `release` workflow 完成。要重建既有 tag 的 draft（例如 runner 偶發失敗），
@@ -58,8 +62,7 @@ Immutable releases**：公開後 GitHub 會拒絕任何附件變更。
    從保持完整的舊資料夾匯入；匯入前不要覆蓋舊資料夾。
 5. 公開 draft。
 
-`maintenance/v1` 上的 tag 不會執行此 workflow：v1 的 tag tree 沒有 `release.yml`，
-v1 維持只發 source 的路線。
+Fork V1 已列為 Legacy，停止安全更新與發版。
 
 ## 本機預演
 

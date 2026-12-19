@@ -52,6 +52,16 @@ class RoleLoader:
 
     def load_all_roles(self):
         """加载所有角色"""
+        from config_client import ClientConfig
+        if hasattr(ClientConfig, "roles"):
+            from fork_client.settings import load_overrides
+            values = load_overrides().get("roles", ClientConfig.roles)
+            roles = {}
+            for name, fields in sorted(values.items()):
+                role = RoleConfig(module_name=f"LLM.{name}", **fields)
+                roles[role.display_name or RoleConfig.DEFAULT_ROLE_NAME] = role
+            self.roles_registry = roles
+            return []
         self.roles_registry.clear()
         errors = []
 

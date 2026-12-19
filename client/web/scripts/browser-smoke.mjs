@@ -232,11 +232,15 @@ async function main() {
 
   runAgent(["close"], { allowFailure: true });
   runAgent(["open", webRoot]);
+  runAgent(["find", "role", "button", "click", "--name", "連線"]);
   runAgent(["find", "label", "API root", "fill", apiRoot]);
-  runAgent(["select", "select", "text"]);
   runAgent(["find", "role", "button", "click", "--name", "檢查服務"]);
   runAgent(["wait", "--text", "mock_asr"]);
+  runAgent(["find", "role", "button", "click", "--name", "關閉"]);
   runAgent(["wait", "--text", "100 MB / 2 slots"]);
+  runAgent(["find", "role", "button", "click", "--name", "測試", "--exact"]);
+  runAgent(["find", "text", "轉錄參數", "click", "--exact"]);
+  runAgent(["select", ".test-parameters select", "text"]);
   runAgent(["upload", "input[type=file]", audioPath]);
   runAgent(["wait", "--text", "browser-smoke.wav"]);
   runAgent(["find", "role", "button", "click", "--name", "轉錄"]);

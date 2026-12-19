@@ -249,7 +249,14 @@ verification residue was removed, not just that cleanup was attempted.
 
 ## CI
 
-[`ci.yml`](../.github/workflows/ci.yml) runs on push, pull request, and manual dispatch:
+[`ci.yml`](../.github/workflows/ci.yml) and [`portability.yml`](../.github/workflows/portability.yml)
+run for pull requests (including drafts), pushes to `master`, tag pushes and
+manual dispatches. To check a feature branch before review, open a draft PR or
+dispatch both workflows on that branch. Each workflow cancels superseded runs
+on the same PR. Push and manual runs use distinct concurrency groups.
+
+The Linux verification job requires the Docker Compose CLI before running the
+root suite, which discovers the Compose render tests.
 
 ```text
 checkout -> fetch HaujetZhao upstream base -> setup Python 3.12 -> setup Node 24
@@ -275,11 +282,13 @@ support from the dependency-light root job.
 gates. `core-cli` runs the dependency-light desktop/package/CLI contracts on
 Ubuntu 24.04 and Windows 2022 with Python 3.10 and 3.12. `windows-package` calls
 the reusable [`windows-package.yml`](../.github/workflows/windows-package.yml)
-once per variant (`full`, `client`) on Windows 2022 with Python 3.12. Each call
+once per variant (`full`, `client`) on Windows 2022 with Python 3.12. Both lock
+files contribute to the pip download cache key. Each call
 installs `requirements/windows-build.lock` with hashes and the wheel-only policy
 (apart from the documented `srt` exception), builds the selected executables,
 copies the distribution outside the checkout, ZIP-round-trips it, rejects
-reparse points and nonempty mutable directories, rejects server paths in the
+reparse points and nonempty mutable directories, checks the extracted full
+package's Web files against the Vite build by SHA-256, rejects server paths in the
 client-only package, runs bounded `--artifact-self-check` through every
 extracted EXE plus a `start_client.exe --status` smoke, re-extracts the ZIP over
 an install with a populated `user/` folder and requires it to stay unchanged and
@@ -290,11 +299,15 @@ relocation, layout, and importability; it does not start a normal server/client,
 load models, or exercise tray, hooks, audio, FFmpeg, known-audio recognition,
 DirectML, or GPU execution.
 
-The publish workflows keep their own release gates before pushing GHCR images. [`publish-server-image.yml`](../.github/workflows/publish-server-image.yml) first runs `CAPSWRITER_UPSTREAM_BASE=upstream/master python scripts/verify_all.py --skip-web`, then builds and pushes the immutable `linux/amd64` server candidate. Before promotion, it pulls that exact digest and verifies `pip check`, runtime imports, non-root execution, and entrypoint syntax. [`publish-web-image.yml`](../.github/workflows/publish-web-image.yml) first runs `CAPSWRITER_UPSTREAM_BASE=upstream/master python scripts/verify_all.py --docker-build-web`, including the production Nginx image smoke, then builds and pushes the static Web Console image. Each workflow uses a fixed, non-cancelling per-ref concurrency group, pushes only the full `sha-<commit>` tag from the long build job, and moves `latest` in a separate 10-minute promotion job only after re-reading the current `master` tip. Promotion uses the exact build digest and verifies the resulting registry digest; a historical rerun can therefore publish at most its immutable SHA tag. Only the immutable-publish and promotion jobs receive `packages: write`, all third-party workflow actions are pinned to full commit SHAs, and `docker/build-push-action` publishes provenance and SBOM attestations with each image.
+The publish workflows keep their own release gates before pushing GHCR images. [`publish-server-image.yml`](../.github/workflows/publish-server-image.yml) first runs `CAPSWRITER_UPSTREAM_BASE=upstream/master python scripts/verify_all.py`, then builds and pushes the immutable `linux/amd64` server candidate. Before promotion, it pulls that exact digest and verifies the bundled console HTML, favicon, JS and CSS, `pip check`, runtime imports, non-root execution, and entrypoint syntax. [`publish-web-image.yml`](../.github/workflows/publish-web-image.yml) first runs `CAPSWRITER_UPSTREAM_BASE=upstream/master python scripts/verify_all.py --docker-build-web`, including the production Nginx image smoke, then builds and pushes the static Web Console image. Each workflow uses a fixed, non-cancelling per-ref concurrency group, pushes only the full `sha-<commit>` tag from the long build job, and moves `latest` in a separate 10-minute promotion job only after re-reading the current `master` tip. Promotion uses the exact build digest and verifies the resulting registry digest. A historical rerun can therefore publish at most its immutable SHA tag. Only the immutable-publish and promotion jobs receive `packages: write`, all third-party workflow actions are pinned to full commit SHAs, and `docker/build-push-action` publishes provenance and SBOM attestations with each image.
 
 Both verification and publication jobs also require `refs/heads/master`, so a
 manual dispatch from a feature branch cannot overwrite the production
 `latest` tag.
+
+## Intel Ventura source verification
+
+The portable suite exercises host eligibility, Radeon selection, the model manifest and startup guards. Its POSIX tests check abrupt owner loss and verifier interruption. On a qualifying Intel Mac, verify both Musci checkpoints through the V4 loopback server. The Radeon check also requires timed device work and single-device scheduler splits. [English hardware gate](en/macos-intel-server.md#hardware-release-gate) · [繁體中文實機發行驗證](zh-TW/macos-intel-server.md#實機發行驗證)
 
 ## Evidence expected before release
 

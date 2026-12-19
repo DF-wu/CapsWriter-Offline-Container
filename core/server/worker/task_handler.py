@@ -256,7 +256,10 @@ class TaskHandler:
                 self._load_models()
                 if self._discard_inactive_task(task):
                     return
-            result = self.pipeline.process(task)
+            if getattr(task, "native", None) is None:
+                result = self.pipeline.process(task)
+            else:
+                result = self.pipeline.process_native(task, lambda: self._native_cancelled(task))
         except Exception:
             logger.error(
                 f"任务 {task.task_id[:8]} 推理管线执行失败",
@@ -304,6 +307,14 @@ class TaskHandler:
         with self.active_inference.get_lock():
             self.active_inference[0] = time.monotonic()
             self.active_inference[1] = float(deadline or 0.0)
+
+    def _native_cancelled(self, task) -> bool:
+        if self.task_deadline_expired(task):
+            return True
+        try:
+            return task.socket_id not in self.sockets_id
+        except (BrokenPipeError, EOFError, OSError, ValueError):
+            return True
 
     def _clear_inference_active(self) -> None:
         if self.active_inference is None:

@@ -37,8 +37,8 @@ def enable_block(source, name):
 
 @unittest.skipUnless(compose_command(), "Docker Compose CLI is required; no daemon needed")
 class ComposeRenderTest(unittest.TestCase):
-    def render(self, env=None, block=None, profile=None):
-        source = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
+    def render(self, env=None, block=None, profile=None, filename="docker-compose.yml"):
+        source = (ROOT / filename).read_text(encoding="utf-8")
         for name in block or []:
             source = enable_block(source, name)
         clean = {k: v for k, v in os.environ.items()
@@ -88,10 +88,66 @@ class ComposeRenderTest(unittest.TestCase):
         self.assertEqual(web["ports"][0]["host_ip"], "127.0.0.1")
         self.assertEqual(model["services"]["capswriter-server"]["environment"]["CAPSWRITER_HTTP_API_ENABLE"], "false")
 
+    def test_split_deployment_mounts_models_only_on_private_inferencer(self):
+        model = self.render({"CAPSWRITER_INFERENCE_KEY": "compose-test-only"}, filename="compose.inference.yml")
+        self.assertEqual(set(model["services"]), {"capswriter-server", "capswriter-inferencer"})
+        server = model["services"]["capswriter-server"]
+        inferencer = model["services"]["capswriter-inferencer"]
+        self.assertEqual(server["environment"]["CAPSWRITER_INFERENCE_URL"], "http://capswriter-inferencer:6018")
+        self.assertNotIn("ports", inferencer)
+        self.assertNotIn("/app/models", {mount["target"] for mount in server["volumes"]})
+        self.assertIn("/app/models", {mount["target"] for mount in inferencer["volumes"]})
+
     def test_idle_unload_timeout_reaches_server(self):
         key = "CAPSWRITER_MODEL_IDLE_UNLOAD_SECONDS"
         server = self.render({key: "300"})["services"]["capswriter-server"]
         self.assertEqual(server["environment"][key], "300")
+
+    def test_transcribe_2_quantization_and_final_pass_reach_their_owners(self):
+        quant, final = "CAPSWRITER_COHERE_QUANTIZATION", "CAPSWRITER_COHERE_FINAL_SECONDS"
+        defaults = self.render()["services"]["capswriter-server"]["environment"]
+        self.assertEqual((defaults[quant], defaults[final]), ("q6_k", "15"))
+        env = {"CAPSWRITER_MODEL_TYPE": "cohere-transcribe-2.0", quant: "q8_0", final: "0"}
+        single = self.render(env)["services"]["capswriter-server"]["environment"]
+        self.assertEqual((single[quant], single[final]), ("q8_0", "0"))
+        services = self.render({**env, "CAPSWRITER_INFERENCE_KEY": "compose-test-only"},
+                               filename="compose.inference.yml")["services"]
+        self.assertEqual(services["capswriter-server"]["environment"][final], "0")
+        self.assertEqual(services["capswriter-inferencer"]["environment"][quant], "q8_0")
+        self.assertNotIn(quant, services["capswriter-server"]["environment"])
+
+    def test_cohere_cuda_requests_gpu_only_where_inference_runs(self):
+        env = {"CAPSWRITER_MODEL_TYPE": "cohere-transcribe-2.0",
+               "CAPSWRITER_COHERE_QUANTIZATION": "q6_k",
+               "CAPSWRITER_COHERE_BACKEND": "cuda",
+               "CAPSWRITER_COHERE_FINAL_SECONDS": "30"}
+        services = self.render(env)["services"]
+        self.assertEqual(set(services), {"capswriter-server"})
+        server = services["capswriter-server"]
+        for key, value in env.items():
+            self.assertEqual(server["environment"][key], value)
+        split = self.render({**env, "CAPSWRITER_INFERENCE_KEY": "compose-test-only",
+                             "CAPSWRITER_GPU_DEVICE_COUNT": "1"},
+                            filename="compose.inference.yml")["services"]
+        self.assertNotIn("deploy", split["capswriter-server"])
+        self.assertEqual(split["capswriter-server"]["environment"]["CAPSWRITER_COHERE_FINAL_SECONDS"], "30")
+        for service, count in ((server, -1), (split["capswriter-inferencer"], 1)):
+            self.assertEqual(service["deploy"]["resources"]["reservations"]["devices"],
+                             [{"driver": "nvidia", "count": count, "capabilities": ["gpu"]}])
+            self.assertEqual(service["environment"]["CAPSWRITER_INFERENCE_HARDWARE"], "auto")
+            self.assertNotEqual(service.get("scale"), 0)
+            self.assertNotEqual(service["deploy"].get("replicas"), 0)
+            self.assertNotIn("cap_add", service)
+            self.assertNotIn("user", service)
+
+    def test_cohere_device_selection_keeps_cpu_hosts_working(self):
+        for model, backend in (("cohere-transcribe-2.0", "cpu"), ("qwen_asr", "cuda"),
+                               ("fun_asr_nano", "cuda")):
+            with self.subTest(model=model, backend=backend):
+                server = self.render({"CAPSWRITER_MODEL_TYPE": model,
+                                      "CAPSWRITER_COHERE_BACKEND": backend})["services"]["capswriter-server"]
+                self.assertNotIn("deploy", server)
+                self.assertNotIn("devices", server)
 
     def test_model_bind_and_p4_env_are_selected_in_same_file(self):
         server = self.render({"CAPSWRITER_MODEL_TYPE": "fun_asr_nano",

@@ -22,8 +22,9 @@ from fork_server.http_api.runtime_config import (
     parse_http_api_env,
     parse_int_range,
 )
-from fork_server.model_policy import require_supported_model
+from fork_server.model_policy import COHERE_STANDARD, require_supported_model
 from fork_server.runtime_limits import (
+    parse_cohere_final_seconds,
     parse_max_websocket_connections,
     parse_max_websocket_task_seconds,
     parse_model_idle_unload_seconds,
@@ -217,6 +218,8 @@ def _apply() -> None:
     # ---- ServerConfig ----
     if model_type := _env_str("CAPSWRITER_MODEL_TYPE"):
         ServerConfig.model_type = require_supported_model(model_type, "CAPSWRITER_MODEL_TYPE")
+    if ServerConfig.model_type == COHERE_STANDARD:
+        ServerConfig.cohere_final_seconds = parse_cohere_final_seconds(_environment())
     if (v := _env_str("CAPSWRITER_SERVER_ADDR")):
         _set(ServerConfig, "addr", v)
     if _env_str("CAPSWRITER_SERVER_PORT") is not None:

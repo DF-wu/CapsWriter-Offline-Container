@@ -2,6 +2,7 @@ import type {
   ApiSettings,
   HealthResponse,
   ModelListResponse,
+  OperationsOverview,
   ReadinessResponse,
   ResponseFormat,
   ServerSettingsResponse,
@@ -414,6 +415,20 @@ export async function fetchModels(settings: ApiSettings, signal?: AbortSignal): 
     (response) =>
       readJsonResponse<ModelListResponse>(response, "/v1/models", settings.apiKey),
   );
+}
+
+export async function fetchOperations(settings: ApiSettings, signal: AbortSignal): Promise<OperationsOverview> {
+  const path = "/v1/admin/overview";
+  return checkedFetch(`${normalizeApiRoot(settings.baseUrl)}${path}`, {
+    headers: requestHeaders(settings), signal, cache: "no-store",
+  }, DIAGNOSTIC_TIMEOUT_MS, settings.apiKey, async (response) => {
+    const data = await readJsonResponse<OperationsOverview>(response, path, settings.apiKey);
+    if (!data?.readiness?.checks || !data.admission || !data.totals ||
+        !Array.isArray(data.metrics) || !Array.isArray(data.events)) {
+      throw new Error("Server 營運資料格式不正確");
+    }
+    return data;
+  });
 }
 
 export async function parseTranscriptionResponse(

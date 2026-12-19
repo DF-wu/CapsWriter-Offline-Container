@@ -1,0 +1,92 @@
+# Optional two-service deployment. See docs/inference-service.md.
+x-server-image: &server-image
+  image: ${CAPSWRITER_SPLIT_IMAGE:-capswriter-split:local}
+  build:
+    context: .
+    dockerfile: docker/server/Dockerfile
+  restart: unless-stopped
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  healthcheck:
+    test: [CMD, python, -m, docker.server.healthcheck]
+    interval: 30s
+    timeout: 5s
+    start_period: 20m
+    retries: 5
+
+services:
+  capswriter-server:
+    <<: *server-image
+    environment:
+      CAPSWRITER_INFERENCE_URL: ${CAPSWRITER_INFERENCE_URL:-http://capswriter-inferencer:6018}
+      CAPSWRITER_MODEL_TYPE: ${CAPSWRITER_MODEL_TYPE:-qwen_asr}
+      CAPSWRITER_INFERENCE_KEY: ${CAPSWRITER_INFERENCE_KEY:?Set CAPSWRITER_INFERENCE_KEY in .env}
+      CAPSWRITER_INFERENCE_TIMEOUT: ${CAPSWRITER_INFERENCE_TIMEOUT:-310}
+      # 標準版預覽定稿的整句重辨上限（秒，0–64）。超過上限或設 0 時拼接分段。
+      CAPSWRITER_COHERE_FINAL_SECONDS: ${CAPSWRITER_COHERE_FINAL_SECONDS:-15}
+      CAPSWRITER_HTTP_API_ENABLE: ${CAPSWRITER_HTTP_API_ENABLE:-false}
+      CAPSWRITER_HTTP_API_BIND: 0.0.0.0
+      CAPSWRITER_HTTP_API_KEY: ${CAPSWRITER_HTTP_API_KEY:-}
+      CAPSWRITER_HTTP_API_CORS_ORIGINS: ${CAPSWRITER_HTTP_API_CORS_ORIGINS:-}
+    ports:
+      - "${CAPSWRITER_SERVER_PUBLISH_HOST:-127.0.0.1}:${CAPSWRITER_SERVER_PORT:-6016}:6016"
+      - "${CAPSWRITER_HTTP_API_PUBLISH_HOST:-127.0.0.1}:${CAPSWRITER_HTTP_API_PORT:-6017}:6017"
+    volumes:
+      - capswriter-logs:/app/logs
+
+  # Docker 在容器啟動前就要決定 GPU 掛載。下面是 extends 範本，不會啟動容器。
+  # 依模型與後端一起選，避免切回 Qwen / Fun-ASR 時殘留的 cuda 設定要求 GPU。
+  device-qwen_asr-cpu: &no-gpu
+    image: ${CAPSWRITER_SPLIT_IMAGE:-capswriter-split:local}
+    profiles: [device-templates]
+    scale: 0
+  device-qwen_asr-cuda: *no-gpu
+  device-fun_asr_nano-cpu: *no-gpu
+  device-fun_asr_nano-cuda: *no-gpu
+  device-cohere-transcribe-2.0-cpu: *no-gpu
+  device-cohere-transcribe-2.0-nano-cpu: *no-gpu
+  device-cohere-transcribe-2.0-cuda: &cohere-gpu
+    <<: *no-gpu
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: ${CAPSWRITER_GPU_DEVICE_COUNT:-all}
+              capabilities: [gpu]
+  device-cohere-transcribe-2.0-nano-cuda: *cohere-gpu
+
+  capswriter-inferencer:
+    extends:
+      service: device-${CAPSWRITER_MODEL_TYPE:-qwen_asr}-${CAPSWRITER_COHERE_BACKEND:-cpu}
+    # 範本在 --profile "*" 下仍為零副本。實際服務只繼承裝置，還原正常啟動。
+    profiles: !reset []
+    scale: !reset null
+    <<: *server-image
+    environment:
+      CAPSWRITER_INFERENCE_SERVICE: "1"
+      CAPSWRITER_INFERENCE_OPERATION_TIMEOUT: ${CAPSWRITER_INFERENCE_OPERATION_TIMEOUT:-300}
+      CAPSWRITER_INFERENCE_BIND: 0.0.0.0
+      CAPSWRITER_INFERENCE_KEY: ${CAPSWRITER_INFERENCE_KEY:?Set CAPSWRITER_INFERENCE_KEY in .env}
+      CAPSWRITER_MODEL_TYPE: ${CAPSWRITER_MODEL_TYPE:-qwen_asr}
+      CAPSWRITER_INFERENCE_HARDWARE: ${CAPSWRITER_INFERENCE_HARDWARE:-auto}
+      # Cohere 專用，請用小寫 cpu 或 cuda。cuda 需要 NVIDIA Container Toolkit。
+      # 標準版預設 q6_k，切換量化會先清除舊受管權重再下載。
+      CAPSWRITER_COHERE_BACKEND: ${CAPSWRITER_COHERE_BACKEND:-cpu}
+      CAPSWRITER_COHERE_QUANTIZATION: ${CAPSWRITER_COHERE_QUANTIZATION:-q6_k}
+      CAPSWRITER_COHERE_TRANSCRIPT_MODE: ${CAPSWRITER_COHERE_TRANSCRIPT_MODE:-verbatim}
+      CAPSWRITER_QWEN_GGUF_SOURCE: ${CAPSWRITER_QWEN_GGUF_SOURCE:-}
+      CAPSWRITER_QWEN_GGUF_SHA256: ${CAPSWRITER_QWEN_GGUF_SHA256:-}
+      CAPSWRITER_QWEN_GGUF_BACKEND: ${CAPSWRITER_QWEN_GGUF_BACKEND:-cpu}
+      CAPSWRITER_NUM_THREADS: ${CAPSWRITER_NUM_THREADS:-4}
+    volumes:
+      - capswriter-models:/app/models
+      - capswriter-imports:/app/model-imports
+      - capswriter-inference-logs:/app/logs
+      - ./hot-server.txt:/app/hot-server.txt:ro
+
+volumes:
+  capswriter-models:
+  capswriter-imports:
+  capswriter-logs:
+  capswriter-inference-logs:

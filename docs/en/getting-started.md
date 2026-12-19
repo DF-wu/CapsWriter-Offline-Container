@@ -11,7 +11,7 @@ The CapsWriter server runs speech recognition. A client records audio, sends a f
 | Run recognition on a Linux host or NAS | [Docker deployment](#path-c-linux-container-server) |
 | Transcribe with a browser or terminal using an existing server | [Connect a client](#connect-a-client) |
 
-Use the Windows x64 packages, checksums and Linux image digests for [fork-v3.0.1](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v3.0.1). If you already run V2, start with the [migration guide](migration-v2-to-v3.md).
+Use the Windows x64 packages, checksums and Linux image digests for [fork-v4.0.0](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v4.0.0). If you already run V2, start with the [migration guide](migration-v2-to-v3.md).
 
 ## Path A: Windows desktop
 
@@ -42,7 +42,7 @@ In the second terminal run `python start_client.py`. If you already have a serve
 Use a Linux `amd64` host with Git, Docker Engine, the Compose plugin, and storage for the model. Clone the release tag into a new directory and pin the server and Web images to its commit.
 
 ```bash
-git clone --branch fork-v3.0.1 --depth 1 https://github.com/DF-wu/CapsWriter-Offline-Container.git
+git clone --branch fork-v4.0.0 --depth 1 https://github.com/DF-wu/CapsWriter-Offline-Container.git
 cd CapsWriter-Offline-Container
 test -e .env || cp .env.example .env
 release_commit=$(git rev-parse HEAD)
@@ -56,6 +56,7 @@ test -e hot-server.txt || cp hot-server.example.txt hot-server.txt
 |---|---|
 | Official Qwen3-ASR | Use the published server image selected above. Default Compose runs on a CPU host. For an accelerated setup, follow the [device guide](deployment.md). |
 | Musci Q8_0 on NVIDIA | Use the same pinned server image. Enable NVIDIA device access and select the Q8_0 source and `cuda` backend. [Musci CUDA setup](qwen-gguf-override.md#run-musci-on-nvidia) |
+| Cohere Transcribe 2 | Use the v4 Linux amd64 image. Standard defaults to Q6_K. [Four settings for CUDA](cohere-transcribe-2.md) |
 
 For a browser or CLI client, configure HTTP in the next section before starting the service:
 
@@ -67,6 +68,12 @@ docker compose logs --tail=50 capswriter-server
 
 The first start downloads the selected model. Once `docker compose ps` reports `healthy`, you can send audio. Restarts reuse verified weights. Changing models replaces the weights in the volume and requires a download for the new selection. [Switch models or start offline](deployment.md#model-persistence-and-bootstrap-locking) · [GPU and network deployment](../compose.md)
 
+## Path D · Intel Mac server
+
+From a V4 source checkout, the native launcher serves Musci on local WebSocket on a qualifying Intel Ventura host. Use the Mac guide to build the CPU or Radeon runtime, fetch verified weights, and run the supplied known-audio check. [Native Intel Mac server](macos-intel-server.md)
+
+Connect a desktop WebSocket client to `ws://127.0.0.1:6016`. Path D ends here. Skip the HTTP `6017` and Compose setup below, which applies to Path C.
+
 ## Connect a client
 
 Desktop clients use WebSocket on `6016`. The Web Console, CLI, TUI, and SDK use HTTP on `6017`. If someone else operates the server, use the API address and key they supply. For your own deployment, edit these values in the server's `.env`, replacing the example key with a random key of your own. This example allows a browser and CLI running on the Docker host:
@@ -74,22 +81,13 @@ Desktop clients use WebSocket on `6016`. The Web Console, CLI, TUI, and SDK use 
 ```dotenv
 CAPSWRITER_HTTP_API_ENABLE=true
 CAPSWRITER_HTTP_API_KEY=replace-with-a-long-random-token
-CAPSWRITER_HTTP_API_CORS_ORIGINS=http://127.0.0.1:8080
-CAPSWRITER_WEB_API_BASE=http://127.0.0.1:6017
 ```
 
 Apply the settings with `docker compose up -d capswriter-server`. After startup, `curl -fsS http://127.0.0.1:6017/ready` should succeed. This means the service can accept work. With idle unloading enabled, the next audio request reloads the model.
 
 ### Use a browser
 
-Use the Web image selected in the server setup. From the project root, run the following commands.
-
-```bash
-docker compose --profile web pull capswriter-web
-docker compose --profile web up -d capswriter-web
-```
-
-Open `http://127.0.0.1:8080`, enter the API key, select a short audio file, and start transcription. Edit the resulting text and select **TXT** to download your draft. Select **原始檔** (Original) for the original JSON response or the original SRT/VTT subtitles with timing. [Web controls and browser recording](web-console.md)
+Open `http://127.0.0.1:6017/`, enter the API key, select a short audio file, and start transcription. Edit the resulting text and select **TXT** to download your draft. Select **原始檔** (Original) for the original JSON response or the original SRT/VTT subtitles with timing. [Web controls and browser recording](web-console.md)
 
 ## First successful transcription
 

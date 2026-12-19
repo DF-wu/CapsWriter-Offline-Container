@@ -26,7 +26,7 @@ no Linux tarball (the image is the Linux deliverable).
 | Job | Runner | Gate |
 |---|---|---|
 | `resolve` | Ubuntu 24.04 | Tag matches `fork-vX.Y.Z[-suffix]` and its commit is on `master` |
-| `verify` | Ubuntu 24.04 | `scripts/verify_all.py --skip-web` (source, docs, upstream divergence, server and script suites) and the functional HTTP API contract in an isolated hash-locked environment |
+| `verify` | Ubuntu 24.04 | `scripts/verify_all.py` (source, docs, upstream divergence, server and script suites, Web console tests and production build) and the functional HTTP API contract in an isolated hash-locked environment |
 | `desktop-tests` | Windows 2022 | The same desktop/packaging unit suites as `portability.yml`, plus the dependency-free CLI verifier |
 | `windows-package` | Windows 2022 | [`windows-package.yml`](../../.github/workflows/windows-package.yml) for `full` and `client`: hash-locked build, relocation, layout and reparse-point checks, client-only exclusions, `--artifact-self-check` of every EXE, and a `start_client.exe --status` smoke |
 | `publish-draft` | Ubuntu 24.04 | Downloads the exact tested ZIPs, adds the source ZIP, writes and re-verifies `SHA256SUMS`, looks up the `sha-<commit>` image digests and creates or refreshes the draft |
@@ -40,6 +40,10 @@ every write. To also rule out publishing during a running refresh, enable
 **Settings → General → Releases → Immutable releases**: GitHub then rejects any
 asset change after publication.
 
+## Intel Ventura source profile
+
+For a release that advertises the native Musci server, run the [Intel Ventura hardware gate](macos-intel-server.md#hardware-release-gate) from the exact candidate source. Add the sanitized build and smoke results to the release validation evidence. The portable tests run in the standard verification jobs. The source archive carries the recipe and dependency lock.
+
 ## Steps
 
 1. Merge the release PR and wait for `ci`, `portability` and both image
@@ -47,8 +51,8 @@ asset change after publication.
 2. Tag the merge commit and push the tag:
 
    ```bash
-   git tag -a fork-v3.0.1 -m "fork-v3.0.1" <master-commit>
-   git push origin fork-v3.0.1
+   git tag -a fork-v4.0.0 -m "fork-v4.0.0" <master-commit>
+   git push origin fork-v4.0.0
    ```
 
 3. Wait for the `release` workflow. To rebuild an existing tag's draft (for
@@ -64,8 +68,7 @@ asset change after publication.
    from there using the intact old folder. Never overwrite the old folder before import.
 5. Publish the draft.
 
-Tags on `maintenance/v1` do not run this workflow: the tagged v1 tree has no
-`release.yml`, and v1 stays a source-only line.
+Fork V1 is Legacy and receives no further security updates or releases.
 
 ## Local dry run
 

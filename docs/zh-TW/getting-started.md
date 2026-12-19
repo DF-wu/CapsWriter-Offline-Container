@@ -11,7 +11,7 @@ CapsWriter 的 Server 負責辨識，Client 負責錄音、送出音檔或顯示
 | 在 Linux 或 NAS 架設辨識服務 | [Docker 部署](#路徑-c-linux-container-server) |
 | 已有 Server，想用瀏覽器或終端機轉錄 | [連接 client](#連接-client) |
 
-Windows x64 套件、SHA-256 校驗碼與 Linux 映像 digest 均可在 [fork-v3.0.1 發行頁](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v3.0.1)取得。已有 V2 的使用者請先閱讀[升級指南](migration-v2-to-v3.md)。
+Windows x64 套件、SHA-256 校驗碼與 Linux 映像 digest 均可在 [fork-v4.0.0 發行頁](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v4.0.0)取得。已有 V2 的使用者請先閱讀[升級指南](migration-v2-to-v3.md)。
 
 ## 路徑 A：Windows desktop
 
@@ -42,7 +42,7 @@ CAPSWRITER_SERVER_ADDR=127.0.0.1 python start_server_universal.py
 準備 Linux `amd64`、Git、Docker Engine 與 Compose，以及模型儲存空間。在新目錄取得正式版標籤，並將伺服器與 Web 映像固定在該版本。
 
 ```bash
-git clone --branch fork-v3.0.1 --depth 1 https://github.com/DF-wu/CapsWriter-Offline-Container.git
+git clone --branch fork-v4.0.0 --depth 1 https://github.com/DF-wu/CapsWriter-Offline-Container.git
 cd CapsWriter-Offline-Container
 test -e .env || cp .env.example .env
 release_commit=$(git rev-parse HEAD)
@@ -56,6 +56,7 @@ test -e hot-server.txt || cp hot-server.example.txt hot-server.txt
 |---|---|
 | 官方 Qwen3-ASR | 使用上方指定的正式伺服器映像即可。預設 Compose 可在 CPU 上執行。GPU 加速請依[裝置部署指南](deployment.md)設定。 |
 | Musci Q8_0，使用 NVIDIA GPU | 使用上方固定版本的伺服器映像即可。啟用 NVIDIA 裝置，選用 Q8_0 權重及 `cuda` 後端。[Musci CUDA 完整設定](qwen-gguf-override.md#在-nvidia-執行-musci) |
+| Cohere Transcribe 2 | 使用 v4 的 Linux amd64 映像，標準版預設 Q6_K。[四行設定與 CUDA 部署](cohere-transcribe-2.md) |
 
 若要使用瀏覽器或 CLI，先完成下一節的 HTTP 設定，再啟動服務：
 
@@ -67,6 +68,12 @@ docker compose logs --tail=50 capswriter-server
 
 首次啟動會下載選定的模型。等 `docker compose ps` 顯示 `healthy` 後，即可送出第一筆音訊。下次啟動會直接沿用已驗證的權重。若改用其他模型，伺服器會先移除原本的一套，再下載這次選定的權重。[切換模型與離線啟動](deployment.md#model-persistence-與-bootstrap-lock) · [GPU 與網路部署](../compose.md)
 
+## 路徑 D · Intel Mac 伺服器
+
+符合條件的 Intel Ventura 主機可從 V4 原始碼啟動 Musci，提供本機 WebSocket 服務。請依 Mac 指南建置 CPU 或 Radeon 版本、下載經驗證的權重，並使用隨附的音訊驗證辨識結果。[Intel Mac 原生伺服器](macos-intel-server.md)
+
+請將桌面用戶端連至 `ws://127.0.0.1:6016`。路徑 D 到此完成，請略過下方僅適用於路徑 C 的 HTTP `6017` 與 Compose 設定。
+
 ## 連接 client
 
 桌面 Client 使用 WebSocket `6016`。Web、CLI、TUI 與 SDK 使用 HTTP `6017`。若 Server 已由其他人部署，直接使用其提供的 API 位址和金鑰。自行部署時，在 Server 的 `.env` 編輯下列值，將範例金鑰換成自己產生的隨機字串。此例供同一台主機上的瀏覽器與 CLI 使用：
@@ -74,22 +81,13 @@ docker compose logs --tail=50 capswriter-server
 ```dotenv
 CAPSWRITER_HTTP_API_ENABLE=true
 CAPSWRITER_HTTP_API_KEY=replace-with-a-long-random-token
-CAPSWRITER_HTTP_API_CORS_ORIGINS=http://127.0.0.1:8080
-CAPSWRITER_WEB_API_BASE=http://127.0.0.1:6017
 ```
 
 執行 `docker compose up -d capswriter-server` 套用設定。啟動完成後，`curl -fsS http://127.0.0.1:6017/ready` 應回應成功。這表示服務能接受工作；啟用閒置卸載時，下一筆音訊會自動載入模型。
 
 ### 使用瀏覽器
 
-使用部署伺服器時已指定的 Web 映像，在專案根目錄執行以下指令。
-
-```bash
-docker compose --profile web pull capswriter-web
-docker compose --profile web up -d capswriter-web
-```
-
-開啟 `http://127.0.0.1:8080`，輸入 API 金鑰，選擇一段短音檔並執行轉錄。看到逐字稿後可直接校稿，按 **TXT** 下載編輯後文字。原始 JSON 或保留時間碼的 SRT、VTT 可從 **原始檔** 下載。[Web 操作與瀏覽器錄音](web-console.md)
+開啟 `http://127.0.0.1:6017/`，輸入 API 金鑰，選擇一段短音檔並執行轉錄。看到逐字稿後可直接校稿，按 **TXT** 下載編輯後文字。原始 JSON 或保留時間碼的 SRT、VTT 可從 **原始檔** 下載。[Web 操作與瀏覽器錄音](web-console.md)
 
 ## 第一次成功轉錄
 

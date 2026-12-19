@@ -44,6 +44,11 @@ vi.mock("./lib/speech", () => speechMock);
 
 import App from "./App";
 
+function renderTestPage() {
+  window.history.replaceState(null, "", "#test");
+  return render(<App />);
+}
+
 function deferred<T>() {
   let resolve!: (value: T) => void;
   let reject!: (reason?: unknown) => void;
@@ -80,7 +85,7 @@ describe("App voice loading lifecycle", () => {
     const pendingVoices = deferred<SpeechSynthesisVoice[]>();
     speechMock.loadVoices.mockReturnValueOnce(pendingVoices.promise);
 
-    const { unmount } = render(<App />);
+    const { unmount } = renderTestPage();
     expect(speechMock.loadVoices).toHaveBeenCalledOnce();
 
     stateProbe.unmounted = true;
@@ -107,7 +112,7 @@ describe("App voice loading lifecycle", () => {
       } as SpeechSynthesisVoice,
     ]);
 
-    const { unmount } = render(<App />);
+    const { unmount } = renderTestPage();
     await screen.findByRole("option", { name: "Voice 1 (en-US)" });
     fireEvent.change(screen.getByLabelText("文字"), { target: { value: "hello" } });
     fireEvent.click(screen.getByRole("button", { name: "播放" }));
@@ -142,7 +147,7 @@ describe("App voice loading lifecycle", () => {
     vi.stubGlobal("MediaRecorder", MockRecorder);
     speechMock.loadVoices.mockResolvedValueOnce([]);
 
-    const { unmount } = render(<App />);
+    const { unmount } = renderTestPage();
     fireEvent.click(screen.getByRole("button", { name: "錄音" }));
 
     stateProbe.unmounted = true;
@@ -164,7 +169,7 @@ describe("App voice loading lifecycle", () => {
     });
     speechMock.loadVoices.mockResolvedValueOnce([]);
 
-    const { unmount } = render(<App />);
+    const { unmount } = renderTestPage();
     fireEvent.click(screen.getByRole("button", { name: "錄音" }));
 
     stateProbe.unmounted = true;
@@ -184,7 +189,7 @@ describe("App voice loading lifecycle", () => {
     vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
     speechMock.loadVoices.mockResolvedValueOnce([]);
 
-    const { container, unmount } = render(<App />);
+    const { container, unmount } = renderTestPage();
     const input = container.querySelector(".file-input");
     expect(input).toBeInstanceOf(HTMLInputElement);
     fireEvent.change(input as HTMLInputElement, {
@@ -224,7 +229,8 @@ describe("App voice loading lifecycle", () => {
     );
     speechMock.loadVoices.mockResolvedValueOnce([]);
 
-    const { unmount } = render(<App />);
+    const { unmount } = renderTestPage();
+    fireEvent.click(screen.getByRole("button", { name: "連線" }));
     fireEvent.click(screen.getByRole("button", { name: "檢查服務" }));
     expect(screen.getAllByText("檢查服務").length).toBeGreaterThan(0);
 
@@ -274,7 +280,7 @@ describe("App voice loading lifecycle", () => {
     });
     speechMock.loadVoices.mockResolvedValueOnce([]);
 
-    const { container, unmount } = render(<App />);
+    const { container, unmount } = renderTestPage();
     const output = container.querySelector(".transcript-output");
     expect(output).toBeInstanceOf(HTMLTextAreaElement);
     fireEvent.change(output as HTMLTextAreaElement, { target: { value: "hello" } });
@@ -297,7 +303,7 @@ describe("App voice loading lifecycle", () => {
     });
     speechMock.loadVoices.mockResolvedValueOnce([]);
 
-    const { container, unmount } = render(<App />);
+    const { container, unmount } = renderTestPage();
     const output = container.querySelector(".transcript-output");
     expect(output).toBeInstanceOf(HTMLTextAreaElement);
     fireEvent.change(output as HTMLTextAreaElement, { target: { value: "hello" } });

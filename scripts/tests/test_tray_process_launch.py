@@ -178,7 +178,7 @@ class TrayProcessLaunchTest(unittest.TestCase):
         hotword = find_method(TRAY_MANAGER_PATH, "TrayManager", "_add_hotword")
         hotword_calls = list(ast.walk(hotword))
         self.assertTrue(
-            any(is_name_call(node, "_open_with_default_app") for node in hotword_calls)
+            any(is_attr_call(node, "self", "_open_control_center") for node in hotword_calls)
         )
         self.assertFalse(
             any(is_attr_call(node, "subprocess", "Popen") for node in hotword_calls)

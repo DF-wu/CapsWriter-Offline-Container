@@ -2,9 +2,11 @@
 
 繁體中文 · [English](../en/qwen-gguf-override.md)
 
-CapsWriter V3 支援 Qwen3-ASR 和 Fun-ASR-Nano。請將 SenseVoice 和 Paraformer 的舊設定改為 `qwen_asr` 或 `fun_asr_nano`。Docker 伺服器準備選定模型時，會清除先前由下載器安裝的已停用權重。
+CapsWriter V4 支援 Qwen3-ASR、Fun-ASR-Nano 和 [Cohere Transcribe 2](cohere-transcribe-2.md)。請將 SenseVoice 和 Paraformer 的舊設定改為 `qwen_asr` 或 `fun_asr_nano`。Docker 伺服器準備選定模型時，會清除先前由下載器安裝的已停用權重。
 
 ## 用 Musci 覆寫
+
+在 Intel Ventura 上，請依[原生伺服器指南](macos-intel-server.md)選擇 CPU 或 Radeon，並驗證任一固定版本的 Musci 模型。
 
 在 Linux x86-64 容器的 Compose `.env` 設定以下變數，再重建 server 容器。
 
@@ -32,7 +34,7 @@ docker compose logs capswriter-server
 
 ## 在 NVIDIA 執行 Musci
 
-Linux amd64 的標準伺服器映像內含 CrispASR 所需的 CUDA 12 函式庫，同一個映像可用 CPU 或 CUDA 執行相容的完整 Qwen3-ASR GGUF。要用 NVIDIA 執行 Musci Q8_0，請在 Compose 的 `.env` 設定下列值。範例使用浮動標籤 `:latest`。若要固定版本，請沿用 V3.0.1 快速上手指定的映像。
+Linux amd64 的標準伺服器映像內含 CrispASR 所需的 CUDA 12 函式庫，同一個映像可用 CPU 或 CUDA 執行相容的完整 Qwen3-ASR GGUF。要用 NVIDIA 執行 Musci Q8_0，請在 Compose 的 `.env` 設定下列值。範例使用浮動標籤 `:latest`。若要固定版本，請沿用 V4.0.0 快速上手指定的映像。
 
 ```dotenv
 CAPSWRITER_SERVER_IMAGE=ghcr.io/df-wu/capswriter-offline-server:latest
@@ -106,7 +108,7 @@ python models/convert-qwen3-asr-to-gguf.py --input /path/to/checkpoint --output 
 
 ### 重跑容器驗收
 
-準備一段已知內容的短 WAV，並選一句預期會出現在逐字稿裡的文字。從 `fork-v3.0.1` 專案目錄下載對應映像，將路徑與文字換成自己的測試資料。
+準備一段已知內容的短 WAV，並選一句預期會出現在逐字稿裡的文字。從 `fork-v4.0.0` 專案目錄下載對應映像，將路徑與文字換成自己的測試資料。
 
 ```sh
 image="ghcr.io/df-wu/capswriter-offline-server:sha-$(git rev-parse HEAD)"

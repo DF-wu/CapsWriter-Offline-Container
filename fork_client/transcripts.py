@@ -22,6 +22,20 @@ class TranscriptHistory:
         self._lock = Lock()
         self._next_number = 1
         self._entries: dict[int, Transcript] = {}
+        self._preview = (None, "")
+
+    def update_preview(self, task_id: str, text: str) -> None:
+        with self._lock:
+            self._preview = (task_id, text[-180:])
+
+    def preview(self) -> str:
+        with self._lock:
+            return self._preview[1]
+
+    def clear_preview(self, task_id: str | None = None) -> None:
+        with self._lock:
+            if task_id is None or self._preview[0] == task_id:
+                self._preview = (None, "")
 
     def begin(self, original: str) -> int | None:
         if not original.strip():

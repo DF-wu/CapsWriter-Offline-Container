@@ -110,6 +110,9 @@ class HotwordManager:
     def _read_file(self, key: str) -> str:
         """读取文件的统一辅助函数"""
         if self._use_user_files:
+            field = {"hot": "hotwords", "rule": "replacement_rules"}[key]
+            if hasattr(globals().get("ClientConfig"), field):
+                return getattr(ClientConfig, field)
             from user_config import data_file
             self.files[key] = data_file({"hot": "hot.txt", "rule": "hot-rule.txt"}[key])
         path = self.files.get(key)
@@ -156,6 +159,12 @@ class HotwordManager:
         
         self._observer = Observer()
         handler = _HotwordFileHandler(self)
+        if self._use_user_files and hasattr(globals().get("ClientConfig"), "hotwords"):
+            from fork_client.settings import settings_path
+            self._observer.schedule(handler, path=str(settings_path().parent), recursive=False)
+            self._observer.start()
+            self._is_watcher_started = True
+            return self._observer
         
         # 监视每一个文件所在的目录 (去重后监听)
         watched_dirs = {p.parent.absolute() for p in self.files.values()}
@@ -214,6 +223,18 @@ class _HotwordFileHandler(FileSystemEventHandler):
             m.files['rule'].name: m._load_rule,
         }
 
+    def _reload_profile(self):
+        from fork_client.settings import load_overrides
+
+        profile = load_overrides()
+        for key, callback in (("hotwords", self.manager._load_hot),
+                              ("replacement_rules", self.manager._load_rule)):
+            if key in profile and profile[key] != getattr(ClientConfig, key):
+                setattr(ClientConfig, key, profile[key])
+                callback()
+        if "context" in profile:
+            ClientConfig.context = profile["context"]
+
     def on_created(self, event):
         self.on_modified(event)
 
@@ -233,13 +254,19 @@ class _HotwordFileHandler(FileSystemEventHandler):
         event_path = Path(path or event.src_path)
         filename = event_path.name
         if self.manager._use_user_files:
-            from user_config import program_root, user_dir
-            if event_path.absolute() not in {
-                directory / name
-                for directory in (program_root(), user_dir())
-                for name in ('hot.txt', 'hot-rule.txt')
-            }:
-                return
+            if hasattr(globals().get("ClientConfig"), "hotwords"):
+                from fork_client.settings import settings_path
+                if event_path.absolute() != settings_path():
+                    return
+                self._file_mapping[filename] = self._reload_profile
+            else:
+                from user_config import program_root, user_dir
+                if event_path.absolute() not in {
+                    directory / name
+                    for directory in (program_root(), user_dir())
+                    for name in ('hot.txt', 'hot-rule.txt')
+                }:
+                    return
         
         # 检查是否是我们关心的文件
         if filename not in self._file_mapping:

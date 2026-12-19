@@ -205,10 +205,11 @@ apply while `CAPSWRITER_SETTINGS_PATH` is configured.
 ## 備份與還原 / Backup and recovery
 
 保留 Client JSON、Server settings volume、原有 Python 設定與 `.env`。
-Server JSON 格式為 `{"version": 1, "values": {}}`；Client 為
-`{"version": 1, "overrides": {}}`。要回到進階設定／預設值，可先備份 JSON，
-將對應 values／overrides 清空，再重新啟動。不要刪除模型或錄音來重設設定。
+Server JSON 格式為 `{"version": 1, "values": {}}`。v4 Client 使用
+`{"version": 2, "overrides": {}}`，可從控制中心備份或還原預設。
+Server 可備份後清空 `values` 並重啟以恢復預設。模型與錄音獨立保存。
+[v3 升級至 v4](zh-TW/migration-v3-to-v4.md)
 
 Back up the JSON files along with your advanced configuration and environment.
-Reset overrides after a backup and restart the affected component. Model and
-recording data are independent and should be retained.
+Use Control Center to back up or reset the v4 client profile. Models and recordings
+are stored separately. [Migrate from v3 to v4](en/migration-v3-to-v4.md)

@@ -10,8 +10,9 @@ from config_server import ServerConfig as Config
 from config_server import ModelPaths, ModelDownloadLinks
 from core.server.state import console
 from core.tools.interactive import pause_on_error
+from fork_server.inference_client import InferenceClient
 from fork_server.model_policy import require_supported_model
-from fork_server.qwen_override import crisp_runtime_path, configured_qwen_override
+from fork_server.qwen_override import configured_full_gguf
 from . import logger
 
 
@@ -26,8 +27,10 @@ def check_model() -> None:
         SystemExit: 当模型类型不支持或模型文件缺失时退出
     """
     try:
+        if InferenceClient.configured() is not None:
+            return
         model_type = require_supported_model(Config.model_type, "ServerConfig.model_type")
-        override = configured_qwen_override() if model_type == "qwen_asr" else None
+        override = configured_full_gguf(model_type)
     except ValueError as error:
         logger.error(str(error))
         pause_on_error('按回车退出')
@@ -35,8 +38,8 @@ def check_model() -> None:
     logger.debug(f"检查模型文件, 类型: {model_type}")
 
     if override is not None:
-        if not override.model_path.is_file() or not crisp_runtime_path().is_file():
-            logger.error("Qwen GGUF override files are missing. Run the Linux container entrypoint to prepare them.")
+        if not override.model_path.is_file() or not override.runtime_path.is_file():
+            logger.error("%s requires model %s and runtime %s.", model_type, override.model_path, override.runtime_path)
             sys.exit(1)
         return
 

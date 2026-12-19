@@ -6,7 +6,7 @@ LLM 客户端池
 2. 根据 provider 和 api_url 创建和获取客户端
 """
 from openai import OpenAI
-from typing import Dict, Any, Union
+from typing import Any
 from ollama import Client as OllamaClient
 from .llm_constants import APIConfig
 
@@ -15,7 +15,7 @@ class ClientPool:
     """OpenAI 客户端池"""
 
     def __init__(self):
-        self._clients: Dict[str, Any] = {}
+        self._clients: dict[tuple[str, str | None, str], Any] = {}
 
     def get_client(self, provider: str, api_url: str = '', api_key: str = '') -> Any:
         """获取 LLM 客户端（带缓存）
@@ -28,15 +28,11 @@ class ClientPool:
         Returns:
             OpenAI 或 ollama.Client 客户端实例
         """
-        cache_key = f"{provider}_{api_url}"
+        final_url = api_url or APIConfig.DEFAULT_API_URLS.get(provider)
+        final_key = "" if provider == "ollama" else api_key or APIConfig.DEFAULT_API_KEYS.get(provider, "")
+        cache_key = (provider, final_url, final_key)
 
         if cache_key not in self._clients:
-            # 获取 api_url（优先使用配置的 URL，否则使用默认值）
-            final_url = api_url or APIConfig.DEFAULT_API_URLS.get(provider)
-
-            # 获取 api_key
-            final_key = api_key or APIConfig.DEFAULT_API_KEYS.get(provider, '')
-
             # 获取超时配置（根据 provider 选择，未配置则使用默认值）
             timeout = APIConfig.DEFAULT_TIMEOUTS.get(provider, APIConfig.DEFAULT_TIMEOUT)
 

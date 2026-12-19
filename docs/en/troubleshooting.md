@@ -39,6 +39,8 @@ python client/cli/capswriter_cli.py ready
 python client/cli/capswriter_cli.py models
 ```
 
+For native Musci on Intel Ventura, see the [Mac troubleshooting table](macos-intel-server.md#troubleshooting) for build, GPU and model checks.
+
 ## Desktop problems
 
 Only one microphone client can run per settings directory. Reopening it reports

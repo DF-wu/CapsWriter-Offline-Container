@@ -44,6 +44,10 @@ def editor(path):
                         for key, value in window.effective.items() if key != "shortcuts"}
     window.shortcuts = copy.deepcopy(window.effective["shortcuts"])
     window.touched = set()
+    window.imported_fields = set()
+    window.import_draft = {}
+    window.profile_texts = {}
+    window.volume_text = Variable()
     window.device_choices = {}
     window.errors = {}
     window.status = Variable()
@@ -109,7 +113,7 @@ class ClientSettingsConcurrencyTest(unittest.TestCase):
             second.variables["port"].set("7000")
             second.mark_dirty("port")
             second.save()
-            self.assertEqual(settings.load_overrides(path), {"addr": "axolotl", "port": "7000"})
+            self.assertEqual({key: settings.load_overrides(path)[key] for key in ("addr", "port")}, {"addr": "axolotl", "port": "7000"})
             self.assertEqual(second.variables["addr"].get(), "axolotl")
 
     def test_stale_editor_does_not_restore_fields_removed_by_reset(self):
@@ -121,7 +125,8 @@ class ClientSettingsConcurrencyTest(unittest.TestCase):
             stale.variables["port"].set("7000")
             stale.mark_dirty("port")
             stale.save()
-            self.assertEqual(settings.load_overrides(path), {"port": "7000"})
+            values = settings.load_overrides(path)
+            self.assertEqual((values["addr"], values["paste"], values["port"]), (ClientConfig.addr, ClientConfig.paste, "7000"))
 
     def test_editor_in_another_process_preserves_intervening_save(self):
         context = multiprocessing.get_context("spawn")
@@ -140,7 +145,7 @@ class ClientSettingsConcurrencyTest(unittest.TestCase):
                 self.assertIs(result.get(timeout=10), True)
                 process.join(10)
                 self.assertEqual(process.exitcode, 0)
-                self.assertEqual(settings.load_overrides(path), {"addr": "axolotl", "port": "7000"})
+                self.assertEqual({key: settings.load_overrides(path)[key] for key in ("addr", "port")}, {"addr": "axolotl", "port": "7000"})
             finally:
                 if process.is_alive():
                     process.terminate()

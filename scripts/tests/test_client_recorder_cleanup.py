@@ -127,7 +127,7 @@ class FakeWebSocketManager:
             await self.allow_close.wait()
 
 
-def load_recorder_class():
+def load_recorder_class(*, live_preview=False):
     tree = ast.parse(
         RECORDER_PATH.read_text(encoding="utf-8"),
         filename=str(RECORDER_PATH),
@@ -157,6 +157,7 @@ def load_recorder_class():
         "Config": SimpleNamespace(
             context="",
             language="auto",
+            mic_live_preview=live_preview,
             mic_seg_duration=60,
             mic_seg_overlap=4,
             save_audio=True,
@@ -196,6 +197,22 @@ class ClientRecorderCleanupTest(unittest.TestCase):
     def setUp(self) -> None:
         TrackingFileManager.instances = []
         TrackingFileManager.raise_on_write = False
+
+    def test_preview_negotiates_short_segments_for_the_entire_recording(self) -> None:
+        async def record(live_preview):
+            state = FakeState()
+            ws = FakeWebSocketManager()
+            recorder = load_recorder_class(live_preview=live_preview)(SimpleNamespace(state=state, ws=ws))
+            await enqueue_recording(state)
+            await state.queue_in.put({"type": "finish", "time": 3.0})
+            await recorder.record_and_send()
+            return ws.messages
+
+        for enabled, geometry in ((True, (1.6, 0.4)), (False, (60, 4))):
+            with self.subTest(enabled=enabled):
+                messages = asyncio.run(record(enabled))
+                self.assertEqual([message.is_final for message in messages], [False, True])
+                self.assertEqual([(message.seg_duration, message.seg_overlap) for message in messages], [geometry] * 2)
 
     def test_cancellation_finalizes_once_and_clears_registration(self) -> None:
         recorder_class = load_recorder_class()

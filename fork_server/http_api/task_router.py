@@ -79,6 +79,10 @@ class TaskRouter:
             # A stale, closed, or non-child multiprocessing handle is not ready.
             return False
 
+    def websocket_connections(self) -> int | None:
+        sockets = getattr(self._state, "sockets", None)
+        return len(sockets) if sockets is not None else None
+
     def synthetic_socket_id(self, task_id: str) -> str:
         return _synthetic_socket_id(task_id)
 

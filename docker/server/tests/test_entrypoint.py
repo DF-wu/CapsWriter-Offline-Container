@@ -13,6 +13,20 @@ ENTRYPOINT = ROOT / "docker/server/entrypoint.sh"
 
 
 class EntrypointTest(unittest.TestCase):
+    def test_cohere_skips_split_model_probes_and_enforces_hardware(self) -> None:
+        for backend, code, log in ((" CPU ", 0, "CrispASR CPU backend"),
+                                   ("cuda", 2, "conflicts with CPU-only"),
+                                   ("vulkan", 2, "CAPSWRITER_COHERE_BACKEND")):
+            with self.subTest(backend=backend):
+                result = subprocess.run(
+                    ["sh", str(ENTRYPOINT), "true"], capture_output=True, text=True, cwd=ROOT,
+                    env={"PATH": os.environ["PATH"], "CAPSWRITER_MODEL_TYPE": " COHERE-TRANSCRIBE-2.0 ",
+                         "CAPSWRITER_COHERE_BACKEND": backend, "CAPSWRITER_QWEN_GGUF_BACKEND": "cuda",
+                         "CAPSWRITER_INFERENCE_HARDWARE": "cpu", "CAPSWRITER_LLAMA_BACKEND": "invalid"},
+                )
+                self.assertEqual(result.returncode, code)
+                self.assertIn(log, result.stdout + result.stderr)
+
     def test_entrypoint_shell_syntax_is_valid(self) -> None:
         subprocess.run(["sh", "-n", ENTRYPOINT.as_posix()], check=True)
 

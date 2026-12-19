@@ -104,8 +104,27 @@ class SingleModelVolumeTest(unittest.TestCase):
             asset, = download_models.ASSETS[name]
             self.assertFalse(asset.archive_path.exists(), f"Found model archive at {asset.archive_path}")
 
+    @patch.dict(qwen_override._COHERE_STANDARD_CHECKPOINTS)
     def test_switch_removes_old_weights_before_first_request_and_reuses_warm_selection(self):
-        for name in ("qwen_asr", "fun_asr_nano", "musci-q4_k", "musci-q8_0", "custom", "qwen_asr"):
+        cohere = ("q8_0", "q6_k", "q4_k", "cohere-transcribe-2.0-nano")
+        for name in cohere:
+            payload = b"GGUF\x03\0\0\0" + name.encode().ljust(16, b"\0")
+            url = f"https://models.example/{name}.gguf"
+            source = qwen_override.FullGGUFCheckpoint(url, digest(payload), len(payload), cohere=True)
+            self.files[name] = {source.model_path: payload}
+            if name == qwen_override.COHERE_NANO:
+                nano = patch.object(qwen_override, "_COHERE_NANO_CHECKPOINT", source)
+                nano.start()
+                self.addCleanup(nano.stop)
+                self.flags[name] = {"CAPSWRITER_MODEL_TYPE": name}
+            else:
+                qwen_override._COHERE_STANDARD_CHECKPOINTS[name] = source
+                self.flags[name] = {"CAPSWRITER_MODEL_TYPE": qwen_override.COHERE_STANDARD,
+                                    qwen_override.COHERE_QUANTIZATION_ENV: name}
+            self.flags[name][qwen_override.SOURCE_ENV] = "musci-q8_0"
+            self.urls[name] = url
+            self.responses[url] = payload
+        for name in ("qwen_asr", "fun_asr_nano", "musci-q4_k", "musci-q8_0", "custom", *cohere, "q8_0", "qwen_asr"):
             with self.subTest(selection=name):
                 def serve_after_eviction(url, *, timeout):
                     self.assert_only_weights(None)

@@ -12,13 +12,74 @@ import zipfile
 
 from docker.server import download_models
 from fork_server.qwen_override import (
-    BACKEND_ENV, MAX_TOKENS_ENV, SHA256_ENV, SOURCE_ENV, TEMPERATURE_ENV,
-    configured_qwen_override, crisp_runtime_path, crisp_runtime_variant,
+    BACKEND_ENV, COHERE_QUANTIZATION_ENV, MAX_TOKENS_ENV, SHA256_ENV, SOURCE_ENV, TEMPERATURE_ENV,
+    configured_full_gguf, configured_qwen_override, crisp_runtime_path, crisp_runtime_variant,
     full_gguf_backend, full_gguf_decode_options,
 )
 
 
 class OverrideConfigTest(unittest.TestCase):
+    def test_invalid_cohere_settings_fail_before_weight_cleanup(self):
+        for key, value in (("CAPSWRITER_COHERE_TRANSCRIPT_MODE", "unknown"),
+                           (COHERE_QUANTIZATION_ENV, "q4_k_m"), ("CAPSWRITER_COHERE_FINAL_SECONDS", "65")):
+            env = {"CAPSWRITER_MODEL_TYPE": "cohere-transcribe-2.0", key: value}
+            with (self.subTest(key=key), patch.dict(os.environ, env, clear=True),
+                  patch.object(download_models, "_prepare_full_gguf") as prepare):
+                self.assertEqual(download_models.main(), 1)
+                prepare.assert_not_called()
+
+    def test_standard_transcribe_2_quantization(self):
+        model = "cohere-transcribe-2.0"
+        paths = set()
+        for key, alias, size in (("q8_0", "Q8", 2_313_732_064), ("q6_k", "Q6K", 1_799_415_776),
+                                 ("q4_k", "Q4K", 1_251_917_792)):
+            source = configured_full_gguf(model, {COHERE_QUANTIZATION_ENV: key})
+            self.assertEqual(source, configured_full_gguf(model, {COHERE_QUANTIZATION_ENV: f" {alias} "}))
+            self.assertTrue(source.cohere)
+            self.assertEqual(source.runtime_version, "0.8.60")
+            self.assertEqual(source.size, size)
+            self.assertRegex(source.sha256, "^[a-f0-9]{64}$")
+            self.assertIn("/cohere-transcribe-2.0-GGUF/resolve/", source.url)
+            self.assertTrue(source.url.endswith(f"/cohere-transcribe-2-{key}.gguf"))
+            paths.add(source.model_path)
+            if key == "q6_k":
+                self.assertEqual(source, configured_full_gguf(model, {}))
+                self.assertEqual(source, configured_full_gguf(model, {COHERE_QUANTIZATION_ENV: " "}))
+        self.assertEqual(len(paths), 3)
+        for other in ("cohere-transcribe-2.0-nano", "qwen_asr", "fun_asr_nano"):
+            self.assertEqual(configured_full_gguf(other, {COHERE_QUANTIZATION_ENV: "invalid"}),
+                             configured_full_gguf(other, {}))
+
+    def test_cohere_pins_runtime_and_ignores_inactive_qwen_settings(self):
+        paths = set()
+        for model, quant, size in (
+            ("cohere-transcribe-2.0", "q6_k", 1_799_415_776),
+            ("cohere-transcribe-2.0-nano", "q8_0", 504_498_240),
+        ):
+            env = {"CAPSWRITER_MODEL_TYPE": model, SOURCE_ENV: "musci-q4_k",
+                   SHA256_ENV: "inactive", TEMPERATURE_ENV: "invalid", BACKEND_ENV: "cpu",
+                   "CAPSWRITER_COHERE_BACKEND": " CUDA "}
+            with (self.subTest(model=model), patch.dict(os.environ, env, clear=True),
+                  patch.object(download_models, "_prepare_full_gguf", return_value=0) as prepare):
+                self.assertEqual(download_models.main(), 0)
+                source = prepare.call_args.args[0]
+                self.assertEqual(source, configured_full_gguf(model))
+                self.assertTrue(source.cohere)
+                self.assertEqual(source.size, size)
+                self.assertRegex(source.url, rf"/{model}-GGUF/resolve/[a-f0-9]{{40}}/.*-{quant}\.gguf$")
+                self.assertRegex(source.sha256, r"^[a-f0-9]{64}$")
+                self.assertEqual(source.runtime_version, "0.8.60")
+                self.assertEqual(source.runtime_path.parent.name, "crispasr-0.8.60-cuda")
+                paths.add(source.model_path)
+        self.assertEqual(len(paths), 2)
+        for variant in ("cpu", "cpu-legacy", "cuda"):
+            _, asset = download_models._crisp_asset(variant, "0.8.60")
+            self.assertNotEqual(asset.target_dir, crisp_runtime_path(variant).parent)
+            self.assertIn("/v0.8.60/", asset.url)
+            self.assertEqual(len(asset.required_files), len(asset.required_sha256))
+            self.assertIn("THIRD_PARTY_NOTICES.txt", [file.name for file in asset.required_files])
+        self.assertIn("libggml.so.1", [file.name for file in asset.required_files])
+
     def test_cuda_uses_separately_pinned_release_and_cache(self):
         self.assertEqual(full_gguf_backend({}), "cpu")
         self.assertEqual(full_gguf_backend({BACKEND_ENV: " CUDA "}), "cuda")
@@ -42,6 +103,7 @@ class OverrideConfigTest(unittest.TestCase):
             Path, "read_text", return_value="flags : avx2 fma f16c\nflags : avx2 fma f16c\n",
         ):
             self.assertEqual(crisp_runtime_variant(), "cpu")
+            self.assertEqual(crisp_runtime_variant(cohere=True), "cpu-legacy")
         with patch("fork_server.qwen_override.sys.platform", "linux"), patch.object(
             Path, "read_text", return_value="flags : avx2 fma f16c\nflags : fma\n",
         ):
@@ -360,7 +422,7 @@ class OverrideCacheTest(unittest.TestCase):
         with patch.dict(os.environ, {
             "CAPSWRITER_MODEL_TYPE": "qwen_asr",
             SOURCE_ENV: "musci-q4_k",
-        }, clear=True), patch.object(download_models, "_prepare_qwen_override", return_value=0) as prepare, patch.object(
+        }, clear=True), patch.object(download_models, "_prepare_full_gguf", return_value=0) as prepare, patch.object(
             download_models, "_runtime_assets_ready",
         ) as default_assets:
             self.assertEqual(download_models.main(), 0)

@@ -2,7 +2,7 @@
 
 > [Documentation home](README.md) · [繁體中文](../zh-TW/support-security.md) · [Release notes](release-notes.md)
 
-This page defines what “supported” means for fork v2 and documents the default
+This page defines what “supported” means on the V4 development branch and documents the default
 security/privacy posture. It distinguishes automated contract evidence from
 manual release evidence.
 
@@ -43,10 +43,10 @@ explicit release evidence outside automated CI.
 | No-GUI CLI | Supported on Windows/Linux Python 3.10 and 3.12 | Four-leg OS/Python portability matrix and packaged zipapp smoke | Target local TTS command/voice when `speak` is required |
 | Textual TUI core file workflow | Supported on Windows/Linux Python 3.10–3.12 | Four-leg Ubuntu 24.04/Windows 2022 × Python 3.10/3.12 hash-locked no-skip Pilot matrix | Target terminal rendering; Windows terminal run for a Windows release |
 | TUI optional microphone | Supported when native stack/device works | Bounded recorder unit/Pilot contracts | `sounddevice`, PortAudio, permissions, real device and cleanup on target OS |
-| macOS product | Not release-gated | Only isolated portable helpers may have tests | No project-level desktop/server/client support claim |
+| [Intel Ventura native Musci server](macos-intel-server.md) | Supported on Ventura 13.5 and later 13.x | Portable host, Radeon selection, pinned model and launcher contracts | Clean source build, both models on CPU and Radeon, final WebSocket audio, timed GPU kernels, scheduler and shutdown evidence |
+| macOS desktop, Apple Silicon and other Mac profiles | Not release-gated | Portable helper tests only | Qualification for each additional surface |
 
-“Windows + Linux fork” means the documented surfaces above, not identical
-behavior on every display server, browser, audio device, or accelerator.
+Support applies to the surfaces and configurations listed above.
 
 ## Security defaults
 
@@ -179,6 +179,7 @@ Before a supported release claim, retain:
   relocation/both-EXE self-check workflow results when shipping Windows
   binaries;
 - real X11 results when claiming Linux desktop shortcuts;
+- [Intel Ventura hardware gate](macos-intel-server.md#hardware-release-gate) for native Mac server claims;
 - live readiness and known-audio transcription on each advertised CPU/GPU/model
   profile;
 - immutable source/image references and dependency/model provenance;
@@ -189,7 +190,6 @@ See [verification](../verification.md) for commands and
 
 ## Lifecycle
 
-Fork v2 is active. Legacy fork v1 is isolated and accepts only critical,
-security, compatibility, and model-asset maintenance. Never merge v2 wholesale
-into v1; manually port a small reviewed fix and test it on the target generation.
-See [v1/v2 maintenance policy](versioning.md).
+Fork V1 is Legacy and receives no further security updates or releases.
+
+V3 is the current release track. V4 development and upgrade instructions are linked below. [V4 migration](migration-v3-to-v4.md) · [Version policy](versioning.md)

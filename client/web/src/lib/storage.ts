@@ -3,7 +3,7 @@ import type { ApiSettings, TranscriptRecord } from "../types";
 const SETTINGS_KEY = "capswriter.web.settings.v1";
 const HISTORY_KEY = "capswriter.web.history.v1";
 const HISTORY_LIMIT = 20;
-const RESPONSE_FORMATS = new Set(["json", "text", "srt", "verbose_json", "vtt"]);
+const RESPONSE_FORMATS = new Set(["json", "text", "srt", "verbose_json", "vtt", "diarized_json"]);
 export const WEB_SETTING_LIMITS = {
   baseUrl: 2048,
   apiKey: 4096,
@@ -136,19 +136,12 @@ function settingsForPersistence(settings: ApiSettings): Omit<ApiSettings, "apiKe
   };
 }
 
-function writeJson(key: string, value: unknown): void {
+function writeJson(key: string, value: unknown): boolean {
   try {
     localStorage.setItem(key, JSON.stringify(value));
+    return true;
   } catch {
-    // Persistence is best-effort; browser privacy/quota settings must not break the app.
-  }
-}
-
-function removeStoredValue(key: string): void {
-  try {
-    localStorage.removeItem(key);
-  } catch {
-    // Ignore blocked storage during cleanup paths.
+    return false;
   }
 }
 
@@ -182,16 +175,23 @@ export function loadHistory(): TranscriptRecord[] {
   }
 }
 
-export function saveHistory(history: TranscriptRecord[]): void {
-  writeJson(HISTORY_KEY, normalizeHistory(history).slice(0, HISTORY_LIMIT));
+export function saveHistory(history: TranscriptRecord[]): boolean {
+  const valid = normalizeHistory(history);
+  return writeJson(HISTORY_KEY, valid.slice(0, HISTORY_LIMIT)) && valid.length === history.length;
 }
 
-export function addHistory(record: TranscriptRecord): TranscriptRecord[] {
-  const next = [record, ...loadHistory()].slice(0, HISTORY_LIMIT);
-  saveHistory(next);
-  return next;
+export function addHistory(record: TranscriptRecord): { history: TranscriptRecord[]; saved: boolean } {
+  const next = [record, ...loadHistory()];
+  // Apply the count limit only after filtering: an oversized result must not evict a saved one.
+  const saved = saveHistory(next);
+  return { history: next.slice(0, HISTORY_LIMIT), saved };
 }
 
-export function clearHistory(): void {
-  removeStoredValue(HISTORY_KEY);
+export function clearHistory(): boolean {
+  try {
+    localStorage.removeItem(HISTORY_KEY);
+    return true;
+  } catch {
+    return false;
+  }
 }

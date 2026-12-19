@@ -47,6 +47,15 @@ class SettingsTest(unittest.TestCase):
         self.assertFalse(restarted.effective["format_num"])
         self.assertFalse(restarted.snapshot()["restart_required"])
 
+    def test_saved_cohere_model_resolves_before_hardware_probe(self):
+        store = SettingsStore(self.env)
+        choices = self.fields(store.snapshot())["model_type"]["choices"]
+        self.assertEqual(choices, ["qwen_asr", "fun_asr_nano", "cohere-transcribe-2.0", "cohere-transcribe-2.0-nano"])
+        store.update({"model_type": choices[-1]}, store.snapshot()["revision"])
+        env = bootstrap_environment({**self.env, "CAPSWRITER_QWEN_GGUF_BACKEND": "cuda"})
+        self.assertEqual(env["CAPSWRITER_MODEL_TYPE"], choices[-1])
+        self.assertEqual(env["CAPSWRITER_RESOLVED_CRISP_BACKEND"], "cpu")
+
     def test_environment_has_priority_and_secrets_are_never_in_snapshot(self):
         self.save({"format_num": False})
         env = {**self.env, "CAPSWRITER_FORMAT_NUM": "true", "DATABASE_PASSWORD": "secret"}
@@ -182,6 +191,8 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual(store.effective["model_type"], "fun_asr_nano")
         self.assertEqual(self.fields(store.snapshot())["model_type"]["choices"],
                          ["qwen_asr", "fun_asr_nano"])
+        with self.assertRaisesRegex(ConfigError, "Docker"):
+            store.update({"model_type": "cohere-transcribe-2.0"}, store.snapshot()["revision"])
         self.assertFalse(store.effective["format_num"])
         self.assertNotIn("qwen_preset", self.fields(store.snapshot()))
         self.assertNotIn("inference_hardware", self.fields(store.snapshot()))

@@ -89,11 +89,13 @@ jobs:
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "24"
+          cache: npm
+          cache-dependency-path: client/web/package-lock.json
 
-      - name: Verify source, server and scripts gate
+      - name: Verify source, server, integrated Web console and scripts
         env:
           CAPSWRITER_UPSTREAM_BASE: upstream/master
-        run: python scripts/verify_all.py --skip-web
+        run: python scripts/verify_all.py
 
       - name: Create isolated API contract environment
         run: python -m venv "$RUNNER_TEMP/api-contract"
@@ -148,6 +150,7 @@ jobs:
           scripts.tests.test_protocol
           scripts.tests.test_requirements
           scripts.tests.test_github_workflows
+          scripts.tests.test_macos_intel_server
 
       - name: Verify dependency-free CLI
         run: python client/cli/scripts/verify.py

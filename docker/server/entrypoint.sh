@@ -18,12 +18,16 @@ configure_backend() {
   inference_hardware="${CAPSWRITER_INFERENCE_HARDWARE:-${CAPSWRITER_GPU_MODE:-auto}}"
   model_type="${CAPSWRITER_MODEL_TYPE:-qwen_asr}"
   qwen_preset="${CAPSWRITER_QWEN_PRESET:-default}"
-  if [ "$model_type" = "qwen_asr" ] && [ -n "${CAPSWRITER_QWEN_GGUF_SOURCE:-}" ]; then
+  if [ -n "${CAPSWRITER_RESOLVED_CRISP_BACKEND:-}" ]; then
     # The full checkpoint uses its own native runtime. Keep split-model
     # flags out of its bootstrap/probe path, including split CPU fallback.
     configure_full_cpu_backend
-    case "${CAPSWRITER_QWEN_GGUF_BACKEND:-cpu}" in
-      cpu) echo "[capswriter] Qwen full GGUF override uses the CrispASR CPU backend" ;;
+    label="$model_type"
+    if [ "$model_type" = "qwen_asr" ]; then
+      label="Qwen full GGUF override"
+    fi
+    case "$CAPSWRITER_RESOLVED_CRISP_BACKEND" in
+      cpu) echo "[capswriter] $label uses the CrispASR CPU backend" ;;
       cuda)
         if [ ! -e /dev/nvidiactl ]; then
           echo "[capswriter] CrispASR CUDA requires an NVIDIA GPU exposed to the container" >&2
@@ -33,9 +37,9 @@ configure_backend() {
           echo "[capswriter] Missing CrispASR CUDA 12 libraries. Pull the current CapsWriter server image and recreate the container." >&2
           exit 1
         fi
-        echo "[capswriter] Qwen full GGUF override requests the CrispASR CUDA backend"
+        echo "[capswriter] $label requests the CrispASR CUDA backend"
         ;;
-      *) echo "[capswriter] CAPSWRITER_QWEN_GGUF_BACKEND must be cpu or cuda" >&2; exit 1 ;;
+      *) echo "[capswriter] CrispASR backend must be cpu or cuda" >&2; exit 1 ;;
     esac
     return
   fi
@@ -140,6 +144,13 @@ prepare_and_probe_cpu_fallback() {
   fi
 }
 
+if [ "$#" -eq 0 ] && [ -n "${CAPSWRITER_INFERENCE_URL:-}" ]; then
+  if [ "${CAPSWRITER_SETTINGS_BOOTSTRAPPED:-}" != "1" ]; then
+    exec python -m fork_server.settings_bootstrap "$0" "$@"
+  fi
+  exec python /app/start_server_docker.py
+fi
+
 configure_backend "$@"
 
 if [ "$#" -gt 0 ]; then
@@ -155,6 +166,10 @@ if gpu_backend_configured; then
   fi
 else
   python /app/docker/server/download_models.py
+fi
+
+if [ "${CAPSWRITER_INFERENCE_SERVICE:-}" = "1" ]; then
+  exec python -m fork_server.inference_service
 fi
 
 exec python /app/start_server_docker.py

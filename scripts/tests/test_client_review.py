@@ -10,6 +10,7 @@ import tempfile
 import threading
 import time
 import unittest
+from collections import deque
 from collections.abc import Callable
 from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
@@ -75,7 +76,7 @@ class ClientReviewTests(unittest.TestCase):
         self, *, process_name="Code.exe", text="hello", focus_before=False,
         focus_after=False, cancel_enter=False, llm=False, delivery_fails=False,
         capture_window=(1, 10), operating_system="Windows", correction_fails=False,
-        hot=False, hot_rule=True, phoneme_text=None, rule_substitute=str,
+        hot=False, hot_rule=True, phoneme_text=None, rule_substitute=str, error_code=None,
     ):
         events = []
         focus = (1, 10)
@@ -118,6 +119,7 @@ class ClientReviewTests(unittest.TestCase):
             text_output._type_text(value)
 
         async def llm_output(value, *, paste, matched_hotwords):
+            self.assertEqual(matched_hotwords, correction.similars)
             self.assertEqual(state.last_output_text, "previous output")
             self.assertEqual(state.transcripts.snapshot()[0].result, value)
             output_started.set()
@@ -137,12 +139,14 @@ class ClientReviewTests(unittest.TestCase):
 
         state = SimpleNamespace(
             last_output_text="previous output",
+            last_recognition_text="previous recognition",
             transcripts=TranscriptHistory(),
             set_output_text=save,
             pop_output_target=lambda _task_id: capture_window,
         )
-        correction = SimpleNamespace(text=phoneme_text or text, matches=[], similars=[])
+        correction = SimpleNamespace(text=phoneme_text or text, matches=[], similars=[("a", "b", 1)])
         def correct(*_args, **_kwargs):
+            self.assertTrue(hot or llm, "unused phoneme lookup")
             if correction_fails:
                 raise RuntimeError("phoneme correction failed")
             return correction
@@ -153,7 +157,7 @@ class ClientReviewTests(unittest.TestCase):
         )
         processor_type = load_definitions(
             "core/client/output/result_processor.py", {"ResultProcessor"},
-            asyncio=asyncio, time=time, Config=config, console=console,
+            asyncio=asyncio, time=time, Config=config, console=console, deque=deque,
             logger=logging.getLogger(__name__),
             TextOutput=text_output, OutputTarget=output_namespace["OutputTarget"],
             target_output=output_namespace["target_output"],
@@ -175,8 +179,27 @@ class ClientReviewTests(unittest.TestCase):
         ))
         result = SimpleNamespace(
             task_id="task", text=text, time_complete=2, time_submit=1, is_final=True,
+            error_code=error_code,
         )
-        if llm and not focus_before and text.strip():
+        if error_code:
+            targets = {"task": capture_window}
+            recordings = {"task": Path("recording.wav")}
+            state.pop_output_target = targets.pop
+            state.pop_audio_file = recordings.pop
+            state.transcripts.update_preview("task", "partial")
+            await processor._handle_message(result)
+            self.assertFalse(targets)
+            self.assertFalse(recordings)
+            self.assertEqual(state.transcripts.preview(), "")
+            config.mic_live_preview = True
+            result.error_code = None
+            result.text = "late fragment"
+            for is_final in (False, True):
+                result.is_final = is_final
+                await processor._handle_message(result)
+                self.assertEqual(state.transcripts.preview(), "")
+            self.assertEqual(state.last_recognition_text, "previous recognition")
+        elif llm and not focus_before and text.strip():
             task = asyncio.create_task(processor._handle_message(result))
             await asyncio.wait_for(output_started.wait(), 1)
             self.assertIsNone(processor._auto_enter_task)
@@ -249,7 +272,7 @@ class ClientReviewTests(unittest.TestCase):
         self.assertIn(("key", "enter"), events)
 
     def test_result_recovery_precedes_correction_and_markup_is_literal(self):
-        events = asyncio.run(self._run_result_case(correction_fails=True))
+        events = asyncio.run(self._run_result_case(correction_fails=True, hot=True))
         self.assertEqual(events, [])
         self.assertEqual(self.entries[0].original, "hello")
         self.assertEqual(self.entries[0].result, "hello")
@@ -260,6 +283,19 @@ class ClientReviewTests(unittest.TestCase):
     def test_empty_result_does_not_type_or_send_enter(self):
         self.assertEqual(asyncio.run(self._run_result_case(text=" ")), [])
         self.assertFalse(self.entries)
+
+    def test_stream_failure_is_not_a_final_transcript_even_if_more_audio_arrives(self):
+        for code, text, reason in (
+            ("websocket_task_audio_limit_exceeded", "", "時長"),
+            ("worker_processing_failed", "incomplete text", "辨識失敗"),
+        ):
+            with self.subTest(code=code):
+                with self.assertLogs(__name__, level="WARNING") as logs:
+                    self.assertEqual(asyncio.run(self._run_result_case(
+                        error_code=code, text=text, hot=True,
+                    )), [])
+                self.assertFalse(self.entries)
+                self.assertIn(reason, logs.output[0])
 
     def test_microphone_hotwords_and_rules_can_be_toggled_independently(self):
         for hot, hot_rule, expected in (

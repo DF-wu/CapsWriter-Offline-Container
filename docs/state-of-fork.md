@@ -1,10 +1,10 @@
 # Fork 現況（State of Fork）
 
-> **更新時間**：2026-12-02
+> **更新時間**：2026-12-19
 >
 > **`master` 上游基底**：`84912d5`（merge `a1cdd45`，PR #4）
 >
-> **目前版本** `fork-v3.0.1` · [GitHub Release](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v3.0.1) · [繁體中文發行說明](zh-TW/release-notes.md)
+> **目前版本** `fork-v4.0.0` · [GitHub Release](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v4.0.0) · [繁體中文發行說明](zh-TW/release-notes.md)
 >
 > **歷史 v2 產品合併點**：`afc8c58`（PR #2）；下方既有驗證紀錄屬於該基線
 
@@ -14,8 +14,12 @@ b10621 假設。
 
 v1 已透過 PR #5 完成**一次性完整上游同步至 `84912d5`**，包含
 `util/` → `core/` 遷移並保留 v1 server、容器與 API 契約；`archive/v1-legacy` 與
-`fork-pre-reset-20260525-1411` 保持不可變。兩軌發布管道仍然獨立，詳見
+`fork-pre-reset-20260525-1411` 保持不可變。V1 已列為 Legacy，停止維護與發版，詳見
 [世代與維護政策](zh-TW/versioning.md)。
+
+## fork-v4.0.0
+
+加入 Windows 單檔設定、聽寫預覽、整合伺服器工作臺及 Cohere Transcribe 2。升級前請備份桌面設定與模型卷。[遷移與回退](zh-TW/migration-v3-to-v4.md) · [開發與測試紀錄](V4.md)
 
 ## fork-v3.0.1
 
@@ -201,7 +205,7 @@ ASR／標點／對齊模型與推論算法仍由 upstream `core/server/engines/*
 - Standalone hotword `.py` 與 notebook demo 都以 `CAPSWRITER_OLLAMA_CHAT_TIMEOUT` 限制 local Ollama request。
 - GUI tray restart 與 hotword-file default opener subprocesses 使用 detached stdio/session launch，避免使用者動作或重啟 child 繼承 console/verification handles。
 - [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) 以 pinned `ubuntu-24.04` runner 跑 root gate，且 checkout 不保留 git credentials。
-- [`.github/workflows/publish-server-image.yml`](../.github/workflows/publish-server-image.yml) 先跑 `python scripts/verify_all.py --skip-web`，通過後才 push 完整 commit SHA 的 immutable server tag 與 provenance/SBOM；獨立 10 分鐘 promotion job 會重查目前 `master` tip，再以已驗證 digest 更新並回讀 `latest`。
+- [`.github/workflows/publish-server-image.yml`](../.github/workflows/publish-server-image.yml) 先跑 `python scripts/verify_all.py`，通過後才 push 完整 commit SHA 的 immutable server tag 與 provenance/SBOM。獨立 10 分鐘 promotion job 會重查目前 `master` tip，再以已驗證 digest 更新並回讀 `latest`。
 - [`.github/workflows/publish-web-image.yml`](../.github/workflows/publish-web-image.yml) 對 Web Docker smoke 使用同一 release gate／immutable-tag／guarded-digest-promotion 流程。兩條 workflow 都以固定 per-ref group 序列化、設定 job deadline、使用 pinned runner/actions、non-persistent checkout credentials，且只有 registry mutation jobs 取得 `packages: write`。
 
 ---

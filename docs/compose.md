@@ -1,9 +1,11 @@
 # 單一 Compose 部署 / Single-file deployment
 
-部署入口只有 [`docker-compose.yml`](../docker-compose.yml)，參數集中在
+預設部署入口為 [`docker-compose.yml`](../docker-compose.yml)，參數集中在
 [`.env.example`](../.env.example)。Server service 名稱、原 model／log／settings
 volume keys 都保留；不需要組合其他 YAML。適用 Docker Standalone／Compose，
 不代表 Docker Swarm 的 GPU／profiles 部署已支援。
+
+分開部署 CapsWriter Server 與模型推論時，可使用[雙服務部署](inference-service.md)。
 
 ## 基本啟動
 
@@ -50,7 +52,22 @@ See the guide's English summary before changing prefill settings: logical batch
 capacity, physical micro-batches and context are separate limits. Alternatives
 are trial configurations, not newly benchmarked P4 presets.
 
-## NVIDIA／Tesla P4
+## Cohere Transcribe 2
+
+建議使用 Docker Compose v2.39.4 或更新版本。v4 的 `extends` 和 `!reset` 會依模型與後端選用裝置設定。請使用小寫名稱，先執行 `docker compose config --services` 確認單服務部署只啟動 `capswriter-server`。舊版 Compose 或不支援這些語法的 Stack 管理器請先更新，或改用相容的 Docker Compose CLI。
+
+在 Linux amd64 主機裝妥 NVIDIA 驅動和 NVIDIA Container Toolkit 後，在 `.env` 指定以下四行。保留硬體設定 `auto`，下方 NVIDIA、P4 和 boost 區塊均不需開啟。
+
+```dotenv
+CAPSWRITER_MODEL_TYPE=cohere-transcribe-2.0
+CAPSWRITER_COHERE_QUANTIZATION=q6_k
+CAPSWRITER_COHERE_BACKEND=cuda
+CAPSWRITER_COHERE_FINAL_SECONDS=30
+```
+
+執行 `docker compose up -d capswriter-server`。若沒有 NVIDIA GPU，將後端改成 `cpu`。模型交由 Web 選擇時，Compose 在啟動前讀不到容器內的設定，`CAPSWRITER_MODEL_TYPE=` 配合 `cuda` 會預先要求 GPU。詳見[模型設定與備份](zh-TW/cohere-transcribe-2.md)。
+
+## Qwen、Fun-ASR 的 NVIDIA／Tesla P4
 
 在 `docker-compose.yml` 的 `BEGIN NVIDIA`／`END NVIDIA` 之間，取消每行開頭
 `# ` 的註解，保留原縮排。這會啟用原本的 NVIDIA device reservation。不要同時

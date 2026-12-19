@@ -19,6 +19,7 @@ API boundary.
 |---|---|---|---|
 | Windows desktop-local | `start_server_universal.py` or packaged server | Packaged/upstream desktop client | Keep WebSocket and optional HTTP API on loopback unless another local user needs access |
 | Linux X11 desktop-local | `start_server_universal.py` | Source desktop client | X11 session only; keep service loopback-local |
+| [Native Intel Ventura](macos-intel-server.md) | `/bin/bash scripts/macos-intel.sh serve --backend cpu` | Local CapsWriter WebSocket client | IPv4 loopback with headless V4 Musci on CPU or eligible Radeon |
 | Linux container (`linux/amd64`) | `docker-compose.yml` | Desktop, CLI, TUI, SDK | Default loopback publishing; use a key and trusted network/TLS when remote |
 | Server + Web Console | `docker-compose.yml` + `web` profile | Modern browser | Browser must reach API directly; configure exact CORS origins and secure-context microphone access |
 | Headless automation | Source/container server | CLI or SDK | Prefer key files, bounded timeouts, readiness checks, and a service supervisor |

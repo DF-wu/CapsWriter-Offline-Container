@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field, asdict
 from typing import List, Literal, Optional
 import json
+import unicodedata
 
 
 @dataclass
@@ -38,7 +39,15 @@ class AudioMessage:
 
     def to_json(self) -> str:
         """序列化为 JSON 字符串"""
-        return json.dumps(asdict(self), ensure_ascii=False)
+        payload = asdict(self)
+        # Preserve the editor's multiline prompt, but send control-free WebSocket metadata.
+        if self.context:
+            payload["context"] = "".join(
+                " " if char.isspace() else char
+                for char in self.context.replace("\r\n", "\n")
+                if char.isspace() or unicodedata.category(char) not in {"Cc", "Cf", "Cs"}
+            )
+        return json.dumps(payload, ensure_ascii=False)
     
     @classmethod
     def from_dict(cls, data: dict) -> AudioMessage:

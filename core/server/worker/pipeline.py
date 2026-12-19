@@ -9,12 +9,16 @@
 
 import re
 import time
+from config_server import ServerConfig
 from core.server.state import WorkerState, console
-from core.server.schema import Task, Result
+from core.server.schema import Task, Result, RecognitionSession
 from core.server.formatter import TextFormatter
 from core.tools.token_sync import sync_tokens_from_text
 from core.server.engines.base import EngineCapabilities
 from core.server.privacy import transcript_logging, transcript_logging_enabled
+from fork_server.inference_client import InferenceClient
+from fork_server.cohere import estimated_timings
+from fork_server.model_policy import COHERE_MODELS
 from .audio import process_audio_task
 from . import logger
 
@@ -25,6 +29,29 @@ from core.server.merger import (
     process_tokens_safely,
     tokens_to_text,
 )
+
+
+def decode_segment(recognizer, aligner, samples, *, sample_rate, source, context, language):
+    if isinstance(recognizer, InferenceClient):
+        return recognizer.recognize(
+            samples, sample_rate=sample_rate, source=source, context=context,
+            language=language, log_transcript=transcript_logging_enabled(),
+        )
+
+    stream = recognizer.create_stream()
+    stream.accept_waveform(sample_rate, samples)
+    recognizer.decode_stream(stream, context=context, language=language, source=source)
+    segment = stream.result
+    if (
+        source == 'file' and EngineCapabilities.TIMESTAMPS not in recognizer.capabilities
+        and aligner and segment.text.strip()
+    ):
+        logger.debug("正在对文件分片执行对齐补齐")
+        alignment = aligner.align(audio=samples, text=segment.text, language=language, offset_sec=0.0)
+        if alignment and alignment.items:
+            segment.tokens = [item.text for item in alignment.items]
+            segment.timestamps = [item.start_time for item in alignment.items]
+    return segment
 
 
 class TaskPipeline:
@@ -61,16 +88,35 @@ class TaskPipeline:
         with transcript_logging(getattr(task, "log_transcript", True)):
             return self._process(task)
 
+    def process_native(self, task: Task, cancelled) -> Result:
+        """Let the resident CrispASR model process one whole file."""
+        transcribe = getattr(self.recognizer, "transcribe_native", None)
+        if transcribe is None:
+            raise RuntimeError("The loaded recognition engine does not support native transcription")
+        payload = transcribe(
+            task.native, context=task.context, language=task.language, cancelled=cancelled,
+            deadline_monotonic=task.deadline_monotonic,
+        )
+        return Result(
+            task_id=task.task_id, socket_id=task.socket_id, type=task.type,
+            time_start=task.time_start, time_submit=task.time_submit, time_complete=time.time(),
+            is_final=True, text=payload["text"] if isinstance(payload, dict) else payload,
+            native_payload=payload,
+        )
+
     def _process(self, task: Task) -> Result:
         """处理音频片段，并在终止消息到达时完成会话。"""
         try:
             logger.info(f"任务 {task.task_id[:8]}, 语言={task.language}, 类型={task.type}")
             session = self.state.get_session(task.task_id, task.socket_id, task.type)
+            if getattr(task, "replace_preview", False):
+                # Keep queued preview objects intact while replacing all partial text and timings.
+                session.result = Result(task.task_id, task.socket_id, task.type)
             result = session.result
             samples = process_audio_task(task, result)
 
             if samples is not None:
-                self._recognize_segment(task, result, samples)
+                self._recognize_segment(task, session, samples)
             if task.is_final:
                 self._finalize(result)
 
@@ -92,12 +138,12 @@ class TaskPipeline:
                 logger.error("推理管线错误: [details redacted]", exc_info=False)
             raise
 
-    def _recognize_segment(self, task: Task, result: Result, samples) -> None:
-        stream = self.recognizer.create_stream()
-        stream.accept_waveform(task.samplerate, samples)
-        self.recognizer.decode_stream(stream, context=task.context, language=task.language)
-
-        segment = stream.result
+    def _recognize_segment(self, task: Task, session: RecognitionSession, samples) -> None:
+        result = session.result
+        segment = decode_segment(
+            self.recognizer, self.aligner, samples,
+            sample_rate=task.samplerate, source=task.type, context=task.context, language=task.language,
+        )
         if transcript_logging_enabled():
             logger.info(f'模型输出：{segment.text}')
             console.print(f'\033[0G  模型输出：[cyan]{segment.text}', soft_wrap=True)
@@ -106,33 +152,28 @@ class TaskPipeline:
             console.print('\033[0G  模型输出：[dim]<redacted>', soft_wrap=True)
         self._process_simple_merge(result, segment.text)
 
-        tokens = segment.tokens
-        timestamps = segment.timestamps
-        if (
-            task.type == 'file'
-            and EngineCapabilities.TIMESTAMPS not in self.recognizer.capabilities
-            and self.aligner
-            and segment.text.strip()
+        # Both the local adapter and the split inferencer return empty tokens
+        # when a successful Cohere decode has no complete word alignment.
+        estimated = False
+        if task.type == "file" and not segment.tokens and segment.text.strip() and (
+            getattr(self.recognizer, "cohere", False)
+            or (isinstance(self.recognizer, InferenceClient) and ServerConfig.model_type in COHERE_MODELS)
         ):
-            logger.debug("正在对文件分片执行对齐补齐")
-            alignment = self.aligner.align(
-                audio=samples,
-                text=segment.text,
-                language=task.language,
-                offset_sec=0.0,
-            )
-            if alignment and alignment.items:
-                tokens = [item.text for item in alignment.items]
-                timestamps = [item.start_time for item in alignment.items]
+            segment.tokens, segment.timestamps = estimated_timings(segment.text, len(samples) / task.samplerate)
+            estimated = True
+        estimated_boundary = estimated or getattr(session, "estimated_tail", False)
+        if segment.tokens:
+            session.estimated_tail = estimated
 
         # Token 拼接器会在尚无历史 token 时直接采用本片段。
         result.tokens, result.timestamps = merge_tokens_by_sequence_matcher(
             prev_tokens=result.tokens,
             prev_timestamps=result.timestamps,
-            new_tokens=process_tokens_safely(tokens),
-            new_timestamps=list(timestamps),
+            new_tokens=process_tokens_safely(segment.tokens),
+            new_timestamps=list(segment.timestamps),
             offset=task.offset,
             overlap=task.overlap,
+            estimated_boundary=estimated_boundary,
         )
         result.text_accu = tokens_to_text(result.tokens)
 
