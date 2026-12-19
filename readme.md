@@ -224,6 +224,7 @@ CAPSWRITER_HTTP_API_ENABLE=true
 CAPSWRITER_HTTP_API_KEY=replace-with-a-long-random-token
 CAPSWRITER_HTTP_API_PUBLISH_HOST=127.0.0.1
 CAPSWRITER_HTTP_API_PORT=6017
+# Only separate frontends and development servers need CORS. Omit the next line for the integrated console.
 CAPSWRITER_HTTP_API_CORS_ORIGINS=http://127.0.0.1:8080,http://localhost:8080,http://127.0.0.1:5173,http://localhost:5173
 ```
 
@@ -248,7 +249,14 @@ These examples assume the HTTP API is at `http://127.0.0.1:6017` with the key
 
 ### Web Console: record or upload in a browser
 
-With the HTTP API enabled on a v4 server, open `http://127.0.0.1:6017/` and enter your key to view status, inspect recent events and test transcription. Set `CAPSWRITER_SETTINGS_ENABLE=true` to manage settings. The optional `web` profile keeps a separate frontend on port 8080. [Web deployment](docs/en/web-console.md) · [v4 development record](docs/V4.md)
+With the HTTP API enabled on a v4 server, open `http://127.0.0.1:6017/` and enter your key to view status, inspect recent events and test transcription. Set `CAPSWRITER_SETTINGS_ENABLE=true` to manage settings. [Web deployment](docs/en/web-console.md) · [v4 development record](docs/V4.md)
+
+For a separate frontend, keep the CORS setting above, run the following command and open `http://127.0.0.1:8080`. This example runs the browser and server on the same machine.
+
+```bash
+CAPSWRITER_WEB_API_BASE=http://127.0.0.1:6017 \
+  docker compose --profile web up -d capswriter-web
+```
 
 Development mode for frontend work (Node.js 24):
 

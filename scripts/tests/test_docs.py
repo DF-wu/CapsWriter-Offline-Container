@@ -167,7 +167,9 @@ class DocumentationTest(unittest.TestCase):
                     source,
                 )
                 self.assertIn("http://127.0.0.1:8080", source)
+                self.assertIn("`http://127.0.0.1:6017/`", source)
                 self.assertIn("CAPSWRITER_WEB_API_BASE=http://127.0.0.1:6017", source)
+                self.assertIn("docker compose --profile web up -d capswriter-web", source)
                 self.assertIn(
                     "CAPSWRITER_HTTP_API_KEY=replace-with-a-long-random-token",
                     source,

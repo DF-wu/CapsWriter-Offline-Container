@@ -213,6 +213,7 @@ CAPSWRITER_HTTP_API_ENABLE=true
 CAPSWRITER_HTTP_API_KEY=replace-with-a-long-random-token
 CAPSWRITER_HTTP_API_PUBLISH_HOST=127.0.0.1
 CAPSWRITER_HTTP_API_PORT=6017
+# 僅獨立前端或開發伺服器需要跨來源設定。同源工作臺可省略下一行。
 CAPSWRITER_HTTP_API_CORS_ORIGINS=http://127.0.0.1:8080,http://localhost:8080,http://127.0.0.1:5173,http://localhost:5173
 ```
 
@@ -236,7 +237,14 @@ curl http://127.0.0.1:6017/ready
 
 ### Web Console：瀏覽器錄音或上傳
 
-在 v4 伺服器開啟 HTTP API 後，前往 `http://127.0.0.1:6017/`，輸入金鑰即可查看運作狀況、最近事件和測試轉錄。要管理設定請另開 `CAPSWRITER_SETTINGS_ENABLE=true`。需要獨立前端時，可沿用 `web` profile 與 8080 連接埠。[Web 部署](docs/zh-TW/web-console.md) · [v4 開發紀錄](docs/V4.md)
+在 v4 伺服器開啟 HTTP API 後，前往 `http://127.0.0.1:6017/`，輸入金鑰即可查看運作狀況、最近事件和測試轉錄。要管理設定請另開 `CAPSWRITER_SETTINGS_ENABLE=true`。[Web 部署](docs/zh-TW/web-console.md) · [v4 開發紀錄](docs/V4.md)
+
+若仍需獨立前端，保留上方的 CORS 設定，執行下列指令後開啟 `http://127.0.0.1:8080`。範例假設瀏覽器與伺服器在同一台主機。
+
+```bash
+CAPSWRITER_WEB_API_BASE=http://127.0.0.1:6017 \
+  docker compose --profile web up -d capswriter-web
+```
 
 想改前端時用開發模式（需 Node.js 24）：
 
