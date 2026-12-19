@@ -6,7 +6,7 @@
 
 - 需要省約 490 MiB，又常在有噪音的環境聽寫，可先試 Q6_K。這批加噪音訊的錯誤數和 Q8_0 相同，但 CPU 短句最慢。
 - 需要省約 1 GiB、和其他模型共用顯卡，或只有 CPU 時，Q4_K 的收益最明確。CPU 短句中位數減少 362 ms，長檔快約 9%。嘈雜環境要留意多出的錯字。
-- 本次實驗使用隔離模型卷，未更動既有 Musci 服務或模型選擇。2026-12-19 起 v4 標準版可用 [`CAPSWRITER_COHERE_QUANTIZATION`](../../../zh-TW/cohere-transcribe-2.md) 選擇三種量化，預設 Q8_0。
+- 本次實驗使用隔離模型卷，未更動既有 Musci 服務或模型選擇。2026-12-19 起 v4 標準版可用 [`CAPSWRITER_COHERE_QUANTIZATION`](../../../zh-TW/cohere-transcribe-2.md) 選擇三種量化，發行版預設 Q6_K。
 
 ## 聽寫要改多少字
 

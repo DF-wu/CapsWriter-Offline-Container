@@ -1,6 +1,6 @@
-# CapsWriter V3 system architecture
+# CapsWriter V4 system architecture
 
-[Documentation home](README.md) · [繁體中文](../zh-TW/architecture.md) · [Getting started](getting-started.md) · [V2 → V3 migration](migration-v2-to-v3.md)
+[Documentation home](README.md) · [繁體中文](../zh-TW/architecture.md) · [Getting started](getting-started.md) · [V3 → V4 migration](migration-v3-to-v4.md)
 
 The desktop client captures speech and delivers text to the foreground application. The server owns speech recognition. You can run both on one Windows machine, point the desktop at a GPU server, or use that server's optional HTTP API from a browser or a script. All clients of one server instance share its selected ASR model.
 
@@ -11,8 +11,8 @@ flowchart TB
     accTitle: Client connections and server processes
     accDescr: The desktop uses WebSocket. Browsers, terminal clients and SDKs use HTTP. Both paths feed one recognizer.
     desktop["Desktop"] -->|PCM| ws["WebSocket<br/>6016"]
-    web["Web UI<br/>8080"] -->|Page| browser["Browser"]
-    browser --> http["HTTP API<br/>6017"]
+    web["Optional Web UI<br/>8080"] -->|Page| browser["Browser"]
+    browser --> http["HTTP API + Web<br/>6017"]
     tools["CLI / TUI<br/>SDK"] --> http
     ws --> tasks["Task queue"]
     http --> tasks
@@ -22,11 +22,11 @@ flowchart TB
 | Client | Input and transport | Where the result goes |
 |---|---|---|
 | Desktop | Global shortcut and microphone, or a dropped media file. Sends PCM frames over WebSocket. | Types or pastes dictation, offers recovery from the tray, or writes transcript and subtitle files beside the input. [Desktop guide](usage.md) |
-| Web Console | The browser records or selects a file. Nginx serves the UI. The **browser** uploads directly to its configured API root. | The user can edit and download text, retrieve the original response, or reopen a browser history entry. [Web guide](web-console.md) |
+| Web Console | The browser records or selects a file. The HTTP server serves the UI on 6017. A separate Nginx image remains optional. The **browser** uploads directly to its configured API root. | The user can edit and download text, retrieve the original response, or reopen a browser history entry. [Web guide](web-console.md) |
 | CLI / TUI | The CLI submits files and batches from a shell. The TUI accepts a file or an optional microphone recording. Both use HTTP. | Standard output or explicit output files for the CLI, a keyboard-driven review and save workflow for the TUI. [CLI](cli-client.md) · [TUI](tui.md) |
 | OpenAI SDK / curl | Multipart upload to `POST /v1/audio/transcriptions`. The API model name `whisper-1` maps to the server's configured recognizer. | One complete response in JSON, verbose JSON, plain text, SRT or VTT. [HTTP API](openai-api.md) |
 
-Compose publishes the host ports on loopback by default. The Web and HTTP services are separate opt-ins. A browser opened on a second machine needs an API root reachable from that machine and an allowed browser origin. The native WebSocket listener has its own access boundary. HTTP Bearer authentication applies to HTTP routes, so remote desktop access needs a trusted network or an authenticated tunnel. [Deployment](deployment.md) · [Compose settings](../compose.md)
+Compose publishes the host ports on loopback by default. Enabling HTTP also serves the console. A browser opened on a second machine needs an API root reachable from that machine and an allowed browser origin. The native WebSocket listener has its own access boundary. HTTP Bearer authentication applies to HTTP routes, so remote desktop access needs a trusted network or an authenticated tunnel. [Deployment](deployment.md) · [Compose settings](../compose.md)
 
 ## From speech to text
 
@@ -67,6 +67,7 @@ The parent starts the recognizer child and waits for model initialization, then 
 | Official Qwen3-ASR, the default | `CAPSWRITER_MODEL_TYPE=qwen_asr` with empty GGUF source and digest. Two ONNX encoder files and a GGUF decoder form one checkpoint. The Qwen preset controls placement of the split stages. |
 | Fun-ASR-Nano | `CAPSWRITER_MODEL_TYPE=fun_asr_nano`. An ONNX encoder/adaptor and CTC stage, a GGUF decoder and a token file form the low-latency option. |
 | Full-audio Qwen GGUF, including Musci Q4_K and Q8_0 | Select a source with `CAPSWRITER_QWEN_GGUF_SOURCE`. The worker adapter manages a private CrispASR process. The standard server image runs it on CPU by default or on an exposed NVIDIA GPU when `CAPSWRITER_QWEN_GGUF_BACKEND=cuda`. [GGUF deployment](qwen-gguf-override.md) |
+| [Cohere Transcribe 2](cohere-transcribe-2.md) | Linux amd64 containers use CrispASR’s `cohere_v2` on CPU or CUDA. Standard defaults to Q6_K. |
 
 **Disk.** The Docker bootstrap keeps one active set of managed ASR weights in `/app/models`. A switch removes superseded weights before downloading the selected set. Matching verified files can be reused offline when the runtime is also available. A failed download leaves the new selection pending until a successful retry. The independent imports volume preserves user-supplied GGUFs. Concurrent servers using different models need separate active model volumes. [Model storage](deployment.md) · [Asset preparation](../../docker/server/download_models.py)
 
@@ -98,7 +99,7 @@ On the HTTP path, transcript and prompt logging is disabled by default. Desktop 
 |---|---|
 | Pull request checks | CI checks the source, Compose variants, HTTP contract, lifecycle and TUI. The portability workflow tests Windows and Linux and builds two Windows x64 ZIPs. [CI](../../.github/workflows/ci.yml) · [Portability](../../.github/workflows/portability.yml) |
 | Linux container publication | Separate workflows build the `linux/amd64` server and Web Console images from `master`. Each publishes a commit tag to GHCR, and promotes the verified digest to `latest` after rechecking the branch tip. [Server image](../../.github/workflows/publish-server-image.yml) · [Web image](../../.github/workflows/publish-web-image.yml) |
-| Tagged desktop release | A `fork-v*` release tag on a reviewed `master` commit triggers fresh gates and creates a draft with the Windows x64 full and client-only ZIPs, source ZIP and checksums. A maintainer verifies and publishes the packages and validation record on the [release page](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v3.0.1). The Linux X11 desktop client can also run from source. [Release workflow](../../.github/workflows/release.yml) · [Platform support](desktop-portability.md) |
+| Tagged desktop release | A `fork-v*` release tag on a reviewed `master` commit triggers fresh gates and creates a draft with the Windows x64 full and client-only ZIPs, source ZIP and checksums. A maintainer verifies and publishes the packages and validation record on the [release page](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v4.0.0). The Linux X11 desktop client can also run from source. [Release workflow](../../.github/workflows/release.yml) · [Platform support](desktop-portability.md) |
 
 ## Where to make a change
 

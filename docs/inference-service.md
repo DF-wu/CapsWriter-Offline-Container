@@ -13,7 +13,7 @@ docker compose -f compose.inference.yml ps
 
 兩個服務使用同一份映像，模型卷只掛到 Inferencer。範例預設以 CPU 執行，推論埠只在 Compose 網路中使用。`CAPSWRITER_MODEL_TYPE` 可選 `qwen_asr`、`fun_asr_nano`、`cohere-transcribe-2.0` 或 `cohere-transcribe-2.0-nano`。選 Qwen 時可搭配 `CAPSWRITER_QWEN_GGUF_SOURCE=musci-q4_k`。切換模型時對整個 Compose 專案執行上方指令，讓兩個服務的語言驗證及狀態顯示一致。模型常駐於 Inferencer，可單獨停止它來釋放資源。
 
-[Cohere Transcribe 2](zh-TW/cohere-transcribe-2.md) 的 `CAPSWRITER_COHERE_BACKEND` 與 `CAPSWRITER_COHERE_TRANSCRIPT_MODE` 只需設在 Inferencer。標準版由 Inferencer 讀取 `CAPSWRITER_COHERE_QUANTIZATION`（預設 `q8_0`，另有 `q6_k`、`q4_k`），啟動時只保留所選受管權重。Server 讀取 `CAPSWRITER_COHERE_FINAL_SECONDS`（預設 15，0 關閉整句重辨，最大 64）。兩項都可在同一份 `.env` 設定。選用 CUDA 時，將 NVIDIA 裝置映射到 Inferencer 並將 `CAPSWRITER_INFERENCE_HARDWARE` 由預設的 `cpu` 改為 `gpu`。
+[Cohere Transcribe 2](zh-TW/cohere-transcribe-2.md) 的 `CAPSWRITER_COHERE_BACKEND` 與 `CAPSWRITER_COHERE_TRANSCRIPT_MODE` 只需設在 Inferencer。標準版由 Inferencer 讀取 `CAPSWRITER_COHERE_QUANTIZATION`（預設 `q6_k`，另有 `q8_0`、`q4_k`），啟動時只保留所選受管權重。Server 讀取 `CAPSWRITER_COHERE_FINAL_SECONDS`（預設 15，0 關閉整句重辨，最大 64）。兩項都可在同一份 `.env` 設定。使用 v4 Compose 時，Cohere 的 `cuda` 選項會自動為 Inferencer 保留 NVIDIA GPU，Server 不掛載 GPU。主機須配置 NVIDIA Container Toolkit，硬體選項保留 `auto`。分離部署仍須設定共用的 `CAPSWRITER_INFERENCE_KEY`。
 
 HTTP 啟用時，CapsWriter Server 的 `/ready` 以 `checks.inferencer_ready` 回報推論服務狀態。若推論服務暫停，整體 readiness 回 `503`，工作依現有錯誤格式結束。Inferencer 再次可用時，新工作會重新連線。每次呼叫使用 `CAPSWRITER_INFERENCE_TIMEOUT` 作為網路逾時，預設 310 秒。
 

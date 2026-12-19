@@ -2,6 +2,37 @@
 
 > [Documentation home](README.md) · [繁體中文](../zh-TW/release-notes.md) · [Getting started](getting-started.md)
 
+## fork-v4.0.0 — Live dictation previews, portable settings and Cohere Transcribe 2
+
+**Back up your Windows installation, server settings and model volume before upgrading.** Extract the new ZIP into a separate directory. [Migration and rollback](migration-v3-to-v4.md) · [Downloads and checksums](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v4.0.0) · [First installation](getting-started.md)
+
+### Windows and dictation
+
+- Choose the client ZIP for a remote server. For local recognition on Windows, use the full ZIP and install the model and runtime separately. Cohere runs on the Linux amd64 server with Windows as a client.
+- Control Center puts connection, device, shortcut, hotword, replacement and LLM settings into a single `client-settings.json` v2 profile. Follow the migration guide to import custom files from a previous program directory. Exports can omit credentials and the local microphone.
+- Enable live previews in Connection, save, restart and open Recent transcripts from the tray. WebSocket clients should replace the preview for the same `task_id` and commit only once on `is_final=true`. HTTP uploads still return one complete response.
+
+### Server and Web console
+
+Set `CAPSWRITER_HTTP_API_ENABLE=true` and a strong API key. Visit `http://127.0.0.1:6017/` to inspect status, recent events and the last hour of HTTP transcription metrics, or record, upload and export a test. In-memory statistics reset on restart. Enable `CAPSWRITER_SETTINGS_ENABLE=true` and leave the corresponding environment values blank for console-managed settings. The standalone frontend on 8080 remains optional. Download browser history before changing origins.
+
+Continue using `whisper-1` for regular uploads. When listed by `/v1/models`, `capswriter-crispasr` adds native long-file processing, subtitles and speaker labels for recordings with distinct left and right channels. An isolated long-file worker needs additional RAM or VRAM. [Split deployment](../inference-service.md) requires a shared key.
+
+### Standard Cohere Transcribe 2
+
+Qwen3-ASR remains the default model. On Linux amd64 with an NVIDIA driver, NVIDIA Container Toolkit and recent Docker Compose, put these four settings in the v4 `.env` file.
+
+```dotenv
+CAPSWRITER_MODEL_TYPE=cohere-transcribe-2.0
+CAPSWRITER_COHERE_QUANTIZATION=q6_k
+CAPSWRITER_COHERE_BACKEND=cuda
+CAPSWRITER_COHERE_FINAL_SECONDS=30
+```
+
+Keep hardware selection at `auto`. Run `docker compose up -d capswriter-server`. Compose reserves the GPU and the container downloads and verifies Q6_K (1.80 GB) and CrispASR v0.8.60. CUDA failures stop startup. Select `cpu` for CPU inference. The example allows a full final pass for up to 30 seconds of dictation. The default is 15. Longer recordings and a zero limit use merged segments without truncation. [Configuration and limitations](cohere-transcribe-2.md) · [Benchmarks](../reports/experiments/cohere-quant-20261218/README.md)
+
+**Switching removes the previous managed weights before downloading the new file.** To reuse preview Q8_0 offline, pin `CAPSWRITER_COHERE_QUANTIZATION=q8_0` before the first recreation. Musci `musci-q4_k` now selects the imatrix checkpoint. Prepare the updated file or allow a download and clear a manually pinned old hash. To roll back, restore the v3 binaries, profile, Compose file, image and volumes, then test dictation.
+
 ## fork-v3.0.1 — NVIDIA server hotfix
 
 The 3.0.0 standard server image exited before loading Musci on NVIDIA because CrispASR could not find its CUDA 12 libraries. The Linux amd64 server image now includes those libraries. To use Musci Q8_0, expose the GPU to the container and set `CAPSWRITER_MODEL_TYPE=qwen_asr`, `CAPSWRITER_QWEN_GGUF_SOURCE=musci-q8_0`, and `CAPSWRITER_QWEN_GGUF_BACKEND=cuda`. Pull the updated image and recreate the server with its existing volumes. [Release downloads and image digests](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v3.0.1) · [Compose and Portainer setup](qwen-gguf-override.md#run-musci-on-nvidia) · [Issue #32](https://github.com/DF-wu/CapsWriter-Offline-Container/issues/32)

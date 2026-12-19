@@ -2,6 +2,37 @@
 
 > [文件首頁](README.md) · [English](../en/release-notes.md) · [開始使用](getting-started.md)
 
+## fork-v4.0.0 — 聽寫預覽、單檔設定與 Cohere Transcribe 2
+
+**升級前請備份 Windows 安裝目錄、伺服器設定與模型卷。** 建議先解壓到新目錄試用。從 v3 升級請依[完整遷移與回退指南](migration-v3-to-v4.md)操作。[下載與校驗碼](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v4.0.0) · [首次安裝](getting-started.md)
+
+### Windows 與即時聽寫
+
+- 連遠端或容器伺服器，下載 Client 版。要在 Windows 同機執行辨識，下載完整版並另裝模型與執行庫。Cohere Transcribe 2 在 Linux amd64 容器執行，Windows 使用 Client 連線。
+- 控制中心集中管理連線、裝置、快捷鍵、熱詞、替換規則和 LLM 角色。首次遷移後改用 `client-settings.json` v2。分享時可省略本機麥克風和金鑰。舊版程式目錄內的自訂檔案請按遷移指南匯入。
+- 在「連線」開啟「即時聽寫預覽」、儲存並重啟，從系統匣打開「最近逐字稿」。WebSocket 分段回傳預覽，放開按鍵後只送出一次定稿。自訂客戶端請依 `task_id` 更新同一筆文字。HTTP 檔案上傳仍在完成後回應。
+
+### 伺服器與 Web 工作臺
+
+啟用 `CAPSWRITER_HTTP_API_ENABLE=true` 並設定安全的 API 金鑰後，開啟 `http://127.0.0.1:6017/` 查看服務狀態、最近一小時的 HTTP 轉錄指標與事件，或直接試錄、上傳及匯出。重啟會清空記憶體內的統計。若要修改設定，另開 `CAPSWRITER_SETTINGS_ENABLE=true`。將要交由工作臺管理的環境變數留空。獨立的 8080 前端仍可選用，切換網址前請先下載瀏覽器歷史中的逐字稿。
+
+一般 HTTP 用戶端可繼續使用 `whisper-1`。當 `/v1/models` 列出 `capswriter-crispasr`，可選用原生長檔、字幕與左右聲道講者標記。講者標記需要內容不同的左右聲道。另開長檔推論行程會額外佔用記憶體或顯存。[分離部署](../inference-service.md)須另設共用金鑰。
+
+### Cohere Transcribe 2 標準版
+
+整體預設模型仍是 Qwen3-ASR。Linux amd64 主機已安裝 NVIDIA 驅動、NVIDIA Container Toolkit 和新版 Docker Compose 時，在 v4 的 `.env` 填入下列四行即可。
+
+```dotenv
+CAPSWRITER_MODEL_TYPE=cohere-transcribe-2.0
+CAPSWRITER_COHERE_QUANTIZATION=q6_k
+CAPSWRITER_COHERE_BACKEND=cuda
+CAPSWRITER_COHERE_FINAL_SECONDS=30
+```
+
+保留硬體設定 `auto`，執行 `docker compose up -d capswriter-server`。Compose 自動要求 GPU，容器下載並驗證標準版 Q6_K（約 1.80 GB）與 CrispASR v0.8.60。CUDA 失敗會停止啟動。若無 NVIDIA，將後端改成 `cpu`。範例的 30 秒是放開按鍵後整句重辨的上限，預設 15 秒。設 0 或超過上限會拼接分段，錄音不會截短。[完整設定與限制](cohere-transcribe-2.md) · [量化實測](../reports/experiments/cohere-quant-20261218/README.md)
+
+**每個模型卷只保留一套受管權重，切換會先刪除舊檔。** 測試版 Q8_0 要離線沿用，首次重建前請固定 `CAPSWRITER_COHERE_QUANTIZATION=q8_0`。Musci 的 `musci-q4_k` 已更新為 imatrix 權重，請先備妥新檔或允許下載，並清除舊的自訂雜湊。若需回退，還原 v3 程式、JSON、Compose、映像及資料卷，再驗證聽寫。
+
 ## fork-v3.0.1 — NVIDIA 伺服器修正版
 
 3.0.0 標準伺服器映像在 NVIDIA 上執行 Musci 時，會因缺少 CrispASR 使用的 CUDA 12 函式庫而在載入權重前退出。此版本將這些函式庫納入 Linux amd64 伺服器映像。使用 Musci Q8_0 時，請讓容器取得 GPU，並設定 `CAPSWRITER_MODEL_TYPE=qwen_asr`、`CAPSWRITER_QWEN_GGUF_SOURCE=musci-q8_0` 與 `CAPSWRITER_QWEN_GGUF_BACKEND=cuda`。拉取新映像後，沿用現有資料卷重建伺服器即可。[下載與映像 digest](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v3.0.1) · [Compose 與 Portainer 設定](qwen-gguf-override.md#在-nvidia-執行-musci) · [Issue #32](https://github.com/DF-wu/CapsWriter-Offline-Container/issues/32)

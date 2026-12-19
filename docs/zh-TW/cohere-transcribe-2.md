@@ -4,26 +4,24 @@
 
 Windows 客戶端可直接連線至 Linux x86-64 Docker Server。模型在伺服器本機執行，無須 Cohere API 金鑰。Windows 與 Intel Mac 原生伺服器保留原有模型選項。
 
-| `CAPSWRITER_MODEL_TYPE` | 預設 Q8_0 權重 | 來源 |
+| `CAPSWRITER_MODEL_TYPE` | 預設權重 | 來源 |
 | --- | ---: | --- |
-| `cohere-transcribe-2.0` | 2.31 GB | [Cohere 標準版](https://huggingface.co/CohereLabs/cohere-transcribe-2.0) · [GGUF](https://huggingface.co/cstr/cohere-transcribe-2.0-GGUF) |
-| `cohere-transcribe-2.0-nano` | 504 MB | [Cohere Nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano) · [GGUF](https://huggingface.co/cstr/cohere-transcribe-2.0-nano-GGUF) |
+| `cohere-transcribe-2.0` | Q6_K · 1.80 GB | [Cohere 標準版](https://huggingface.co/CohereLabs/cohere-transcribe-2.0) · [GGUF](https://huggingface.co/cstr/cohere-transcribe-2.0-GGUF) |
+| `cohere-transcribe-2.0-nano` | Q8_0 · 504 MB | [Cohere Nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano) · [GGUF](https://huggingface.co/cstr/cohere-transcribe-2.0-nano-GGUF) |
 
 ## 啟動與切換
 
 1. 備份 Compose、`.env`、設定、模型卷與自備權重。每個模型卷只保留一套受管權重，切換時先移除舊權重。要並行比較請使用獨立專案、連接埠與模型卷。切換前請先備妥網路或完整的離線卷。
-2. 使用包含此功能的 v4 映像。從 v4 分支試跑可執行 `docker build -f docker/server/Dockerfile -t capswriter-server:v4-local .`，並在 `.env` 寫入 `CAPSWRITER_SERVER_IMAGE=capswriter-server:v4-local`。保留既有 HTTP 金鑰及其餘設定，加入下列值。
+2. 使用 v4 的 Compose 與伺服器映像。以下為 NVIDIA 範例，請保留原本的 HTTP 金鑰。
 
 ```dotenv
 CAPSWRITER_MODEL_TYPE=cohere-transcribe-2.0
-CAPSWRITER_COHERE_QUANTIZATION=q8_0
-CAPSWRITER_COHERE_FINAL_SECONDS=15
-CAPSWRITER_COHERE_BACKEND=cpu
-CAPSWRITER_COHERE_TRANSCRIPT_MODE=verbatim
-CAPSWRITER_NUM_THREADS=4
+CAPSWRITER_COHERE_QUANTIZATION=q6_k
+CAPSWRITER_COHERE_BACKEND=cuda
+CAPSWRITER_COHERE_FINAL_SECONDS=30
 ```
 
-3. NVIDIA 主機可啟用 Compose 的 NVIDIA 區塊，設 `CAPSWRITER_INFERENCE_HARDWARE=gpu` 和 `CAPSWRITER_COHERE_BACKEND=cuda`。CUDA 初始化失敗會報錯。要改用 CPU，請明確改回 `cpu`。Qwen 的權重來源、SHA-256、溫度及後端設定不影響 Cohere。
+3. 主機須有 NVIDIA 驅動與 NVIDIA Container Toolkit。建議使用 Docker Compose v2.39.4 或更新版本。模型與後端請用小寫。Compose 自動掛載 GPU，保留硬體設定 `auto` 與原本註解的 NVIDIA 區塊即可。伺服器自動選擇 CrispASR 的 `cohere_v2`。CUDA 啟動失敗會報錯。沒有 NVIDIA 時將後端改成 `cpu`（預設）。直接用 Docker 或自訂部署須自行提供 GPU。
 4. 執行 `docker compose up -d capswriter-server`。首次啟動下載指定權重及 [CrispASR v0.8.60](https://github.com/CrispStrobe/CrispASR/releases/tag/v0.8.60)，核對大小和 SHA-256。離線部署可先在同架構、同 CPU 指令集及相同後端的連網主機啟動，停止後複製整個模型卷及相同映像。若使用 Web 設定管理，請明確設定 `CAPSWRITER_MODEL_TYPE=` 並重建容器，之後從「辨識模型」選擇、儲存並重啟。
 5. [分離部署](../inference-service.md) 請以 `docker compose -f compose.inference.yml up -d --build` 同步兩個服務。此模式的 HTTP 模型清單只提供 `whisper-1`。
 
@@ -33,8 +31,8 @@ CAPSWRITER_NUM_THREADS=4
 
 | 參數值 | 下載量 | 建議 |
 | --- | ---: | --- |
-| `q8_0`（預設） | 2.31 GB | 顯存充足，優先考慮辨識品質 |
-| `q6_k` | 1.80 GB | 希望較 Q8_0 少用約 490 MiB 顯存 |
+| `q8_0` | 2.31 GB | 顯存充足，優先考慮辨識品質 |
+| `q6_k`（預設） | 1.80 GB | 希望較 Q8_0 少用約 490 MiB 顯存 |
 | `q4_k` | 1.25 GB | 顯存有限或 CPU 部署 |
 
 每個模型卷只保留一份受管 ASR 權重。容器啟動時核對所選權重的大小與 SHA-256，檔案有效就離線沿用。切換時先清除舊受管權重再下載。若下載失敗，舊版不會自動復原，請恢復網路後重試，或還原備份卷。設定無效會在清除前報錯。執行檔、使用者自備的匯入檔與外部備份另計。用 `docker compose logs capswriter-server` 確認實際的 `cohere-transcribe-2-*.gguf` 檔名。分離部署請查看 `capswriter-inferencer` 日誌。

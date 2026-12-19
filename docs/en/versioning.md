@@ -2,13 +2,13 @@
 
 > [Documentation home](README.md) · [繁體中文](../zh-TW/versioning.md) · English
 
-V4 is the development track. See the [V3 to V4 migration guide](migration-v3-to-v4.md) for upgrade and rollback steps. The latest published release is `fork-v3.0.1`. Fork versions are independent of upstream v2.6.
+V4 is the current release series. See the [V3 to V4 migration guide](migration-v3-to-v4.md) for upgrade and rollback steps. The latest published release is `fork-v4.0.0`. Fork versions are independent of upstream v2.6.
 
 ## Tracks and authoritative refs
 
 | Track | Reference | Policy |
 |---|---|---|
-| V4 | `v4` | Integrate desktop, server and client changes here before merging to `master`. |
+| V4 | `fork-v4.*` | Tag reviewed commits on `master`. |
 | V3 | `fork-v3.*` | Use release tags to reproduce a published build. |
 | V2 | `fork-v2.*` | Historical releases for reproduction and rollback. |
 | V1 (Legacy, EOL) | `maintenance/v1` | Historical source only. No fixes, security updates, backports, upstream syncs or new releases. |
@@ -17,7 +17,7 @@ PR #5 completed the final V1 upstream refresh through `84912d5` and migrated the
 
 ## Version and image names
 
-- v2 and v3 release tags use `fork-v2.<minor>.<patch>` and `fork-v3.<minor>.<patch>`
+- V4 release tags use `fork-v4.<minor>.<patch>`
 - release candidates append the SemVer pre-release suffix `-rc.<n>` and are
   marked as GitHub pre-releases; a final tag never reuses an RC tag
 - image workflows on `master` publish immutable `sha-<full-git-sha>` plus a
@@ -29,9 +29,9 @@ release tags.
 
 ### Current release and publication boundary
 
-In `fork-v3.0.1`, both the package and server runtime identify as `3.0.1`. The `/health` and `/ready` responses expose this as `fork_version` and retain upstream `version: "2.6"`. V2.2.0 used `fork_version: "2.2.0"`. [V3 release notes](release-notes.md) · [V2 → V3 migration and rollback](migration-v2-to-v3.md)
+In `fork-v4.0.0`, both the package and server runtime identify as `4.0.0`. The `/health` and `/ready` responses expose this as `fork_version` and retain upstream `version: "2.6"`. V2.2.0 used `fork_version: "2.2.0"`. [V4 release notes](release-notes.md) · [V3 → V4 migration and rollback](migration-v3-to-v4.md)
 
-Merging to `master` starts both GHCR image workflows. Use the immutable image references from the release to deploy that version. Its `VALIDATION.md` attachment records the tag commit, CI and packaging runs, ZIP checksums and image digests. Updating an external Portainer stack is a separate deployment. [Release downloads](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v3.0.1) · [Release procedure](releasing.md)
+Merging to `master` starts both GHCR image workflows. Use the immutable image references from the release to deploy that version. Its `VALIDATION.md` attachment records the tag commit, CI and packaging runs, ZIP checksums and image digests. Updating an external Portainer stack is a separate deployment. [Release downloads](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v4.0.0) · [Release procedure](releasing.md)
 
 ## Moving from v1 to v2
 

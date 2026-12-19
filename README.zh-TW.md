@@ -18,9 +18,9 @@
 
 **開始使用** · [在 Windows 聽寫](docs/zh-TW/getting-started.md#路徑-awindows-desktop) · [架設 Linux 伺服器](docs/zh-TW/getting-started.md#路徑-c-linux-container-server) · [用 NVIDIA 執行 Musci](docs/zh-TW/qwen-gguf-override.md#在-nvidia-執行-musci)
 
-**V4 原始碼** · [架設 Intel Mac 伺服器](docs/zh-TW/macos-intel-server.md) · [從 V3 升級](docs/zh-TW/migration-v3-to-v4.md)
+**V4** · [架設 Intel Mac 伺服器](docs/zh-TW/macos-intel-server.md) · [從 V3 升級](docs/zh-TW/migration-v3-to-v4.md)
 
-Windows x64 套件與 SHA-256 校驗碼可從 [V3.0.1 正式版](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v3.0.1)下載。已在使用 V2，請依 [V2 → V3 升級指南](docs/zh-TW/migration-v2-to-v3.md)備份並升級。
+Windows x64 套件與 SHA-256 校驗碼可從 [V4.0.0 正式版](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v4.0.0)下載。已在使用 V2，請依 [V2 → V3 升級指南](docs/zh-TW/migration-v2-to-v3.md)備份並升級。
 
 <details>
 <summary>展開完整目錄</summary>
@@ -75,7 +75,7 @@ Server 提供兩個介面，給不同的 Client 使用：
 |---|---:|---|
 | WebSocket `ws://127.0.0.1:6016` | 開啟 | Windows／Linux X11 桌面 Client |
 | OpenAI 相容 HTTP `http://127.0.0.1:6017` | **關閉，需明確啟用** | Web Console、CLI、TUI、OpenAI SDK、curl |
-| Web Console `http://127.0.0.1:8080` | 選用 | 只提供網頁；推論仍由 `:6017` 後面的 Server 執行 |
+| Web Console (web profile) `http://127.0.0.1:8080` | 選用 | 只提供網頁；推論仍由 `:6017` 後面的 Server 執行 |
 
 > [!TIP]
 > Web、CLI、TUI **不是**另一套辨識引擎，它們都要連到「已啟用 HTTP API」的
@@ -98,7 +98,7 @@ Server 提供兩個介面，給不同的 Client 使用：
 
 ### 1. 下載並解壓
 
-到 [V3.0.1 發行頁](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v3.0.1)
+到 [V4.0.0 發行頁](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v4.0.0)
 下載 `CapsWriter-Offline-windows-x86_64.zip`，**整個資料夾**解壓到一般路徑（例如
 `D:\CapsWriter-Offline`）。可先用附帶的 `SHA256SUMS` 驗證檔案。
 
@@ -181,7 +181,7 @@ Qwen3-ASR 需要兩個檔案（都有固定 SHA-256）：
 需求：`linux/amd64`、Docker Engine 與 Compose plugin，以及數 GB 的模型空間。GPU 為選用。
 
 ```bash
-git clone --branch fork-v3.0.1 --depth 1 https://github.com/DF-wu/CapsWriter-Offline-Container.git
+git clone --branch fork-v4.0.0 --depth 1 https://github.com/DF-wu/CapsWriter-Offline-Container.git
 cd CapsWriter-Offline-Container
 cp .env.example .env
 release_commit=$(git rev-parse HEAD)
@@ -236,13 +236,7 @@ curl http://127.0.0.1:6017/ready
 
 ### Web Console：瀏覽器錄音或上傳
 
-```bash
-CAPSWRITER_WEB_API_BASE=http://127.0.0.1:6017 \
-  docker compose --profile web up -d capswriter-web
-```
-
-開啟 `http://127.0.0.1:8080`，確認 API 位址為 `http://127.0.0.1:6017`，並輸入金鑰。
-開發中的整合工作臺、Windows 單檔設定和推論後端評估見 [v4 開發紀錄](docs/V4.md)。
+在 v4 伺服器開啟 HTTP API 後，前往 `http://127.0.0.1:6017/`，輸入金鑰即可查看運作狀況、最近事件和測試轉錄。要管理設定請另開 `CAPSWRITER_SETTINGS_ENABLE=true`。需要獨立前端時，可沿用 `web` profile 與 8080 連接埠。[Web 部署](docs/zh-TW/web-console.md) · [v4 開發紀錄](docs/V4.md)
 
 想改前端時用開發模式（需 Node.js 24）：
 
@@ -318,7 +312,7 @@ diarization。完整範圍見 [OpenAI 相容 API](docs/zh-TW/openai-api.md)。
 |---|---:|---|:---:|
 | **Qwen3-ASR 1.7B**（`qwen_asr`，預設） | 1.95 GB | 優先維護，適用中英混合聽寫，可用 Vulkan／CUDA 加速 | ✅ |
 | **Fun-ASR-Nano**（`fun_asr_nano`） | 0.83 GB | 次要維護，適用資源較少的機器與服務端熱詞 | ✅ |
-| [Cohere Transcribe 2](docs/zh-TW/cohere-transcribe-2.md)（`cohere-transcribe-2.0`） | 1.25–2.31 GB | v4 Linux x86-64 Docker，支援 CPU、CUDA 與 14 種語言。用 `CAPSWRITER_COHERE_QUANTIZATION` 選 Q8_0、Q6_K 或 Q4_K | ✅ |
+| [Cohere Transcribe 2](docs/zh-TW/cohere-transcribe-2.md)（`cohere-transcribe-2.0`） | 1.25–2.31 GB | v4 Linux x86-64 Docker，支援 CPU、CUDA 與 14 種語言。用 `CAPSWRITER_COHERE_QUANTIZATION` 選 Q6_K（預設）、Q8_0 或 Q4_K | ✅ |
 | [Cohere Transcribe 2 Nano](docs/zh-TW/cohere-transcribe-2.md)（`cohere-transcribe-2.0-nano`） | 504 MB | 相同 v4 伺服器上的輕量 Q8_0 版本 | ✅ |
 
 Docker 以 `CAPSWRITER_MODEL_TYPE` 選模型。Windows 原生伺服器支援 Qwen 和 Fun-ASR，在 `user/config_server.py` 設定
@@ -339,7 +333,7 @@ SenseVoice 與 Paraformer 已在 V3 退役。原本使用這兩個模型的部�
 | Client | [Web Console](docs/zh-TW/web-console.md) · [CLI](docs/zh-TW/cli-client.md) · [TUI](docs/zh-TW/tui.md) · [OpenAI 相容 API](docs/zh-TW/openai-api.md) |
 | 版本與發行 | [Release notes](docs/zh-TW/release-notes.md) · [版本政策](docs/zh-TW/versioning.md) · [驗證](docs/verification.md) |
 | V3 審閱者 | [V3 設計與驗收](docs/zh-TW/v3-readiness.md) |
-| 開發者 | [開發流程](docs/development.md) · [V3 系統架構](docs/zh-TW/architecture.md) · [上游同步](docs/upstream-sync-guide.md) · [文件首頁](docs/zh-TW/README.md) |
+| 開發者 | [開發流程](docs/development.md) · [V4 系統架構](docs/zh-TW/architecture.md) · [上游同步](docs/upstream-sync-guide.md) · [文件首頁](docs/zh-TW/README.md) |
 
 ## 常見問題
 
@@ -383,8 +377,8 @@ Server 的 `CAPSWRITER_HTTP_API_KEY` 相同。
 
 ## 版本、Upstream 與授權
 
-- 發行標籤為 `fork-v3.0.1`。`/health` 與 `/ready` 回報 `fork_version: "3.0.1"` 與上游版本 `version: "2.6"`。[版本政策](docs/zh-TW/versioning.md)
-- Linux 伺服器與 Web 映像在 GHCR 使用 `sha-<完整提交雜湊>` 標籤。要讓每次部署都使用相同映像，可固定 [V3.0.1 發行頁](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v3.0.1)列出的 digest。
+- 發行標籤為 `fork-v4.0.0`。`/health` 與 `/ready` 回報 `fork_version: "4.0.0"` 與上游版本 `version: "2.6"`。[版本政策](docs/zh-TW/versioning.md)
+- Linux 伺服器與 Web 映像在 GHCR 使用 `sha-<完整提交雜湊>` 標籤。要讓每次部署都使用相同映像，可固定 [V4.0.0 發行頁](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v4.0.0)列出的 digest。
 - 本 fork 基於 [HaujetZhao/CapsWriter-Offline](https://github.com/HaujetZhao/CapsWriter-Offline)，
   模型、推論演算法與桌面體驗來自 upstream；fork 增加的是跨平台部署、HTTP API、
   多種 Client、安全邊界與發行流程。喜歡這個專案，也請支持

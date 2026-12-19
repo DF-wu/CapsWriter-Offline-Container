@@ -2,9 +2,7 @@
 
 > [文件首頁](README.md) · [English](../en/web-console.md) · [Server 與 Client 分工](server-and-clients.md)
 
-Web Console 是 **Client**，不是 ASR Server。Static file 由 `8080` 提供；browser
-再把音訊送到 CapsWriter Server 選用的 HTTP API `6017`。Browser 不會載入辨識
-model。
+v4 啟用 HTTP API 後，直接開啟 `http://127.0.0.1:6017/`，使用 API 金鑰查看狀態、最近事件並測試轉錄。啟用 `CAPSWRITER_SETTINGS_ENABLE=true` 後可管理設定。辨識由伺服器執行。以下介紹選用的 8080 獨立部署，使用同源工作臺可略過獨立前端與跨來源設定。
 
 ![CapsWriter Web Console data flow：browser 輸入經 HTTP API 送到本機 ASR worker](../assets/web-console-architecture.svg)
 

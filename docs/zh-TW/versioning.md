@@ -2,13 +2,13 @@
 
 > [文件首頁](README.md) · 繁體中文 · [English](../en/versioning.md)
 
-目前以 V4 為開發主線。升級與回復方式請見 [V3 至 V4 移轉指南](migration-v3-to-v4.md)。最新正式版為 `fork-v3.0.1`。本 fork 的版本號與上游 v2.6 各自獨立。
+目前正式版本為 V4 系列。升級與回復方式請見 [V3 至 V4 移轉指南](migration-v3-to-v4.md)。最新正式版為 `fork-v4.0.0`。本 fork 的版本號與上游 v2.6 各自獨立。
 
 ## 維護軌與權威 ref
 
 | 世代 | 版本來源 | 政策 |
 |---|---|---|
-| V4 | `v4` | 桌面端、伺服器與用戶端的變更先在此整合，再合併至 `master`。 |
+| V4 | `fork-v4.*` | 於通過審閱的 `master` 提交建立發行標籤。 |
 | V3 | `fork-v3.*` | 使用發行標籤重建已發布的版本。 |
 | V2 | `fork-v2.*` | 歷史版本，供重建與回復使用。 |
 | V1（Legacy，已停止支援） | `maintenance/v1` | 僅保留歷史原始碼。停止錯誤修正、安全更新、修補回移、上游同步與發版。 |
@@ -17,7 +17,7 @@ PR #5 已完成 V1 最後一次上游同步至 `84912d5`，並將整合程式遷
 
 ## 版本與 image 命名
 
-- v2、v3 的發行標籤分別使用 `fork-v2.<minor>.<patch>`、`fork-v3.<minor>.<patch>`
+- V4 的發行標籤使用 `fork-v4.<minor>.<patch>`
 - Release candidate 加 SemVer pre-release suffix `-rc.<n>`，並標記為 GitHub
   pre-release；final tag 不會重用 RC tag
 - `master` 自動發布的 image tag：不可變的 `sha-<full-git-sha>`，以及只對
@@ -28,9 +28,9 @@ PR #5 已完成 V1 最後一次上游同步至 `84912d5`，並將整合程式遷
 
 ### 目前版本與發布邊界
 
-`fork-v3.0.1` 的套件與伺服器版本均為 `3.0.1`。`/health`、`/ready` 會回傳 `fork_version: "3.0.1"` 及上游的 `version: "2.6"`。V2.2.0 的 `fork_version` 為 `2.2.0`。[V3 發行說明](release-notes.md) · [從 V2 升級與回復](migration-v2-to-v3.md)
+`fork-v4.0.0` 的套件與伺服器版本均為 `4.0.0`。`/health`、`/ready` 會回傳 `fork_version: "4.0.0"` 及上游的 `version: "2.6"`。V2.2.0 的 `fork_version` 為 `2.2.0`。[V4 發行說明](release-notes.md) · [從 V3 升級與回復](migration-v3-to-v4.md)
 
-合併到 `master` 就會啟動兩個 GHCR 映像的發布工作。需要部署指定版本時，請使用發行頁列出的固定映像。附件 `VALIDATION.md` 記錄標籤所指的提交、CI、打包流程、ZIP 校驗碼及映像 digest。外部 Portainer stack 需另行部署。[正式版下載](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v3.0.1) · [發布流程](releasing.md)
+合併到 `master` 就會啟動兩個 GHCR 映像的發布工作。需要部署指定版本時，請使用發行頁列出的固定映像。附件 `VALIDATION.md` 記錄標籤所指的提交、CI、打包流程、ZIP 校驗碼及映像 digest。外部 Portainer stack 需另行部署。[正式版下載](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v4.0.0) · [發布流程](releasing.md)
 
 ## 從 v1 移轉至 v2
 

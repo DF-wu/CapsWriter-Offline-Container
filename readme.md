@@ -18,9 +18,9 @@ English · [繁體中文](README.zh-TW.md)
 
 **Get started** · [Dictate on Windows](docs/en/getting-started.md#path-a-windows-desktop) · [Run a Linux server](docs/en/getting-started.md#path-c-linux-container-server) · [Use Musci on NVIDIA](docs/en/qwen-gguf-override.md#run-musci-on-nvidia)
 
-**V4 source** · [Run an Intel Mac server](docs/en/macos-intel-server.md) · [Migrate from V3](docs/en/migration-v3-to-v4.md)
+**V4** · [Run an Intel Mac server](docs/en/macos-intel-server.md) · [Migrate from V3](docs/en/migration-v3-to-v4.md)
 
-Download the Windows x64 ZIPs and checksums from the [V3.0.1 release](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v3.0.1). Already running V2? Follow the [V2 → V3 migration guide](docs/en/migration-v2-to-v3.md).
+Download the Windows x64 ZIPs and checksums from the [V4.0.0 release](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v4.0.0). Already running V2? Follow the [V2 → V3 migration guide](docs/en/migration-v2-to-v3.md).
 
 <details>
 <summary>Browse the full README</summary>
@@ -77,7 +77,7 @@ The server exposes two interfaces for different clients:
 |---|---:|---|
 | WebSocket `ws://127.0.0.1:6016` | On | Windows / Linux X11 desktop client |
 | OpenAI-compatible HTTP `http://127.0.0.1:6017` | **Off; explicit opt-in** | Web Console, CLI, TUI, OpenAI SDK, curl |
-| Web Console `http://127.0.0.1:8080` | Optional | UI only; inference still runs on the server behind `:6017` |
+| Web Console (web profile) `http://127.0.0.1:8080` | Optional | UI only; inference still runs on the server behind `:6017` |
 
 > [!TIP]
 > Web, CLI and TUI are **not** separate recognition engines — they all need a
@@ -102,7 +102,7 @@ The server exposes two interfaces for different clients:
 ### 1. Download and extract
 
 Download `CapsWriter-Offline-windows-x86_64.zip` from
-[V3.0.1 release](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v3.0.1) and
+[V4.0.0 release](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v4.0.0) and
 extract the **whole folder** to a normal path such as `D:\CapsWriter-Offline`. Verify
 it with the attached `SHA256SUMS` if you like.
 
@@ -190,7 +190,7 @@ everything else comes from `user/config_client.py` and then `config_client.py`. 
 Requirements: `linux/amd64`, Docker Engine with the Compose plugin, and a few GB for models. GPUs are optional.
 
 ```bash
-git clone --branch fork-v3.0.1 --depth 1 https://github.com/DF-wu/CapsWriter-Offline-Container.git
+git clone --branch fork-v4.0.0 --depth 1 https://github.com/DF-wu/CapsWriter-Offline-Container.git
 cd CapsWriter-Offline-Container
 cp .env.example .env
 release_commit=$(git rev-parse HEAD)
@@ -248,13 +248,7 @@ These examples assume the HTTP API is at `http://127.0.0.1:6017` with the key
 
 ### Web Console: record or upload in a browser
 
-```bash
-CAPSWRITER_WEB_API_BASE=http://127.0.0.1:6017 \
-  docker compose --profile web up -d capswriter-web
-```
-
-Open `http://127.0.0.1:8080`, confirm the API root `http://127.0.0.1:6017`, and enter the key.
-For the integrated console, client profile and ASR experiments in development, see the [v4 development record](docs/V4.md).
+With the HTTP API enabled on a v4 server, open `http://127.0.0.1:6017/` and enter your key to view status, inspect recent events and test transcription. Set `CAPSWRITER_SETTINGS_ENABLE=true` to manage settings. The optional `web` profile keeps a separate frontend on port 8080. [Web deployment](docs/en/web-console.md) · [v4 development record](docs/V4.md)
 
 Development mode for frontend work (Node.js 24):
 
@@ -330,7 +324,7 @@ Tray menu: **Settings**, copy result, diary, context, hotwords, clear memory, re
 |---|---:|---|:---:|
 | **Qwen3-ASR 1.7B** (`qwen_asr`, default) | 1.95 GB | Primary engine for mixed-language dictation, with Vulkan/CUDA acceleration | ✅ |
 | **Fun-ASR-Nano** (`fun_asr_nano`) | 0.83 GB | Secondary engine for lower-resource systems and server hotwords | ✅ |
-| [Cohere Transcribe 2](docs/en/cohere-transcribe-2.md) (`cohere-transcribe-2.0`) | 1.25–2.31 GB | v4 Linux x86-64 Docker, CPU or CUDA, 14 languages. Select Q8_0, Q6_K or Q4_K with `CAPSWRITER_COHERE_QUANTIZATION` | ✅ |
+| [Cohere Transcribe 2](docs/en/cohere-transcribe-2.md) (`cohere-transcribe-2.0`) | 1.25–2.31 GB | v4 Linux x86-64 Docker, CPU or CUDA, 14 languages. Select Q6_K (default), Q8_0 or Q4_K with `CAPSWRITER_COHERE_QUANTIZATION` | ✅ |
 | [Cohere Transcribe 2 Nano](docs/en/cohere-transcribe-2.md) (`cohere-transcribe-2.0-nano`) | 504 MB | Smaller Q8_0 model for the same v4 server | ✅ |
 
 Docker selects with `CAPSWRITER_MODEL_TYPE`. Windows uses `ServerConfig.model_type` in
@@ -350,7 +344,7 @@ with `qwen_asr` or `fun_asr_nano` before starting V3. Keep the V2 model volume o
 | Clients | [Web Console](docs/en/web-console.md) · [CLI](docs/en/cli-client.md) · [TUI](docs/en/tui.md) · [OpenAI-compatible API](docs/en/openai-api.md) |
 | Releases | [Release notes](docs/en/release-notes.md) · [Version policy](docs/en/versioning.md) · [Verification](docs/verification.md) |
 | V3 reviewers | [V3 design and readiness](docs/en/v3-readiness.md) |
-| Developers | [Development](docs/development.md) · [V3 system architecture](docs/en/architecture.md) · [Upstream sync](docs/upstream-sync-guide.md) · [Docs home](docs/en/README.md) |
+| Developers | [Development](docs/development.md) · [V4 system architecture](docs/en/architecture.md) · [Upstream sync](docs/upstream-sync-guide.md) · [Docs home](docs/en/README.md) |
 
 Upstream's own guides for hotwords, LLM roles and file transcription are in
 Simplified Chinese under [`docs/`](docs/).
@@ -399,8 +393,8 @@ CPU/GPU or Fun-ASR-Nano with a known clip on your own system.
 
 ## Versions, upstream and license
 
-- The release tag is `fork-v3.0.1`. The HTTP endpoints `/health` and `/ready` report `fork_version: "3.0.1"` alongside the upstream `version: "2.6"`. [Version policy](docs/en/versioning.md)
-- Linux server and Web images use the GHCR tag `sha-<full commit>`. For a reproducible deployment, pin the image digests listed on the [V3.0.1 release](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v3.0.1).
+- The release tag is `fork-v4.0.0`. The HTTP endpoints `/health` and `/ready` report `fork_version: "4.0.0"` alongside the upstream `version: "2.6"`. [Version policy](docs/en/versioning.md)
+- Linux server and Web images use the GHCR tag `sha-<full commit>`. For a reproducible deployment, pin the image digests listed on the [V4.0.0 release](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v4.0.0).
 - This fork is based on [HaujetZhao/CapsWriter-Offline](https://github.com/HaujetZhao/CapsWriter-Offline).
   Models, inference algorithms and the desktop experience come from upstream; the fork
   adds cross-platform deployment, the HTTP API, extra clients, safety limits and the

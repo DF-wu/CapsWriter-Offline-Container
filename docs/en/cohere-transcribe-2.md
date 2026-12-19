@@ -4,26 +4,24 @@
 
 Use the Windows client with a Linux x86-64 Docker Server. Inference stays on your server and requires no Cohere API key. The native Windows and Intel Mac servers retain their existing model choices.
 
-| `CAPSWRITER_MODEL_TYPE` | Default Q8_0 weights | Sources |
+| `CAPSWRITER_MODEL_TYPE` | Default weights | Sources |
 | --- | ---: | --- |
-| `cohere-transcribe-2.0` | 2.31 GB | [Cohere](https://huggingface.co/CohereLabs/cohere-transcribe-2.0) · [GGUF](https://huggingface.co/cstr/cohere-transcribe-2.0-GGUF) |
-| `cohere-transcribe-2.0-nano` | 504 MB | [Cohere Nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano) · [GGUF](https://huggingface.co/cstr/cohere-transcribe-2.0-nano-GGUF) |
+| `cohere-transcribe-2.0` | Q6_K · 1.80 GB | [Cohere](https://huggingface.co/CohereLabs/cohere-transcribe-2.0) · [GGUF](https://huggingface.co/cstr/cohere-transcribe-2.0-GGUF) |
+| `cohere-transcribe-2.0-nano` | Q8_0 · 504 MB | [Cohere Nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano) · [GGUF](https://huggingface.co/cstr/cohere-transcribe-2.0-nano-GGUF) |
 
 ## Deploy or change models
 
 1. Back up Compose, `.env`, settings, model volumes and custom weights. A switch removes the previous managed weights before downloading the selection. Use separate projects, ports and volumes for side-by-side runs.
-2. Use a v4 image containing this feature. From the v4 checkout, run `docker build -f docker/server/Dockerfile -t capswriter-server:v4-local .` and set `CAPSWRITER_SERVER_IMAGE=capswriter-server:v4-local` in `.env`. Keep your API credentials and add these settings.
+2. Use the v4 Compose file and server image. Keep any API credentials. For NVIDIA, set these four values in `.env`.
 
 ```dotenv
 CAPSWRITER_MODEL_TYPE=cohere-transcribe-2.0
-CAPSWRITER_COHERE_QUANTIZATION=q8_0
-CAPSWRITER_COHERE_FINAL_SECONDS=15
-CAPSWRITER_COHERE_BACKEND=cpu
-CAPSWRITER_COHERE_TRANSCRIPT_MODE=verbatim
-CAPSWRITER_NUM_THREADS=4
+CAPSWRITER_COHERE_QUANTIZATION=q6_k
+CAPSWRITER_COHERE_BACKEND=cuda
+CAPSWRITER_COHERE_FINAL_SECONDS=30
 ```
 
-3. For NVIDIA, enable the Compose NVIDIA block, set `CAPSWRITER_INFERENCE_HARDWARE=gpu` and select `CAPSWRITER_COHERE_BACKEND=cuda`. CUDA initialization failures stop startup. Select `cpu` explicitly to switch back. Qwen source, digest, temperature and backend overrides do not affect Cohere.
+3. Install the NVIDIA driver and NVIDIA Container Toolkit. Use Docker Compose v2.39.4 or newer and lowercase model and backend names. Keep the hardware policy at `auto` and leave the manual NVIDIA block commented. Compose reserves the GPU and the server selects CrispASR’s `cohere_v2` engine. CUDA failures stop startup. For CPU, select `cpu` (default). Custom deployments and plain Docker must expose the GPU themselves.
 4. Run `docker compose up -d capswriter-server`. First start downloads the selected checkpoint and [CrispASR v0.8.60](https://github.com/CrispStrobe/CrispASR/releases/tag/v0.8.60) and verifies sizes and SHA-256 digests. For offline use, prepare the same image and volume on a connected host with matching CPU features and backend. Stop it and copy the entire volume. For Web-managed selection, explicitly set `CAPSWRITER_MODEL_TYPE=`, recreate the container, select the model in settings, save and restart.
 5. For [split deployment](../inference-service.md) run `docker compose -f compose.inference.yml up -d --build` to update both services. The gateway provides only `whisper-1` for segmented HTTP requests.
 
@@ -33,8 +31,8 @@ After selecting standard Transcribe 2, change only `CAPSWRITER_COHERE_QUANTIZATI
 
 | Value | Download | Suggested use |
 | --- | ---: | --- |
-| `q8_0` (default) | 2.31 GB | Ample VRAM, prioritize accuracy |
-| `q6_k` | 1.80 GB | Save about 490 MiB of VRAM compared with Q8_0 |
+| `q8_0` | 2.31 GB | Ample VRAM, prioritize accuracy |
+| `q6_k` (default) | 1.80 GB | Save about 490 MiB of VRAM compared with Q8_0 |
 | `q4_k` | 1.25 GB | Limited VRAM or CPU inference |
 
 Each model volume keeps one managed ASR checkpoint. Startup verifies size and SHA-256 and reuses valid weights offline. Switching removes the previous managed weights before download. If the download fails, retry online or restore a backup. Invalid settings fail before removal. Runtime files, operator imports and external backups are separate. Check the selected `cohere-transcribe-2-*.gguf` filename with `docker compose logs capswriter-server` or check `capswriter-inferencer` logs in split mode.

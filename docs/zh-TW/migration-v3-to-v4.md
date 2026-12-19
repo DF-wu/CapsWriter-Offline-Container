@@ -19,9 +19,11 @@
 
 標準版的 WebSocket 麥克風預覽可被定稿整段取代。自訂客戶端請用相同 `task_id` 的最新文字更新預覽，僅在 `is_final=true` 時送出一次完整文字。內建客戶端無須改設定。整句重辨上限 `CAPSWRITER_COHERE_FINAL_SECONDS` 預設 15 秒，可設 0 到 64 的整數。設 0 或超過上限時保留分段拼接。
 
-已有標準版 Q8_0 的部署可沿用原卷。更新 Compose 及映像後，在 `.env` 修改 `CAPSWRITER_COHERE_QUANTIZATION` 為 `q8_0`（預設）、`q6_k` 或 `q4_k`，執行 `docker compose up -d capswriter-server`。切換會先刪除舊受管權重再下載，請確認網路可用。回退時改回原值再執行一次，或還原備份卷。只調重辨上限不會重抓有效權重。
+**標準版預設改為 Q6_K。** 若要沿用測試版的 Q8_0，尤其是離線環境，請在首次重建前明確設定 `CAPSWRITER_COHERE_QUANTIZATION=q8_0`。留空或省略會改選 Q6_K。切換時先清除舊受管權重再下載，請先備份模型卷。切換失敗可還原備份，或連網改回原值再重建。只改秒數會沿用已驗證的權重。
 
-現有部署無須改動。要切換，先備份原卷，改用包含 [Cohere 支援](cohere-transcribe-2.md) 的 v4 Linux x86-64 映像及 Compose，選 `CAPSWRITER_MODEL_TYPE=cohere-transcribe-2.0` 或 `cohere-transcribe-2.0-nano`。CPU 為預設值，使用 NVIDIA 時另設 `CAPSWRITER_COHERE_BACKEND=cuda` 並映射裝置。切換會清除舊受管權重。語言改為 `auto` 或支援的代碼，清空 HTTP 提示詞並移除非零溫度。重新建立服務後從 `/ready` 核對模型，測試聽寫和 `whisper-1` 上傳。回退時還原原設定、映像與模型卷。
+使用 v4 Linux x86-64 映像及新版 Compose，依[四行設定](cohere-transcribe-2.md)選擇模型。預設 CPU，NVIDIA 主機裝妥 Container Toolkit 後，`CAPSWRITER_COHERE_BACKEND=cuda` 會自動要求 GPU。移除舊版手動 NVIDIA 區塊，取消強制 CPU 的設定。請使用小寫模型與後端名稱。建議使用 Docker Compose v2.39.4 或更新版本。先執行 `docker compose config --services`，若部署工具不支援 `extends` 或 `!reset`，請切換至相容的 Compose CLI。Musci 仍沿用手動 GPU 設定。
+
+執行 `docker compose up -d capswriter-server`。語言改為 `auto` 或支援的代碼，清空 HTTP 提示詞並移除非零溫度。從已啟用的 HTTP API 的 `/ready` 核對模型，測試聽寫和 `whisper-1` 上傳。回退時還原原設定、映像與模型卷。
 
 ## 語言、提示詞與轉錄歷史
 

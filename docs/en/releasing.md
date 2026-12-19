@@ -51,8 +51,8 @@ For a release that advertises the native Musci server, run the [Intel Ventura ha
 2. Tag the merge commit and push the tag:
 
    ```bash
-   git tag -a fork-v3.0.1 -m "fork-v3.0.1" <master-commit>
-   git push origin fork-v3.0.1
+   git tag -a fork-v4.0.0 -m "fork-v4.0.0" <master-commit>
+   git push origin fork-v4.0.0
    ```
 
 3. Wait for the `release` workflow. To rebuild an existing tag's draft (for

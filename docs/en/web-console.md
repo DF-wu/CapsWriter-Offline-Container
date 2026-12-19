@@ -2,9 +2,7 @@
 
 > [Documentation home](README.md) · [繁體中文](../zh-TW/web-console.md) · [Server and client roles](server-and-clients.md)
 
-The Web Console is a **client**, not an ASR server. Its static files are served
-on port `8080`; the browser then sends audio to a CapsWriter server's opt-in
-HTTP API on port `6017`. The browser does not load a recognition model.
+With the v4 HTTP API enabled, open `http://127.0.0.1:6017/` and enter your API key to inspect status, recent events and test transcription. Enable `CAPSWRITER_SETTINGS_ENABLE=true` to manage settings. The server runs recognition. The following steps cover an optional separate frontend on 8080. Same-origin deployments can skip that service and its CORS settings.
 
 ![CapsWriter Web Console data flow from browser input through the HTTP API to the local ASR worker](../assets/web-console-architecture.svg)
 

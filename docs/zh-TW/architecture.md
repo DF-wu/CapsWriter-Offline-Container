@@ -1,6 +1,6 @@
-# CapsWriter V3 系統架構
+# CapsWriter V4 系統架構
 
-[文件首頁](README.md) · [English](../en/architecture.md) · [快速上手](getting-started.md) · [V2 → V3 升級指南](migration-v2-to-v3.md)
+[文件首頁](README.md) · [English](../en/architecture.md) · [快速上手](getting-started.md) · [V3 → V4 升級指南](migration-v3-to-v4.md)
 
 桌面用戶端負責收音，並把辨識結果送到使用者原先輸入的視窗。語音辨識在伺服器執行。兩者可以放在同一台 Windows 電腦，也可以讓桌面連到另一台 GPU 主機。開啟伺服器的 HTTP API 後，瀏覽器與腳本也能共用同一套模型。
 
@@ -11,8 +11,8 @@ flowchart TB
     accTitle: 用戶端連線與伺服器程序
     accDescr: 桌面使用 WebSocket，瀏覽器、終端機與 SDK 使用 HTTP，兩條路徑共用一個辨識子程序。
     desktop["桌面端"] -->|PCM| ws["WebSocket<br/>6016"]
-    web["靜態網頁<br/>8080"] -->|網頁| browser["瀏覽器"]
-    browser --> http["HTTP API<br/>6017"]
+    web["選用獨立網頁<br/>8080"] -->|網頁| browser["瀏覽器"]
+    browser --> http["HTTP API + Web<br/>6017"]
     tools["CLI／TUI<br/>SDK"] --> http
     ws --> tasks["任務佇列"]
     http --> tasks
@@ -22,11 +22,11 @@ flowchart TB
 | 入口 | 音訊如何送到伺服器 | 使用者在哪裡取得結果 |
 |---|---|---|
 | 桌面用戶端 | 以全域快捷鍵收音，或將媒體檔拖到用戶端。透過 WebSocket 傳送 PCM 音訊。 | 將聽寫結果輸入或貼到目標視窗、從系統匣取回文字，或在原始媒體檔旁取得逐字稿與字幕。[桌面操作](usage.md) |
-| Web Console | Nginx 提供靜態網頁。**瀏覽器**錄音或選檔後，直接上傳到設定的 API 位址。 | 可校稿並下載文字、保留原始回應，也能從該瀏覽器的歷史紀錄重開一筆逐字稿。[Web 指南](web-console.md) |
+| Web Console | HTTP 伺服器在 6017 提供網頁，也可另用 Nginx 部署。**瀏覽器**錄音或選檔後，直接上傳到設定的 API 位址。 | 可校稿並下載文字、保留原始回應，也能從該瀏覽器的歷史紀錄重開一筆逐字稿。[Web 指南](web-console.md) |
 | CLI／TUI | CLI 可從命令列上傳單檔或批次檔案。TUI 可選檔或錄音。兩者皆使用 HTTP。 | CLI 可寫到標準輸出或指定檔案。TUI 可用鍵盤檢視、儲存結果。[CLI](cli-client.md) · [TUI](tui.md) |
 | OpenAI SDK／curl | 以 multipart 上傳到 `POST /v1/audio/transcriptions`。API 中的模型名稱 `whisper-1` 對應伺服器實際選定的辨識引擎。 | 每筆請求回傳一份完整的 JSON、verbose JSON、純文字、SRT 或 VTT。[HTTP API](openai-api.md) |
 
-Compose 預設只將主機連接埠發布在 loopback。Web 服務與 HTTP API 要分別啟用。若在另一台電腦開啟網頁，API 位址必須從那台電腦可達，伺服器也要允許該網頁的來源。原生 WebSocket 有獨立的存取邊界。HTTP Bearer 權杖只保護 HTTP 路由。跨主機使用桌面端時，可走受信任網路或具身分驗證的通道。[部署指南](deployment.md) · [Compose 設定](../compose.md)
+Compose 預設只將主機連接埠發布在 loopback。啟用 HTTP API 即提供整合工作臺。若在另一台電腦開啟網頁，API 位址必須從那台電腦可達，伺服器也要允許該網頁的來源。原生 WebSocket 有獨立的存取邊界。HTTP Bearer 權杖只保護 HTTP 路由。跨主機使用桌面端時，可走受信任網路或具身分驗證的通道。[部署指南](deployment.md) · [Compose 設定](../compose.md)
 
 ## 一段語音如何成為逐字稿
 
@@ -67,6 +67,7 @@ sequenceDiagram
 | 官方 Qwen3-ASR，預設 | 設定 `CAPSWRITER_MODEL_TYPE=qwen_asr`，GGUF 來源與雜湊留空。一套權重包含兩個 ONNX 編碼器檔與一個 GGUF 解碼器。Qwen preset 控制各階段使用的硬體。 |
 | Fun-ASR-Nano | 設定 `CAPSWRITER_MODEL_TYPE=fun_asr_nano`。低延遲辨識路徑使用 ONNX 編碼器／轉接器、CTC 階段、GGUF 解碼器與詞表。 |
 | 完整 Qwen GGUF，含 Musci Q4_K 與 Q8_0 | 以 `CAPSWRITER_QWEN_GGUF_SOURCE` 指定來源。辨識子程序透過轉接器管理私有的 CrispASR 程序。標準伺服器映像預設使用 CPU。開放 NVIDIA 裝置並設定 `CAPSWRITER_QWEN_GGUF_BACKEND=cuda` 即可在 GPU 推論。[GGUF 部署](qwen-gguf-override.md) |
+| [Cohere Transcribe 2](cohere-transcribe-2.md) | Linux amd64 容器透過 CrispASR 的 `cohere_v2` 執行 CPU 或 CUDA 推論。標準版預設 Q6_K。 |
 
 **磁碟。** Docker 在 `/app/models` 只保留選定的一套受管 ASR 權重。切換時先清除上一套，再下載新模型。若選定的檔案驗證相符且本機已有相應執行庫，即可離線啟動。下載中斷後，須等同一選擇重試成功才可提供服務。使用者自備的 GGUF 保存在獨立的匯入卷。若要同時提供不同模型，每個伺服器應使用自己的活動模型卷。[模型儲存](deployment.md) · [權重準備](../../docker/server/download_models.py)
 
@@ -98,7 +99,7 @@ HTTP 轉錄預設關閉逐字稿與提示文字的日誌記錄。桌面 WebSocke
 |---|---|
 | PR 合併前檢查 | CI 驗證原始碼、Compose 設定、HTTP 介面契約、程序生命週期與 TUI。可攜性流程在 Windows 和 Linux 測試，並建置兩種 Windows x64 ZIP。[CI](../../.github/workflows/ci.yml) · [可攜性測試](../../.github/workflows/portability.yml) |
 | Linux 容器映像 | 伺服器與 Web Console 各有一條流程從 `master` 建置 `linux/amd64` 映像。兩者各自將對應提交的標籤發布至 GHCR，確認分支最新提交後，再將 `latest` 指向已驗證的映像摘要。[伺服器映像](../../.github/workflows/publish-server-image.yml) · [Web 映像](../../.github/workflows/publish-web-image.yml) |
-| 正式桌面版本 | 在審查完成的 `master` 提交加上 `fork-v*` 發行標籤，會重新驗證並建立草稿，內含 Windows x64 完整版、純用戶端、原始碼 ZIP 與校驗碼。維護者核對附件後將套件與驗證紀錄公布於[發行頁](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v3.0.1)。Linux X11 桌面用戶端也可從原始碼執行。[發行流程](../../.github/workflows/release.yml) · [平台支援](desktop-portability.md) |
+| 正式桌面版本 | 在審查完成的 `master` 提交加上 `fork-v*` 發行標籤，會重新驗證並建立草稿，內含 Windows x64 完整版、純用戶端、原始碼 ZIP 與校驗碼。維護者核對附件後將套件與驗證紀錄公布於[發行頁](https://github.com/DF-wu/CapsWriter-Offline-Container/releases/tag/fork-v4.0.0)。Linux X11 桌面用戶端也可從原始碼執行。[發行流程](../../.github/workflows/release.yml) · [平台支援](desktop-portability.md) |
 
 ## 維護時從哪裡讀程式碼
 
