@@ -38,6 +38,7 @@ from ..task_control import WEBSOCKET_TASK_LIMIT_COMMAND
 from fork_server.cohere import cohere_language
 from fork_server.model_policy import COHERE_MODELS, COHERE_STANDARD
 from fork_server.runtime_limits import (
+    DEFAULT_COHERE_FINAL_SECONDS,
     DEFAULT_SERVER_MAX_WEBSOCKET_TASK_SECONDS,
 )
 
@@ -48,9 +49,6 @@ status_mic = Status('正在接收音频', spinner='point')
 MAX_TASK_ID_CHARS = 128
 MAX_CONTEXT_CHARS = 8192
 MAX_SEGMENTS_PER_MESSAGE = 66
-# Retain only consumed strides, never duplicate the overlap. Bound the extra
-# per-connection memory and the cost of decoding a short utterance on release.
-COHERE_FINAL_BYTES = AudioFormat.seconds_to_bytes(15.0)
 
 
 class InvalidAudioMessage(ValueError):
@@ -271,6 +269,10 @@ class AudioCache:
     def __init__(self):
         self.chunks = bytearray()  # 音频数据缓冲
         self.preview_prefix = bytearray()
+        # Retain only consumed strides. Zero disables the extra final pass.
+        self.final_bytes = AudioFormat.seconds_to_bytes(
+            getattr(Config, "cohere_final_seconds", DEFAULT_COHERE_FINAL_SECONDS)
+        ) if Config.model_type == COHERE_STANDARD else 0
         self.offset: float = 0.0    # 当前偏移时间（秒）
         self.byte_count: int = 0    # 累计接收字节数
         self.task_id: Optional[str] = None
@@ -280,13 +282,12 @@ class AudioCache:
     def append(self, data: bytes) -> None:
         self.chunks.extend(data)
         self.byte_count += len(data)
-        if self.byte_count > COHERE_FINAL_BYTES:
+        if self.byte_count > self.final_bytes and self.preview_prefix:
             self.preview_prefix.clear()
 
     @property
     def can_decode_whole_mic(self) -> bool:
-        return (self.source == "mic" and self.byte_count <= COHERE_FINAL_BYTES
-                and Config.model_type == COHERE_STANDARD)
+        return self.source == "mic" and 0 < self.byte_count <= self.final_bytes
 
     def take_segment(self, segment_bytes: int, stride_bytes: int) -> bytes:
         """Copy one segment for the worker while keeping the overlap."""

@@ -42,8 +42,9 @@ from docker.server.model_volume import (
     stale_model_paths,
 )
 from fork_server.llama_backend import tesla_p4_optimization_enabled
-from fork_server.model_policy import SUPPORTED_MODEL_TYPES, require_supported_model
+from fork_server.model_policy import COHERE_STANDARD, SUPPORTED_MODEL_TYPES, require_supported_model
 from fork_server.cohere import cohere_options
+from fork_server.runtime_limits import parse_cohere_final_seconds
 from fork_server.qwen_override import (
     CRISP_VERSION,
     COHERE_CRISP_VERSION,
@@ -2031,6 +2032,10 @@ def main() -> int:
     try:
         override = configured_full_gguf(model_type)
         if override is not None:
+            if model_type == COHERE_STANDARD:
+                # Validate before evicting the previous selection.
+                parse_cohere_final_seconds(os.environ)
+                print(f"Cohere Transcribe 2: {override.url.rsplit('/', 1)[-1]}")
             if override.cohere:
                 cohere_options(os.environ)
             else:

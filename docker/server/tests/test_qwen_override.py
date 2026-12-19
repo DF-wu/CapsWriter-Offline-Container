@@ -12,19 +12,43 @@ import zipfile
 
 from docker.server import download_models
 from fork_server.qwen_override import (
-    BACKEND_ENV, MAX_TOKENS_ENV, SHA256_ENV, SOURCE_ENV, TEMPERATURE_ENV,
+    BACKEND_ENV, COHERE_QUANTIZATION_ENV, MAX_TOKENS_ENV, SHA256_ENV, SOURCE_ENV, TEMPERATURE_ENV,
     configured_full_gguf, configured_qwen_override, crisp_runtime_path, crisp_runtime_variant,
     full_gguf_backend, full_gguf_decode_options,
 )
 
 
 class OverrideConfigTest(unittest.TestCase):
-    def test_invalid_cohere_mode_fails_before_weight_cleanup(self):
-        with (patch.dict(os.environ, {"CAPSWRITER_MODEL_TYPE": "cohere-transcribe-2.0",
-                                     "CAPSWRITER_COHERE_TRANSCRIPT_MODE": "unknown"}, clear=True),
-              patch.object(download_models, "_prepare_full_gguf") as prepare):
-            self.assertEqual(download_models.main(), 1)
-            prepare.assert_not_called()
+    def test_invalid_cohere_settings_fail_before_weight_cleanup(self):
+        for key, value in (("CAPSWRITER_COHERE_TRANSCRIPT_MODE", "unknown"),
+                           (COHERE_QUANTIZATION_ENV, "q4_k_m"), ("CAPSWRITER_COHERE_FINAL_SECONDS", "65")):
+            env = {"CAPSWRITER_MODEL_TYPE": "cohere-transcribe-2.0", key: value}
+            with (self.subTest(key=key), patch.dict(os.environ, env, clear=True),
+                  patch.object(download_models, "_prepare_full_gguf") as prepare):
+                self.assertEqual(download_models.main(), 1)
+                prepare.assert_not_called()
+
+    def test_standard_transcribe_2_quantization(self):
+        model = "cohere-transcribe-2.0"
+        paths = set()
+        for key, alias, size in (("q8_0", "Q8", 2_313_732_064), ("q6_k", "Q6K", 1_799_415_776),
+                                 ("q4_k", "Q4K", 1_251_917_792)):
+            source = configured_full_gguf(model, {COHERE_QUANTIZATION_ENV: key})
+            self.assertEqual(source, configured_full_gguf(model, {COHERE_QUANTIZATION_ENV: f" {alias} "}))
+            self.assertTrue(source.cohere)
+            self.assertEqual(source.runtime_version, "0.8.60")
+            self.assertEqual(source.size, size)
+            self.assertRegex(source.sha256, "^[a-f0-9]{64}$")
+            self.assertIn("/cohere-transcribe-2.0-GGUF/resolve/", source.url)
+            self.assertTrue(source.url.endswith(f"/cohere-transcribe-2-{key}.gguf"))
+            paths.add(source.model_path)
+            if key == "q8_0":
+                self.assertEqual(source, configured_full_gguf(model, {}))
+                self.assertEqual(source, configured_full_gguf(model, {COHERE_QUANTIZATION_ENV: " "}))
+        self.assertEqual(len(paths), 3)
+        for other in ("cohere-transcribe-2.0-nano", "qwen_asr", "fun_asr_nano"):
+            self.assertEqual(configured_full_gguf(other, {COHERE_QUANTIZATION_ENV: "invalid"}),
+                             configured_full_gguf(other, {}))
 
     def test_cohere_pins_runtime_and_ignores_inactive_qwen_settings(self):
         paths = set()

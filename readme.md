@@ -330,7 +330,7 @@ Tray menu: **Settings**, copy result, diary, context, hotwords, clear memory, re
 |---|---:|---|:---:|
 | **Qwen3-ASR 1.7B** (`qwen_asr`, default) | 1.95 GB | Primary engine for mixed-language dictation, with Vulkan/CUDA acceleration | ✅ |
 | **Fun-ASR-Nano** (`fun_asr_nano`) | 0.83 GB | Secondary engine for lower-resource systems and server hotwords | ✅ |
-| [Cohere Transcribe 2](docs/en/cohere-transcribe-2.md) (`cohere-transcribe-2.0`) | 2.31 GB | v4 Linux x86-64 Docker, CPU or CUDA, 14 languages | ✅ |
+| [Cohere Transcribe 2](docs/en/cohere-transcribe-2.md) (`cohere-transcribe-2.0`) | 1.25–2.31 GB | v4 Linux x86-64 Docker, CPU or CUDA, 14 languages. Select Q8_0, Q6_K or Q4_K with `CAPSWRITER_COHERE_QUANTIZATION` | ✅ |
 | [Cohere Transcribe 2 Nano](docs/en/cohere-transcribe-2.md) (`cohere-transcribe-2.0-nano`) | 504 MB | Smaller Q8_0 model for the same v4 server | ✅ |
 
 Docker selects with `CAPSWRITER_MODEL_TYPE`. Windows uses `ServerConfig.model_type` in

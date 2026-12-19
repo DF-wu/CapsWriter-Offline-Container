@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
+from audio_segment_limits import MAX_TASK_AUDIO_SECONDS
 from fork_server.http_api.runtime_config import parse_float_range, parse_int_range
 
 
@@ -21,6 +22,14 @@ DEFAULT_SERVER_MAX_WEBSOCKET_TASK_SECONDS = 3600.0
 MAX_SERVER_MAX_WEBSOCKET_TASK_SECONDS = 86_400.0
 
 MODEL_IDLE_UNLOAD_SECONDS_ENV = "CAPSWRITER_MODEL_IDLE_UNLOAD_SECONDS"
+DEFAULT_COHERE_FINAL_SECONDS = 15
+
+
+def parse_cohere_final_seconds(environ: Mapping[str, str]) -> int:
+    return parse_int_range(
+        environ, "CAPSWRITER_COHERE_FINAL_SECONDS", DEFAULT_COHERE_FINAL_SECONDS,
+        minimum=0, maximum=int(MAX_TASK_AUDIO_SECONDS),
+    )
 
 
 def parse_model_idle_unload_seconds(environ: Mapping[str, str], default: int = 0) -> int:

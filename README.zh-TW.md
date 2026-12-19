@@ -318,7 +318,7 @@ diarization。完整範圍見 [OpenAI 相容 API](docs/zh-TW/openai-api.md)。
 |---|---:|---|:---:|
 | **Qwen3-ASR 1.7B**（`qwen_asr`，預設） | 1.95 GB | 優先維護，適用中英混合聽寫，可用 Vulkan／CUDA 加速 | ✅ |
 | **Fun-ASR-Nano**（`fun_asr_nano`） | 0.83 GB | 次要維護，適用資源較少的機器與服務端熱詞 | ✅ |
-| [Cohere Transcribe 2](docs/zh-TW/cohere-transcribe-2.md)（`cohere-transcribe-2.0`） | 2.31 GB | v4 Linux x86-64 Docker，支援 CPU、CUDA 與 14 種語言 | ✅ |
+| [Cohere Transcribe 2](docs/zh-TW/cohere-transcribe-2.md)（`cohere-transcribe-2.0`） | 1.25–2.31 GB | v4 Linux x86-64 Docker，支援 CPU、CUDA 與 14 種語言。用 `CAPSWRITER_COHERE_QUANTIZATION` 選 Q8_0、Q6_K 或 Q4_K | ✅ |
 | [Cohere Transcribe 2 Nano](docs/zh-TW/cohere-transcribe-2.md)（`cohere-transcribe-2.0-nano`） | 504 MB | 相同 v4 伺服器上的輕量 Q8_0 版本 | ✅ |
 
 Docker 以 `CAPSWRITER_MODEL_TYPE` 選模型。Windows 原生伺服器支援 Qwen 和 Fun-ASR，在 `user/config_server.py` 設定

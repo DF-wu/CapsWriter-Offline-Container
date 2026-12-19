@@ -54,6 +54,8 @@ services:
       # qwen_asr (default) | fun_asr_nano | cohere-transcribe-2.0 | cohere-transcribe-2.0-nano
       CAPSWRITER_MODEL_TYPE: ${CAPSWRITER_MODEL_TYPE-qwen_asr}
       CAPSWRITER_COHERE_BACKEND: ${CAPSWRITER_COHERE_BACKEND:-cpu}
+      CAPSWRITER_COHERE_QUANTIZATION: ${CAPSWRITER_COHERE_QUANTIZATION:-q8_0}
+      CAPSWRITER_COHERE_FINAL_SECONDS: ${CAPSWRITER_COHERE_FINAL_SECONDS:-15}
       CAPSWRITER_COHERE_TRANSCRIPT_MODE: ${CAPSWRITER_COHERE_TRANSCRIPT_MODE:-verbatim}
 
       # qwen preset: default | low_vram_gpu

@@ -235,7 +235,7 @@ class ServerQueueLimitTest(unittest.TestCase):
                 }, cache, app)
 
             first, middle = bytes(128000), b"a" * 102400
-            tail = b"b" * (ws_recv.COHERE_FINAL_BYTES - len(first) - len(middle))
+            tail = b"b" * (ws_recv.AudioFormat.seconds_to_bytes(15) - len(first) - len(middle))
             await receive(first, False)
             await receive(middle, False)
             self.assertEqual(q.qsize(), 2)
@@ -274,10 +274,32 @@ class ServerQueueLimitTest(unittest.TestCase):
                 await receive(b"", True)
 
             with patch.object(ws_recv.Config, "model_type", "qwen_asr"):
+                cache = ws_recv.AudioCache()
                 await receive(first, False)
                 self.assertFalse(cache.preview_prefix)
                 await receive(middle, True)
                 self.assertFalse(cache.preview_prefix)
+
+            for limit in (0, 30, 64):
+                with patch.object(ws_recv.Config, "cohere_final_seconds", limit, create=True):
+                    cache = ws_recv.AudioCache()
+                    q = app.state.queue_in = queue.Queue()
+                    await receive(first, False)
+                    self.assertEqual(bool(cache.preview_prefix), limit > 0)
+                    q.get_nowait()
+                    if limit == 0:
+                        await receive(middle, True)
+                        final = q.get_nowait()
+                        self.assertFalse(final.replace_preview)
+                        self.assertEqual(final.data, first[-25600:] + middle)
+                    else:
+                        for _ in range(limit - 2):
+                            await receive(bytes(64000), False)
+                        await receive(b"", True)
+                        while not q.empty():
+                            final = q.get_nowait()
+                        self.assertTrue(final.is_final and final.replace_preview)
+                        self.assertEqual(len(final.data), limit * 64000)
 
         with (patch.object(ws_recv.Config, "model_type", "cohere-transcribe-2.0"),
               patch.object(ws_recv.Config, "gpu_boost_enabled", False), patch.object(ws_recv, "status_mic")):

@@ -36,6 +36,7 @@ CLASS_ATTRS = {
         "gpu_unboost_timeout",
         "max_websocket_connections",
         "max_websocket_task_seconds",
+        "cohere_final_seconds",
         "model_idle_unload_seconds",
         "http_api_enable",
         "http_api_bind",
@@ -256,6 +257,17 @@ class EnvConfigTest(unittest.TestCase):
             self.assertEqual(Qwen3ASRGGUFArgs.onnx_provider, "CPU")
             self.assertFalse(Qwen3ASRGGUFArgs.llm_use_gpu)
             self.assertEqual(ServerConfig.settings_store.sources["max_upload_mb"], "saved")
+
+    def test_transcribe_2_final_pass_range_and_default(self) -> None:
+        key = "CAPSWRITER_COHERE_FINAL_SECONDS"
+        model = {"CAPSWRITER_MODEL_TYPE": "cohere-transcribe-2.0"}
+        for value, expected in (("0", 0), ("30", 30), ("64", 64), ("", 15)):
+            self.apply_env({**model, key: value})
+            self.assertEqual(ServerConfig.cohere_final_seconds, expected)
+        for value in ("-1", "1.5", "65", "invalid"):
+            with self.subTest(value=value), self.assertRaisesRegex(ConfigError, key):
+                self.apply_env({**model, key: value})
+        self.apply_env({"CAPSWRITER_MODEL_TYPE": "qwen_asr", key: "invalid"})
 
     def test_applies_valid_server_and_model_env_values(self) -> None:
         self.apply_env(

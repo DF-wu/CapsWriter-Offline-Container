@@ -103,6 +103,19 @@ class ComposeRenderTest(unittest.TestCase):
         server = self.render({key: "300"})["services"]["capswriter-server"]
         self.assertEqual(server["environment"][key], "300")
 
+    def test_transcribe_2_quantization_and_final_pass_reach_their_owners(self):
+        quant, final = "CAPSWRITER_COHERE_QUANTIZATION", "CAPSWRITER_COHERE_FINAL_SECONDS"
+        defaults = self.render()["services"]["capswriter-server"]["environment"]
+        self.assertEqual((defaults[quant], defaults[final]), ("q8_0", "15"))
+        env = {"CAPSWRITER_MODEL_TYPE": "cohere-transcribe-2.0", quant: "q6_k", final: "0"}
+        single = self.render(env)["services"]["capswriter-server"]["environment"]
+        self.assertEqual((single[quant], single[final]), ("q6_k", "0"))
+        services = self.render({**env, "CAPSWRITER_INFERENCE_KEY": "compose-test-only"},
+                               filename="compose.inference.yml")["services"]
+        self.assertEqual(services["capswriter-server"]["environment"][final], "0")
+        self.assertEqual(services["capswriter-inferencer"]["environment"][quant], "q6_k")
+        self.assertNotIn(quant, services["capswriter-server"]["environment"])
+
     def test_model_bind_and_p4_env_are_selected_in_same_file(self):
         server = self.render({"CAPSWRITER_MODEL_TYPE": "fun_asr_nano",
                               "CAPSWRITER_MODELS_SOURCE": "./models",

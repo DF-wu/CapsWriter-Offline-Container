@@ -24,6 +24,7 @@ MAX_TOKENS_ENV = "CAPSWRITER_QWEN_GGUF_MAX_TOKENS"
 CRISP_VERSION = "0.8.55"
 COHERE_CRISP_VERSION = "0.8.60"
 COHERE_BACKEND_ENV = "CAPSWRITER_COHERE_BACKEND"
+COHERE_QUANTIZATION_ENV = "CAPSWRITER_COHERE_QUANTIZATION"
 CACHE_ROOT = Path("models") / ".qwen-overrides"
 MODEL_FILENAME = "model.gguf"
 LOCAL_MODEL_PATH = Path("models") / "Qwen3-ASR" / "custom.gguf"
@@ -114,26 +115,48 @@ class FullGGUFCheckpoint:
         return self.cache_dir / MODEL_FILENAME
 
 
-_COHERE_CHECKPOINTS = {
-    COHERE_STANDARD: FullGGUFCheckpoint(
-        "https://huggingface.co/cstr/cohere-transcribe-2.0-GGUF/resolve/"
-        "22225efed010d41d55c7b6e188111088fab07be4/cohere-transcribe-2-q8_0.gguf",
+_COHERE_STANDARD_BASE = (
+    "https://huggingface.co/cstr/cohere-transcribe-2.0-GGUF/resolve/"
+    "22225efed010d41d55c7b6e188111088fab07be4/cohere-transcribe-2-"
+)
+_COHERE_STANDARD_CHECKPOINTS = {
+    "q8_0": FullGGUFCheckpoint(
+        _COHERE_STANDARD_BASE + "q8_0.gguf",
         "4f9e7fa9b5af1f4f993d6984f2218ffa38502a8578dc821f99aecefbea561820",
         2_313_732_064, cohere=True,
     ),
-    COHERE_NANO: FullGGUFCheckpoint(
-        "https://huggingface.co/cstr/cohere-transcribe-2.0-nano-GGUF/resolve/"
-        "e6ea048e799a67d0d41085ccb48d72f34a6aaecb/cohere-transcribe-2-nano-q8_0.gguf",
-        "190d17c4cc5eb57cea55d4b8dae41ec1c033c6f7e8a7bd1efcd526d0cc4e9037",
-        504_498_240, cohere=True,
+    "q6_k": FullGGUFCheckpoint(
+        _COHERE_STANDARD_BASE + "q6_k.gguf",
+        "ec82474c15aaa0b071b58fdb94fb989224fd4d44b1916dbcd0038b8d11a35fc9",
+        1_799_415_776, cohere=True,
+    ),
+    "q4_k": FullGGUFCheckpoint(
+        _COHERE_STANDARD_BASE + "q4_k.gguf",
+        "1d20179c4e6a1025b88be8b688e0fd3889064d81e78ba035c5dc9d1e1a722960",
+        1_251_917_792, cohere=True,
     ),
 }
+_COHERE_NANO_CHECKPOINT = FullGGUFCheckpoint(
+    "https://huggingface.co/cstr/cohere-transcribe-2.0-nano-GGUF/resolve/"
+    "e6ea048e799a67d0d41085ccb48d72f34a6aaecb/cohere-transcribe-2-nano-q8_0.gguf",
+    "190d17c4cc5eb57cea55d4b8dae41ec1c033c6f7e8a7bd1efcd526d0cc4e9037",
+    504_498_240, cohere=True,
+)
 
 
 def configured_full_gguf(model_type: str, environ: Mapping[str, str] | None = None) -> FullGGUFCheckpoint | None:
     if model_type == "qwen_asr":
         return configured_qwen_override(environ)
-    return _COHERE_CHECKPOINTS.get(model_type)
+    if model_type == COHERE_STANDARD:
+        env = os.environ if environ is None else environ
+        value = env.get(COHERE_QUANTIZATION_ENV, "").strip().lower() or "q8_0"
+        quant = {"q8": "q8_0", "q6k": "q6_k", "q4k": "q4_k"}.get(value, value)
+        if quant not in _COHERE_STANDARD_CHECKPOINTS:
+            raise ConfigError(f"{COHERE_QUANTIZATION_ENV} must be q8_0, q6_k or q4_k")
+        return _COHERE_STANDARD_CHECKPOINTS[quant]
+    if model_type == COHERE_NANO:
+        return _COHERE_NANO_CHECKPOINT
+    return None
 
 
 def configured_qwen_override(environ: Mapping[str, str] | None = None) -> FullGGUFCheckpoint | None:

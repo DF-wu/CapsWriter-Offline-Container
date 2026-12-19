@@ -17,7 +17,9 @@
 
 ## 選用 Cohere Transcribe 2
 
-標準版的 WebSocket 麥克風預覽可被定稿整段取代。自訂客戶端請用相同 `task_id` 的最新文字更新預覽，僅在 `is_final=true` 時送出一次完整文字。內建客戶端無須改設定。15 秒以內的錄音在結束時整句辨識，超過 15 秒仍會拼接片段。
+標準版的 WebSocket 麥克風預覽可被定稿整段取代。自訂客戶端請用相同 `task_id` 的最新文字更新預覽，僅在 `is_final=true` 時送出一次完整文字。內建客戶端無須改設定。整句重辨上限 `CAPSWRITER_COHERE_FINAL_SECONDS` 預設 15 秒，可設 0 到 64 的整數。設 0 或超過上限時保留分段拼接。
+
+已有標準版 Q8_0 的部署可沿用原卷。更新 Compose 及映像後，在 `.env` 修改 `CAPSWRITER_COHERE_QUANTIZATION` 為 `q8_0`（預設）、`q6_k` 或 `q4_k`，執行 `docker compose up -d capswriter-server`。切換會先刪除舊受管權重再下載，請確認網路可用。回退時改回原值再執行一次，或還原備份卷。只調重辨上限不會重抓有效權重。
 
 現有部署無須改動。要切換，先備份原卷，改用包含 [Cohere 支援](cohere-transcribe-2.md) 的 v4 Linux x86-64 映像及 Compose，選 `CAPSWRITER_MODEL_TYPE=cohere-transcribe-2.0` 或 `cohere-transcribe-2.0-nano`。CPU 為預設值，使用 NVIDIA 時另設 `CAPSWRITER_COHERE_BACKEND=cuda` 並映射裝置。切換會清除舊受管權重。語言改為 `auto` 或支援的代碼，清空 HTTP 提示詞並移除非零溫度。重新建立服務後從 `/ready` 核對模型，測試聽寫和 `whisper-1` 上傳。回退時還原原設定、映像與模型卷。
 
