@@ -369,6 +369,8 @@ blocked 的一段，保守 logical HTTP audio-payload ceiling 恰為 `748,339,20
 （713.671875 MiB）。這不含模型、allocator、ffmpeg working memory、序列化瞬間 copy，
 也不含依連線個別有界的 WebSocket frame/cache。該預算描述 `whisper-1` 分段路徑。原生長檔以暫存磁碟保存上傳和 PCM，CrispASR 行程另有推論記憶體用量。
 
+CapsWriter 讀取本機 CrispASR 回應時，模型查詢與分段辨識每次最多 1 MiB。`capswriter-crispasr` 一次回傳整份逐字稿、字幕或 JSON，上限為 16 MiB。這是解析前的回應大小，解析 JSON 與跨行程傳遞結果還需要額外記憶體。超限會拒絕整筆結果，請分割長檔後重試。
+
 ---
 
 ## 5. 推薦的模型搭配

@@ -30,9 +30,9 @@ class FullGGUFEngineTest(unittest.TestCase):
         popen = patch.object(adapter.subprocess, "Popen", return_value=self.process)
         self.popen = popen.start()
         self.addCleanup(popen.stop)
-        request = patch.object(adapter.CrispASREngine, "_request")
-        self.request = request.start()
-        self.addCleanup(request.stop)
+        self.request_patch = patch.object(adapter.CrispASREngine, "_request")
+        self.request = self.request_patch.start()
+        self.addCleanup(self.request_patch.stop)
         self.models = {"data": [{
             "id": str(self.model), "object": "model", "owned_by": "crispasr", "backend": "qwen3",
         }]}
@@ -198,6 +198,37 @@ class FullGGUFEngineTest(unittest.TestCase):
         engine.decode_stream(stream)
         self.assertEqual(stream.result.text, "recovered")
         self.assertEqual(self.popen.call_count, 2)
+
+    def test_whole_file_responses_can_exceed_the_segment_limit_but_remain_bounded(self):
+        from core.server.schema import NativeTranscription
+
+        engine = self.make_engine()
+        self.request_patch.stop()  # Exercise the real bounded reader after the model handshake.
+        text = "字幕" * 180_000  # UTF-8 exceeds 1 MiB even though the character count does not.
+        with patch.object(self.adapter.http.client, "HTTPConnection") as connect:
+            response = connect.return_value.getresponse.return_value.__enter__.return_value
+            response.status = 200
+            for fmt, body in (("srt", text), ("vtt", text), ("verbose_json", '{"text":"' + text + '"}')):
+                with self.subTest(fmt=fmt):
+                    response.read.side_effect = io.BytesIO(body.encode()).read
+                    result = engine.transcribe_native(
+                        NativeTranscription(str(self.model), fmt, None),
+                        context="", language="auto", cancelled=lambda: False,
+                    )
+                    self.assertEqual(result if isinstance(result, str) else result["text"], text)
+
+            response.read.side_effect = io.BytesIO(text.encode()).read
+            with self.assertRaisesRegex(RuntimeError, "size limit"):
+                engine._request("GET", "/v1/models", 1)
+            response.read.assert_called_with(1024 * 1024 + 1)
+
+            response.read.side_effect = lambda size: b"x" * size
+            with self.assertRaisesRegex(RuntimeError, "size limit"):
+                engine.transcribe_native(
+                    NativeTranscription(str(self.model), "srt", None),
+                    context="", language="auto", cancelled=lambda: False,
+                )
+            response.read.assert_called_with(self.adapter.MAX_NATIVE_RESPONSE_BYTES + 1)
 
     def test_cancelled_native_request_releases_the_resident_runtime(self):
         from core.server.schema import NativeTranscription

@@ -30,6 +30,10 @@ from .language import ENGINE_QWEN_ASR, get_language
 LOOPBACK = "127.0.0.1"
 SAMPLE_RATE = 16000
 MAX_RESPONSE_BYTES = 1024 * 1024
+# A native request returns all cues or JSON segments in one response. Allow
+# about 1 KiB/s at the four-hour API ceiling, with room for the transcript.
+# Keep probes and ordinary segment decodes on the smaller per-request budget.
+MAX_NATIVE_RESPONSE_BYTES = 16 * 1024 * 1024
 _CUDA_INIT_LINE = b"crispasr_init_gpu_backend: using preferred GPU backend: CUDA0"
 _VULKAN_INIT_LINE = b"crispasr_init_gpu_backend: using preferred GPU backend: Vulkan0"
 _CUDA_LIBRARY_DIRS = (
@@ -232,6 +236,7 @@ class CrispASREngine(BaseASREngine):
         content_type: str | None = None,
         content_length: int | None = None,
         text_response: bool = False,
+        max_response_bytes: int = MAX_RESPONSE_BYTES,
     ) -> dict | str:
         connection = http.client.HTTPConnection(LOOPBACK, self._port, timeout=timeout)
         try:
@@ -244,8 +249,9 @@ class CrispASREngine(BaseASREngine):
             with connection.getresponse() as response:
                 if response.status != 200:
                     raise _CrispHTTPError(response.status)
-                payload = response.read(MAX_RESPONSE_BYTES + 1)
-                if len(payload) > MAX_RESPONSE_BYTES:
+                # Read one extra byte to reject overflow even without Content-Length.
+                payload = response.read(max_response_bytes + 1)
+                if len(payload) > max_response_bytes:
                     raise RuntimeError("CrispASR runtime response exceeded its size limit")
                 try:
                     if text_response:
@@ -477,6 +483,7 @@ class CrispASREngine(BaseASREngine):
                         body=_file_body(prefix, audio, suffix),
                         content_type=content_type, content_length=len(prefix) + audio_size + len(suffix),
                         text_response=native.response_format in {"text", "srt", "vtt"},
+                        max_response_bytes=MAX_NATIVE_RESPONSE_BYTES,
                     )
             finally:
                 finished.set()
