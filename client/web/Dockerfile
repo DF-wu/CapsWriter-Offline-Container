@@ -14,5 +14,6 @@ COPY deploy/nginx.conf /etc/nginx/conf.d/default.conf
 COPY deploy/write-config.sh /docker-entrypoint.d/40-write-capswriter-config.sh
 RUN chmod +x /docker-entrypoint.d/40-write-capswriter-config.sh
 COPY --from=build /app/dist /usr/share/nginx/html
+COPY LICENSE /usr/share/licenses/capswriter-offline-web/LICENSE
 
 EXPOSE 8080
