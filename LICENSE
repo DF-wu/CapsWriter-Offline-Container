@@ -10,6 +10,9 @@ Its parts carry different licenses:
 - Upstream code: MIT (Part B below). Code from the upstream repository, and
   code written by other contributors, stays under MIT. Part A does not
   narrow the rights MIT grants for that code.
+- Third-party files: their own licenses, as stated in or beside each file.
+  For example, the vendored Qwen files are Apache-2.0. Neither Part A nor
+  Part B relicenses them.
 
 Where one file mixes both, the git history shows who wrote which lines. To
 use a copy that contains both, follow both licenses. Versions of this fork
