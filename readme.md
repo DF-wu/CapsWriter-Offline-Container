@@ -9,7 +9,7 @@
 English · [繁體中文](README.zh-TW.md)
 
 [![Release](https://img.shields.io/github/v/release/DF-wu/CapsWriter-Offline-Container?include_prereleases&label=release)](https://github.com/DF-wu/CapsWriter-Offline-Container/releases)
-[![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![License](https://img.shields.io/badge/license-MIT%20%2B%20MITNC--1.1-blue.svg)](LICENSE)
 [![Support matrix](https://img.shields.io/badge/support-Windows%20%7C%20Linux%20%7C%20Intel%20Mac%20server-334155)](docs/en/support-security.md)
 [![Docker](https://img.shields.io/badge/docker-ready-2496ED?logo=docker&logoColor=white)](docker-compose.yml)
 [![OpenAI compatible](https://img.shields.io/badge/OpenAI%20audio-compatible-10A37F)](docs/en/openai-api.md)
@@ -409,7 +409,9 @@ CPU/GPU or Fun-ASR-Nano with a known clip on your own system.
   release pipeline. If you like it, please support
   [the upstream author](https://github.com/HaujetZhao/CapsWriter-Offline) too.
 
-License: [MIT](LICENSE).
+License: code from upstream stays under MIT. DF-wu's contributions to this fork use [MITNC-1.1](https://github.com/the-shop/mitnc/blob/v1.1/LICENSE) (MIT + No Capture),
+a source-available license that allows commercial use but excludes AI companies that meet its "Excluded Party" conditions.
+See [LICENSE](LICENSE) for the scope and both texts.
 
 ## Star History
 

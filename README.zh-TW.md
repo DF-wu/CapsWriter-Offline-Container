@@ -9,7 +9,7 @@
 繁體中文 · [English](readme.md)
 
 [![Release](https://img.shields.io/github/v/release/DF-wu/CapsWriter-Offline-Container?include_prereleases&label=release)](https://github.com/DF-wu/CapsWriter-Offline-Container/releases)
-[![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![License](https://img.shields.io/badge/license-MIT%20%2B%20MITNC--1.1-blue.svg)](LICENSE)
 [![支援矩陣](https://img.shields.io/badge/support-Windows%20%7C%20Linux%20%7C%20Intel%20Mac%20server-334155)](docs/zh-TW/support-security.md)
 [![Docker](https://img.shields.io/badge/docker-ready-2496ED?logo=docker&logoColor=white)](docker-compose.yml)
 [![OpenAI compatible](https://img.shields.io/badge/OpenAI%20audio-compatible-10A37F)](docs/zh-TW/openai-api.md)
@@ -392,7 +392,9 @@ Server 的 `CAPSWRITER_HTTP_API_KEY` 相同。
   多種 Client、安全邊界與發行流程。喜歡這個專案，也請支持
   [upstream 作者](https://github.com/HaujetZhao/CapsWriter-Offline)。
 
-授權：[MIT](LICENSE)。
+授權：來自 upstream 的程式碼維持 MIT。DF-wu 在本 fork 的貢獻採用 [MITNC-1.1](https://github.com/the-shop/mitnc/blob/v1.1/LICENSE)（MIT + No Capture），
+這是 source-available 授權，允許商用，但排除符合其「Excluded Party」條件的 AI 公司。
+適用範圍與兩份全文見 [LICENSE](LICENSE)。
 
 ## Star 趨勢
 

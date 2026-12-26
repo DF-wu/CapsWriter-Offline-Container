@@ -19,6 +19,8 @@ ALLOWED_UPSTREAM_DIVERGENCE = frozenset(
     {
         ".gitignore",
         "CLAUDE.md",
+        # Fork contributions use MITNC-1.1; the upstream MIT text stays below it.
+        "LICENSE",
         "LLM/default.py",
         "LLM/大助理.py",
         "assets/BUILD_GUIDE.md",
