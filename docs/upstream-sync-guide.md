@@ -1,14 +1,14 @@
 # 對齊上游指南
 
-> 未來要拉上游更新時的標準操作流程。主要功能維持 sidecar，104 個已記錄的 upstream-tracked 接觸點須依群組 review。
+> 未來要拉上游更新時的標準操作流程。主要功能維持 sidecar，105 個已記錄的 upstream-tracked 接觸點須依群組 review。
 
 ## 1. 心智模型
 
 ```
 upstream (HaujetZhao/CapsWriter-Offline)
         │
-        │  fork modifies 104 upstream-tracked files
-        │    repo/build/release + role/docs safety       (12)
+        │  fork modifies 105 upstream-tracked files
+        │    repo/build/release + role/docs safety       (13)
         │    user settings and hotword persistence       (9)
         │    desktop portability, lifecycle and chords  (30)
         │    protocol, WebSocket and worker controls    (16)
@@ -25,13 +25,13 @@ upstream (HaujetZhao/CapsWriter-Offline)
 fork (DF-wu/CapsWriter-Offline-Container) master/feat/*
 ```
 
-主要產品功能優先放在 fork-owned 新路徑。下方 **104 檔**是需要逐組 rebase/merge review 的範圍。
+主要產品功能優先放在 fork-owned 新路徑。下方 **105 檔**是需要逐組 rebase/merge review 的範圍。
 
 | 群組（數量） | Upstream-tracked 路徑 | Merge 時必須保留／重驗 |
 |---|---|---|
 | 上游更新 review 修正（11） | `build-client.spec`、`core/client/app.py`、`core/client/transcribe/result_handler.py`、`core/logger.py`、`core/server/engines/qwen_asr_gguf/inference/{asr.py,schema.py}`、`core/server/worker/check_model.py`、`core/tools/chinese_itn/{replacer.py,sequence_parser.py}`、`core/tools/signal_handler.py`、`core/tools/srt_from_txt.py` | 保留檔案模式、字幕分行與末詞時間、數字正規化、Qwen native context overrides、SIGTERM 清理、日誌目錄覆寫與非互動錯誤處理；停用未支援的 Win7 client-only junction 打包。這些是已重現的相容性缺陷，重跑對應 review regressions |
 | 重導向主控台編碼（1） | `core/__init__.py` | 在 colorama 包裝前保留 stdout/stderr 編碼並設定 backslashreplace；重跑 cp1252 plain/Rich 輸出與無標準串流的 GUI 啟動測試，避免中文狀態訊息中斷辨識 |
-| Repository、build、release（7） | `.gitignore`、`CLAUDE.md`、`assets/BUILD_GUIDE.md`、`build.spec`、`readme.md`、`requirements-server.txt`、`zip_release.py` | 合併 upstream metadata/dependencies；保留 universal server packaging、fork README、安全 ignore 與 bounded release cleanup |
+| Repository、build、release（8） | `.gitignore`、`CLAUDE.md`、`LICENSE`、`assets/BUILD_GUIDE.md`、`build.spec`、`readme.md`、`requirements-server.txt`、`zip_release.py` | 合併 upstream metadata/dependencies；`LICENSE` 的 Part B 須與 upstream MIT 原文一致；保留 universal server packaging、fork README、安全 ignore 與 bounded release cleanup |
 | LLM role 安全預設（3） | `LLM/default.py`、`LLM/大助理.py`、`docs/角色功能如何使用.md` | 保留空 key、disabled network role 與相符文件；同步其他 upstream prompt/template 欄位 |
 | 使用者設定與熱詞持久化（9） | `config_client.py`、`config_server.py`、`LLM/__init__.py`、`core/client/hotword/manager.py`、`core/client/llm/{llm_client_pool.py,llm_role_config.py,llm_role_loader.py,llm_watcher.py}`、`core/ui/hotword_menu_handler.py` | 保留 Server 的 `user/` 覆寫與 Client 單檔遷移、熱詞與角色重載。Client 角色型別由設定頁與執行期共用。 [v4 開發紀錄](V4.md) |
 | 檔案分段對齊（1） | `core/server/merger/token_merger.py` | 保留估算時間與原生時間交界處的文字，重跑 Cohere 分段與字幕回歸測試。 |
@@ -61,7 +61,7 @@ git merge origin/master
 Fork 有自己的提交，因此在獨立 feature branch 做 merge 並保留雙方歷史。
 測試完成後推至自己的 fork，開 PR 到 `master`。V1 已停止同步與維護，詳見 [版本政策](zh-TW/versioning.md)。
 
-依群組處理上方 104 個已知 divergent files 的衝突。其他 upstream-tracked 衝突須查明來源並記錄。
+依群組處理上方 105 個已知 divergent files 的衝突。其他 upstream-tracked 衝突須查明來源並記錄。
 
 跑驗證：
 
